@@ -1,0 +1,303 @@
+import Combine
+import Foundation
+import SwiftUI
+
+/// Single source of truth for all workspaces, tabs, and desktop bindings. Main thread only.
+final class Store: ObservableObject {
+    static let shared = Store()
+
+    @Published private(set) var state: AppState
+    let fileURL: URL
+    private var pendingSave: DispatchWorkItem?
+
+    private convenience init() {
+        // For development: SF_STATE_DIR points to another folder, so trying out the tour and other flows doesn't touch the real settings
+        let dir = ProcessInfo.processInfo.environment["SF_STATE_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("Perspace", isDirectory: true)
+        self.init(stateDirectory: dir)
+    }
+
+    /// Loads from state.json in a folder. The app uses shared; tests create their own Store with a temporary folder.
+    init(stateDirectory dir: URL) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        fileURL = dir.appendingPathComponent("state.json")
+
+        guard fm.fileExists(atPath: fileURL.path) else {
+            state = AppState()
+            return
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        lossyDecodeSkipped = 0
+        if let data = try? Data(contentsOf: fileURL), let decoded = try? decoder.decode(AppState.self, from: data) {
+            state = decoded
+            // Settings file written by a newer app version: fields this version doesn't know would be dropped on save, so keep a copy of the original too
+            let fromNewerVersion = decoded.schemaVersion > AppState.currentSchemaVersion
+            if lossyDecodeSkipped > 0 || fromNewerVersion {
+                // Some broken entries were skipped: the next save would lose them, so keep a copy of the original first
+                let kind = fromNewerVersion ? "newer-v\(decoded.schemaVersion)" : "partial"
+                let backup = dir.appendingPathComponent("state.\(kind)-\(Int(Date().timeIntervalSince1970)).json")
+                try? fm.copyItem(at: fileURL, to: backup)
+                // If the backup fails, don't save for now: saving would lose those entries forever
+                if !fm.fileExists(atPath: backup.path) { savingBlocked = true }
+            }
+        } else {
+            // The file exists but can't be read (corrupt, no permission, transient read error): back it up, then start from scratch,
+            // so the next save doesn't overwrite the user's data; after launch, tell the user where the backup is.
+            let backup = dir.appendingPathComponent("state.corrupt-\(Int(Date().timeIntervalSince1970)).json")
+            try? fm.copyItem(at: fileURL, to: backup)
+            loadProblemBackup = fm.fileExists(atPath: backup.path) ? backup : nil
+            loadFailed = true
+            // Even the backup failed (usually the same permission or I/O problem): don't save during this run, never overwrite the original settings
+            savingBlocked = loadProblemBackup == nil
+            state = AppState()
+        }
+    }
+
+    /// The settings file couldn't be read at launch
+    private(set) var loadFailed = false
+    private(set) var loadProblemBackup: URL?
+    /// The original settings couldn't be backed up: don't save during this run, to avoid overwriting them
+    private(set) var savingBlocked = false
+
+    /// Call once after launch: if the settings file couldn't be read, explain what happened and where the backup is
+    func reportLoadProblemIfNeeded() {
+        guard loadFailed else { return }
+        loadFailed = false
+        let message = loadProblemBackup.map { L("原本的設定已備份到：\n%@", $0.path) }
+            ?? L("無法建立備份。為了不覆蓋原本的設定，這次執行期間的變更不會存檔。")
+        Prompt.info(L("無法讀取先前的工作區設定，已從空白開始"), message: message)
+    }
+
+    // MARK: - Writing
+
+    /// Changes settings and schedules a save. If nothing actually changed (e.g. body returned early), the UI isn't notified and nothing is written.
+    func update(_ body: (inout AppState) -> Void) {
+        var next = state
+        body(&next)
+        guard next != state else { return }
+        state = next
+        scheduleSave()
+    }
+
+    func updateWorkspace(_ id: UUID, _ body: (inout Workspace) -> Void) {
+        update { s in
+            guard let i = s.workspaces.firstIndex(where: { $0.id == id }) else { return }
+            body(&s.workspaces[i])
+        }
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveNow() }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    func saveNow() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard !savingBlocked else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            let data = try encoder.encode(state)
+            try data.write(to: fileURL, options: .atomic)
+            saveFailureReported = false
+        } catch {
+            NSLog("Perspace: couldn't save settings: %@", error.localizedDescription)
+            // Alert only once per streak of failures (saves happen every 0.5 s, so it can't alert every time); alert again only after a success followed by another failure.
+            // Defer the dialog to the next run loop pass: saveNow may be called while the app is quitting, which shouldn't get stuck on a dialog.
+            guard !saveFailureReported else { return }
+            saveFailureReported = true
+            let path = fileURL.path
+            DispatchQueue.main.async {
+                Prompt.info(L("無法儲存工作區設定"),
+                            message: L("這次的變更可能在重新開啟後不見。請確認磁碟還有空間，以及可以寫入：\n%@\n\n%@",
+                                       path, error.localizedDescription))
+            }
+        }
+    }
+
+    /// Already alerted about the save failure
+    private var saveFailureReported = false
+
+    // MARK: - Workspaces
+
+    func workspace(_ id: UUID) -> Workspace? {
+        state.workspaces.first { $0.id == id }
+    }
+
+    /// Appends a number when the name is taken, e.g. "DEV 2"
+    func uniqueName(_ base: String, excluding id: UUID? = nil) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        let names = Set(state.workspaces.filter { $0.id != id }.map(\.name))
+        guard names.contains(trimmed) else { return trimmed }
+        var n = 2
+        while names.contains("\(trimmed) \(n)") { n += 1 }
+        return "\(trimmed) \(n)"
+    }
+
+    func moveWorkspaces(from source: IndexSet, to destination: Int) {
+        update { $0.workspaces.move(fromOffsets: source, toOffset: destination) }
+    }
+
+    @discardableResult
+    func addWorkspace(named name: String, colorHex: String? = nil) -> Workspace {
+        var ws = Workspace(name: uniqueName(name))
+        // Store the color at creation time, so it doesn't change when other workspaces are deleted or reordered
+        ws.colorHex = colorHex ?? WorkspaceTheme.suggestedHex(for: state.workspaces)
+        var isDir: ObjCBool = false
+        for path in state.defaultFolders where FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue {
+            ws.tabs.append(FolderTab(path: path))
+        }
+        ws.activeTabID = ws.tabs.first?.id
+        update { $0.workspaces.append(ws) }
+        return ws
+    }
+
+    func deleteWorkspace(_ id: UUID) {
+        update { s in
+            s.workspaces.removeAll { $0.id == id }
+            s.bindings.removeAll { $0.workspaceID == id }
+        }
+    }
+
+    // MARK: - Favorite folders
+
+    func addFavorites(_ urls: [URL]) {
+        let paths = urls.map { $0.standardizedFileURL.path }
+        update { s in
+            for p in paths where !s.favoriteFolders.contains(p) { s.favoriteFolders.append(p) }
+        }
+    }
+
+    func removeFavorite(_ path: String) {
+        update { s in
+            s.favoriteFolders.removeAll { $0 == path }
+            s.defaultFolders.removeAll { $0 == path }
+        }
+    }
+
+    func isFavorite(_ path: String) -> Bool { state.favoriteFolders.contains(path) }
+
+    func setDefault(_ path: String, _ on: Bool) {
+        update { s in
+            s.defaultFolders.removeAll { $0 == path }
+            // Ordered by the favorites order
+            if on { s.defaultFolders = s.favoriteFolders.filter { $0 == path || s.defaultFolders.contains($0) } }
+        }
+    }
+
+    func moveFavorites(from source: IndexSet, to destination: Int) {
+        update { s in
+            s.favoriteFolders.move(fromOffsets: source, toOffset: destination)
+            s.defaultFolders = s.favoriteFolders.filter { s.defaultFolders.contains($0) }
+        }
+    }
+
+    // MARK: - Desktop bindings
+
+    /// Whether the stored clue `stored` refers to the currently existing desktop `live`.
+    static func matches(_ stored: SpaceKey, _ live: SpaceKey, liveUUIDs: Set<String>, allowIndexFallback: Bool) -> Bool {
+        if !stored.spaceUUID.isEmpty, stored.spaceUUID == live.spaceUUID { return true }
+        guard allowIndexFallback else { return false }
+        // Fall back to "display + desktop index" only when the UUID doesn't match, and only if the stored UUID no longer exists, to avoid false matches.
+        let storedUUIDGone = stored.spaceUUID.isEmpty || !liveUUIDs.contains(stored.spaceUUID)
+        return storedUUIDGone && stored.displayUUID == live.displayUUID && stored.index == live.index
+    }
+
+    /// Match by "display + desktop index" only when the UUIDs of all desktops on that display have changed.
+    /// If any stored UUID on the display still matches, UUIDs are stable; the one that doesn't match is a deleted desktop,
+    /// and its binding (or "not needed") must not take over another desktop that shifted into the same position.
+    private func indexFallbackAllowed(_ live: Set<String>, display: String) -> Bool {
+        let stored = state.bindings.map(\.key) + state.ignoredSpaces
+        return !stored.contains { $0.displayUUID == display && !$0.spaceUUID.isEmpty && live.contains($0.spaceUUID) }
+    }
+
+    /// When every desktop UUID on a display was regenerated, move *all* stored clues on that display to the new UUIDs in one step.
+    /// Updating them one desktop at a time would make the first refreshed binding look like proof that "UUIDs are stable",
+    /// and every other binding (and "not needed" desktop) on that display would then be treated as a deleted desktop.
+    private func adoptRegeneratedUUIDs(in snapshot: SpaceSnapshot) {
+        let live = snapshot.liveSpaceUUIDs
+        let displays = Set(snapshot.spaces.map(\.key.displayUUID)).filter { indexFallbackAllowed(live, display: $0) }
+        guard !displays.isEmpty else { return }
+        func current(_ key: SpaceKey) -> SpaceKey? {
+            guard displays.contains(key.displayUUID) else { return nil }
+            return snapshot.spaces.first {
+                !$0.isFullscreen && !$0.key.spaceUUID.isEmpty
+                    && $0.key.displayUUID == key.displayUUID && $0.key.index == key.index
+            }?.key
+        }
+        update { s in
+            for i in s.bindings.indices { if let key = current(s.bindings[i].key) { s.bindings[i].key = key } }
+            for i in s.ignoredSpaces.indices { if let key = current(s.ignoredSpaces[i]) { s.ignoredSpaces[i] = key } }
+        }
+    }
+
+    /// Finds the workspace bound to this desktop. With refresh, also updates the binding's clues to the latest values;
+    /// pass false for display-only uses (menu bar, tour): opening a menu shouldn't rewrite bindings.
+    func resolveWorkspace(for space: SpaceInfo, in snapshot: SpaceSnapshot, refresh: Bool = true) -> UUID? {
+        if refresh { adoptRegeneratedUUIDs(in: snapshot) }
+        let live = snapshot.liveSpaceUUIDs
+        let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        let byUUID = state.bindings.firstIndex { !$0.key.spaceUUID.isEmpty && $0.key.spaceUUID == space.key.spaceUUID }
+        guard let i = byUUID ?? state.bindings.firstIndex(where: {
+            Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
+        }) else {
+            return nil
+        }
+        let wid = state.bindings[i].workspaceID
+        guard workspace(wid) != nil else { return nil }
+        if refresh, state.bindings[i].key != space.key {
+            update { $0.bindings[i].key = space.key; $0.bindings[i].lastSeen = Date() }
+        }
+        return wid
+    }
+
+    func binding(for workspaceID: UUID) -> SpaceBinding? {
+        state.bindings.first { $0.workspaceID == workspaceID }
+    }
+
+    /// A desktop is bound to at most one workspace, and a workspace to only one desktop.
+    func bind(_ workspaceID: UUID, to space: SpaceInfo, in snapshot: SpaceSnapshot) {
+        // Before a fresh UUID is stored: otherwise it would switch off the index fallback for the other desktops on this display
+        adoptRegeneratedUUIDs(in: snapshot)
+        let live = snapshot.liveSpaceUUIDs
+        let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        update { s in
+            s.bindings.removeAll {
+                $0.workspaceID == workspaceID || Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
+            }
+            s.ignoredSpaces.removeAll { Store.matches($0, space.key, liveUUIDs: live, allowIndexFallback: fallback) }
+            s.bindings.append(SpaceBinding(workspaceID: workspaceID, key: space.key, lastSeen: Date()))
+        }
+    }
+
+    func unbind(_ workspaceID: UUID) {
+        update { $0.bindings.removeAll { $0.workspaceID == workspaceID } }
+    }
+
+    func isIgnored(_ space: SpaceInfo, in snapshot: SpaceSnapshot) -> Bool {
+        let live = snapshot.liveSpaceUUIDs
+        let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        return state.ignoredSpaces.contains { Store.matches($0, space.key, liveUUIDs: live, allowIndexFallback: fallback) }
+    }
+
+    /// This desktop doesn't need a workspace. Any workspace bound to it is unbound too:
+    /// bindings are checked before "not needed" when matching, so if left in place the workspace would reopen there by itself next time.
+    func ignore(_ space: SpaceInfo, in snapshot: SpaceSnapshot? = nil) {
+        if let snapshot { adoptRegeneratedUUIDs(in: snapshot) }
+        let live = snapshot?.liveSpaceUUIDs ?? []
+        let fallback = snapshot != nil && indexFallbackAllowed(live, display: space.key.displayUUID)
+        update { state in
+            state.bindings.removeAll {
+                $0.key == space.key || Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
+            }
+            if !state.ignoredSpaces.contains(space.key) { state.ignoredSpaces.append(space.key) }
+        }
+    }
+}
