@@ -48,13 +48,24 @@
   // MARK: Halftone (light): diagonal bands of fine dots on warm white, "Perspace" set into them
 
   function halftone({ mirror = false, layout = 0 } = {}) {
-    // 1. Intensity map: blurred diagonal bands, strongest low down, fading upwards
-    const [m, mc] = canvas()
+    // Drawn at twice the video's resolution and shown scaled down, so every dot is anti-aliased and the tones blend smoothly
+    const K = 2
+    const big = () => {
+      const c = document.createElement('canvas')
+      c.width = W * K
+      c.height = H * K
+      const ctx = c.getContext('2d')
+      ctx.scale(K, K)
+      return [c, ctx]
+    }
+
+    // 1. Intensity map: soft diagonal bands, strongest low down, fading upwards
+    const [m, mc] = big()
     mc.fillStyle = '#000'
     mc.fillRect(0, 0, W, H)
     mc.save()
     if (mirror) { mc.translate(W, 0); mc.scale(-1, 1) }
-    mc.filter = 'blur(22px)'
+    mc.filter = 'blur(34px)'
     mc.fillStyle = '#fff'
     const layouts = [
       [[380, 900, 1.0], [700, 820, 0.95], [1020, 760, 0.85], [1340, 700, 0.6], [1660, 640, 0.3]],
@@ -67,39 +78,57 @@
       mc.fill()
     })
     mc.restore()
-    const fade = mc.createLinearGradient(0, H * 0.2, 0, H)
+    // Long, gentle fade upwards
+    const fade = mc.createLinearGradient(0, H * 0.15, 0, H)
     fade.addColorStop(0, 'rgba(0,0,0,1)')
-    fade.addColorStop(0.3, 'rgba(0,0,0,0.75)')
-    fade.addColorStop(0.7, 'rgba(0,0,0,0.15)')
+    fade.addColorStop(0.35, 'rgba(0,0,0,0.7)')
+    fade.addColorStop(0.75, 'rgba(0,0,0,0.12)')
     fade.addColorStop(1, 'rgba(0,0,0,0)')
     mc.fillStyle = fade
     mc.fillRect(0, 0, W, H)
-    // The wordmark: fewer dots inside the letters, so it reads as a lighter shape
+    // The wordmark, with slightly softened edges: fewer dots inside the letters, so it reads as a lighter shape
+    mc.save()
     mc.globalCompositeOperation = 'multiply'
-    mc.fillStyle = 'rgb(60,60,60)'
+    mc.filter = 'blur(2px)'
+    mc.fillStyle = 'rgb(70,70,70)'
     mc.font = '800 230px Nunito, "SF Pro Rounded", sans-serif'
     mc.textAlign = 'center'
     mc.fillText('Perspace', W * 0.5, H * 0.79)
-    const map = mc.getImageData(0, 0, W, H).data
+    mc.restore()
+    const map = mc.getImageData(0, 0, W * K, H * K).data
+    const at = (x, y) => map[(Math.min(H * K - 1, Math.round(y * K)) * W * K + Math.min(W * K - 1, Math.round(x * K))) * 4] / 255
 
-    // 2. Fine dot screen on warm white
-    const [c, ctx] = canvas()
+    // 2. Warm white, with a faint colour wash under the dots so they sit in light rather than on paper
+    const [c, ctx] = big()
     const base = ctx.createLinearGradient(0, 0, W, H)
-    base.addColorStop(0, '#fdfbf9')
-    base.addColorStop(1, '#f9f3f2')
+    base.addColorStop(0, '#fdfbfa')
+    base.addColorStop(1, '#faf5f3')
     ctx.fillStyle = base
     ctx.fillRect(0, 0, W, H)
-    const cell = 6
-    for (let row = 0, y = cell / 2; y < H; y += cell, row++) {
-      // Every other row offset by half a cell: a classic rotated screen, smoother than a square grid
+    const [wash, wc] = big()
+    const tint = wc.createLinearGradient(mirror ? W : 0, 0, mirror ? 0 : W, 0)
+    tint.addColorStop(0, rgb(AMBER))
+    tint.addColorStop(1, rgb(PINK))
+    wc.fillStyle = tint
+    wc.fillRect(0, 0, W, H)
+    wc.globalCompositeOperation = 'destination-in'
+    wc.filter = 'blur(40px)'
+    wc.drawImage(m, 0, 0, W, H)
+    ctx.globalAlpha = 0.16
+    ctx.drawImage(wash, 0, 0, W, H)
+    ctx.globalAlpha = 1
+
+    // 3. Fine dot screen (rows offset by half a cell): dot area follows the intensity, colour drifts amber → pink
+    const cell = 4.5
+    for (let row = 0, y = cell / 2; y < H; y += cell * 0.866, row++) {
       for (let x = cell / 2 + (row % 2) * cell / 2; x < W; x += cell) {
-        const v = map[(Math.floor(y) * W + Math.floor(x)) * 4] / 255
-        if (v < 0.03) continue
+        const v = at(x, y)
+        if (v < 0.025) continue
         let t = Math.min(1, Math.max(0, (x / W) * 0.8 + (1 - y / H) * 0.4))
         if (mirror) t = 1 - t
-        ctx.fillStyle = rgb(mixC(AMBER, PINK, t), 0.25 + 0.7 * v)
+        ctx.fillStyle = rgb(mixC(AMBER, PINK, t), 0.22 + 0.6 * v)
         ctx.beginPath()
-        ctx.arc(x, y, cell * 0.5 * Math.sqrt(v), 0, Math.PI * 2)
+        ctx.arc(x, y, cell * 0.47 * Math.sqrt(v), 0, Math.PI * 2)
         ctx.fill()
       }
     }
