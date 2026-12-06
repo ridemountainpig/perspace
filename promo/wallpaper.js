@@ -1,7 +1,6 @@
-// Generated wallpapers: dark and minimal, lit in the colours of the Perspace icon (amber, pink, soft grey).
-//   desk 1  halftone: diagonal light bands as a dot screen, with "Perspace" set large in the dots
-//   desk 2  liquid glass: glossy ribbons with thin warm highlights and a faint chromatic edge
-//   desk 3  glass bars: soft diagonal bars, each refracting a warm glow behind it
+// Generated wallpapers in the colours of the Perspace icon (amber, pink): a light halftone of diagonal bands with
+// "Perspace" set into the dots, in three arrangements, one per desktop.
+// liquid() and bars() are dark alternatives kept for reference.
 // Deterministic, drawn once on a canvas at 1920×1080.
 //
 // To use your own wallpapers instead, put desk-1, desk-2, desk-3 and backdrop (.jpg or .png) in promo/wallpapers/;
@@ -46,24 +45,28 @@
     ctx.restore()
   }
 
-  // MARK: Halftone
+  // MARK: Halftone (light): diagonal bands of fine dots on warm white, "Perspace" set into them
 
-  function halftone() {
-    // 1. Intensity map: blurred diagonal bands, brightest low on the left, fading towards the top right
+  function halftone({ mirror = false, layout = 0 } = {}) {
+    // 1. Intensity map: blurred diagonal bands, strongest low down, fading upwards
     const [m, mc] = canvas()
     mc.fillStyle = '#000'
     mc.fillRect(0, 0, W, H)
-    mc.filter = 'blur(26px)'
+    mc.save()
+    if (mirror) { mc.translate(W, 0); mc.scale(-1, 1) }
+    mc.filter = 'blur(22px)'
     mc.fillStyle = '#fff'
-    const angle = Math.PI * 0.27
-    ;[[380, 900, 1.0], [700, 820, 0.95], [1020, 760, 0.85], [1340, 700, 0.6], [1660, 640, 0.3]].forEach(([x, y, a], i) => {
+    const layouts = [
+      [[380, 900, 1.0], [700, 820, 0.95], [1020, 760, 0.85], [1340, 700, 0.6], [1660, 640, 0.3]],
+      [[520, 940, 0.9], [860, 860, 1.0], [1200, 790, 0.8], [1540, 730, 0.5]],
+      [[300, 860, 0.7], [600, 800, 1.0], [900, 760, 0.9], [1200, 720, 0.75], [1500, 680, 0.5], [1800, 640, 0.25]],
+    ][layout]
+    layouts.forEach(([x, y, a], i) => {
       mc.globalAlpha = a
-      band(mc, x, y, 1300 - i * 120, 210, angle)
+      band(mc, x, y, 1300 - i * 110, layout === 2 ? 160 : 210, Math.PI * 0.27)
       mc.fill()
     })
-    mc.filter = 'none'
-    mc.globalAlpha = 1
-    // Each band fades out towards its upper end
+    mc.restore()
     const fade = mc.createLinearGradient(0, H * 0.2, 0, H)
     fade.addColorStop(0, 'rgba(0,0,0,1)')
     fade.addColorStop(0.3, 'rgba(0,0,0,0.75)')
@@ -71,28 +74,32 @@
     fade.addColorStop(1, 'rgba(0,0,0,0)')
     mc.fillStyle = fade
     mc.fillRect(0, 0, W, H)
-    // The wordmark, set into the dots as a darker shape
+    // The wordmark: fewer dots inside the letters, so it reads as a lighter shape
     mc.globalCompositeOperation = 'multiply'
-    mc.fillStyle = 'rgb(70,70,70)'
+    mc.fillStyle = 'rgb(60,60,60)'
     mc.font = '800 230px Nunito, "SF Pro Rounded", sans-serif'
     mc.textAlign = 'center'
-    mc.textBaseline = 'alphabetic'
     mc.fillText('Perspace', W * 0.5, H * 0.79)
     const map = mc.getImageData(0, 0, W, H).data
 
-    // 2. Dot screen
+    // 2. Fine dot screen on warm white
     const [c, ctx] = canvas()
-    ctx.fillStyle = BASE
+    const base = ctx.createLinearGradient(0, 0, W, H)
+    base.addColorStop(0, '#fdfbf9')
+    base.addColorStop(1, '#f9f3f2')
+    ctx.fillStyle = base
     ctx.fillRect(0, 0, W, H)
-    const cell = 9
-    for (let y = cell / 2; y < H; y += cell) {
-      for (let x = cell / 2; x < W; x += cell) {
+    const cell = 6
+    for (let row = 0, y = cell / 2; y < H; y += cell, row++) {
+      // Every other row offset by half a cell: a classic rotated screen, smoother than a square grid
+      for (let x = cell / 2 + (row % 2) * cell / 2; x < W; x += cell) {
         const v = map[(Math.floor(y) * W + Math.floor(x)) * 4] / 255
-        if (v < 0.04) continue
-        const t = Math.min(1, Math.max(0, (x / W) * 0.8 + (1 - y / H) * 0.4))
-        ctx.fillStyle = rgb(mixC(AMBER, PINK, t), 0.2 + 0.6 * v)
+        if (v < 0.03) continue
+        let t = Math.min(1, Math.max(0, (x / W) * 0.8 + (1 - y / H) * 0.4))
+        if (mirror) t = 1 - t
+        ctx.fillStyle = rgb(mixC(AMBER, PINK, t), 0.25 + 0.7 * v)
         ctx.beginPath()
-        ctx.arc(x, y, cell * 0.46 * Math.sqrt(v), 0, Math.PI * 2)
+        ctx.arc(x, y, cell * 0.5 * Math.sqrt(v), 0, Math.PI * 2)
         ctx.fill()
       }
     }
@@ -223,17 +230,15 @@
 
   function backdrop() {
     const [c, ctx] = canvas()
-    ctx.fillStyle = '#121114'
+    ctx.fillStyle = '#efeaea'
     ctx.fillRect(0, 0, W, H)
     ctx.filter = 'blur(140px)'
-    ctx.globalCompositeOperation = 'lighter'
-    ;[[W * 0.3, H * 0.7, 420, AMBER, 0.16], [W * 0.72, H * 0.3, 460, PINK, 0.16]].forEach(([x, y, r, col, a]) => {
+    ;[[W * 0.3, H * 0.7, 460, AMBER, 0.35], [W * 0.72, H * 0.3, 480, PINK, 0.3]].forEach(([x, y, r, col, a]) => {
       ctx.fillStyle = rgb(col, a)
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
     })
     ctx.filter = 'none'
-    ctx.globalCompositeOperation = 'source-over'
-    grain(ctx, 5, 99)
+    grain(ctx, 4, 99)
     return c
   }
 
@@ -250,7 +255,7 @@
 
   /** Resolves to { dev, design, personal, backdrop } image URLs */
   window.PROMO_WALLPAPERS = async () => {
-    const make = { dev: halftone, design: liquid, personal: bars, backdrop }
+    const make = { dev: () => halftone(), design: () => halftone({ mirror: true, layout: 1 }), personal: () => halftone({ layout: 2 }), backdrop }
     const files = { dev: 'desk-1', design: 'desk-2', personal: 'desk-3', backdrop: 'backdrop' }
     const out = {}
     for (const [key, file] of Object.entries(files)) {

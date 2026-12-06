@@ -155,7 +155,7 @@
   function menuBar(parent) {
     const h = H * 0.045
     const bar = el(parent, { position: 'absolute', left: 0, top: 0, width: px(W), height: px(h), padding: `0 ${h * 0.6}px`,
-      background: 'rgba(0,0,0,.28)', color: 'rgba(255,255,255,.92)', fontSize: px(h * 0.46), fontWeight: 500, gap: px(h * 0.7) },
+      background: 'rgba(255,255,255,.5)', color: 'rgba(0,0,0,.82)', fontSize: px(h * 0.46), fontWeight: 500, gap: px(h * 0.7) },
     'row nowrap')
     el(bar, {}, '', icon('apple', h * 0.52))
     S.menu.forEach((m, i) => el(bar, { fontWeight: i === 0 ? 700 : 500 }, '', m))
@@ -274,7 +274,7 @@
   // MARK: Build the stage
 
   const backdrop = el(stage, { background: grad(BACKDROP), filter: 'blur(30px)', transform: 'scale(1.1)' }, 'full')
-  el(backdrop, { background: 'rgba(0,0,0,.25)' }, 'full')
+  el(backdrop, { background: 'rgba(0,0,0,.04)' }, 'full')
 
   const world = el(stage, {}, 'full')
   const desks = DESKS.map((desk, i) => {
@@ -289,8 +289,8 @@
     const mini = miniWindow(wrap, desk)
     mini.style.transform = `scale(${local.w / 330})`
     const ripple = el(stage, { position: 'absolute', border: `3px solid ${desk.hex}`, pointerEvents: 'none' })
-    const label = el(stage, { position: 'absolute', color: 'rgba(255,255,255,.92)', fontSize: '21px', fontWeight: 500,
-      textShadow: '0 0 6px rgba(0,0,0,.45)', transform: 'translate(-50%, -50%)' }, 'nowrap', S.desktop(i + 1))
+    const label = el(stage, { position: 'absolute', color: 'rgba(0,0,0,.72)', fontSize: '21px', fontWeight: 600,
+      textShadow: '0 0 8px rgba(255,255,255,.8)', transform: 'translate(-50%, -50%)' }, 'nowrap', S.desktop(i + 1))
     return { plane, wrap, folder, ripple, label, winLayer, wall }
   })
 
@@ -302,20 +302,20 @@
   const restartFlash = el(stage, { background: '#000' }, 'full')
 
   // Brand sting
-  const brandDim = el(stage, { background: 'rgba(0,0,0,.35)' }, 'full')
+  const brandDim = el(stage, { background: 'rgba(255,255,255,.55)' }, 'full')
   const brandIcon = document.createElement('img')
   brandIcon.src = '../Resources/icon-1024.png'
   Object.assign(brandIcon.style, { position: 'absolute', filter: 'drop-shadow(0 14px 30px rgba(0,0,0,.45))' })
   stage.appendChild(brandIcon)
   const brandWord = el(stage, { position: 'absolute', left: px(W / 2), top: px(H * 0.42 + 175), transform: 'translate(-50%, -50%)',
-    color: '#fff', fontSize: '84px', fontWeight: 800, letterSpacing: '-1px', textShadow: '0 6px 30px rgba(0,0,0,.35)' },
+    color: '#1d1d1f', fontSize: '84px', fontWeight: 800, letterSpacing: '-1px' },
   'rounded nowrap', 'Perspace')
 
   const labels = desks.map(d => d.label)
   labels.forEach(l => stage.appendChild(l))
 
   // Close look at the workspace window
-  const heroDim = el(stage, { background: 'rgba(0,0,0,.5)', top: px(H * 0.045) }, 'full')
+  const heroDim = el(stage, { background: 'rgba(60,40,45,.35)', top: px(H * 0.045) }, 'full')
   const HERO = { x: 340, y: 100, w: 1240, h: 1240 * 210 / 330 }
   const hero = el(stage, { position: 'absolute', overflow: 'hidden', borderRadius: '22px', background: '#ececec',
     boxShadow: '0 30px 80px rgba(0,0,0,.45)' })
@@ -328,7 +328,7 @@
   // Morph and outro
   const morphDim = el(stage, {}, 'full')
   const morphBg = el(morphDim, { background: grad(DESIGN.wall), filter: 'blur(40px)', transform: 'scale(1.15)' }, 'full')
-  el(morphDim, { background: 'rgba(0,0,0,.45)' }, 'full')
+  el(morphDim, { background: 'rgba(255,255,255,.45)' }, 'full')
 
   // Restart: black screen with a thin progress bar, then the blurred wallpaper sharpens
   const reboot = el(stage, {}, 'full')
@@ -368,8 +368,9 @@
     [P.feat3 + 0.25, P.morph + 0.1, S.feat3],
   ].map(([start, end, text]) => ({
     start, end,
-    node: el(captionLayer, { position: 'absolute', left: 0, top: 0, color: '#fff', fontSize: '38px', fontWeight: 700,
-      padding: '13px 30px', borderRadius: '999px', background: 'rgba(0,0,0,.30)', boxShadow: '0 5px 21px rgba(0,0,0,.35)' },
+    node: el(captionLayer, { position: 'absolute', left: 0, top: 0, color: '#1d1d1f', fontSize: '38px', fontWeight: 700,
+      padding: '13px 30px', borderRadius: '999px', background: 'rgba(255,255,255,.82)', boxShadow: '0 8px 28px rgba(80,40,50,.18)',
+      border: '1px solid rgba(0,0,0,.05)' },
     'rounded nowrap', text),
   }))
 
@@ -381,12 +382,12 @@
   const ICON_SIDE = 200
   const ICON_RECT = { x: W / 2 - ICON_SIDE / 2, y: H * 0.36 - ICON_SIDE / 2, w: ICON_SIDE, h: ICON_SIDE }
   const wordmark = el(stage, { position: 'absolute', left: px(W / 2), display: 'flex', flexDirection: 'column', alignItems: 'center',
-    gap: '10px', color: '#fff' }, 'nowrap',
+    gap: '10px', color: '#1d1d1f' }, 'nowrap',
   `<div class="rounded" style="font-size:92px;font-weight:800;letter-spacing:-1px;line-height:1.05">Perspace</div>
-   <div style="font-size:30px;font-weight:500;color:rgba(255,255,255,.75)">${S.tagline}</div>`)
+   <div style="font-size:30px;font-weight:500;color:rgba(0,0,0,.6)">${S.tagline}</div>`)
   const outro = el(stage, { position: 'absolute', left: px(W / 2), top: px(ICON_RECT.y + ICON_SIDE + 300), display: 'flex',
     flexDirection: 'column', alignItems: 'center', gap: '26px' }, 'nowrap',
-  `<div style="font-size:24px;font-weight:500;color:rgba(255,255,255,.62);letter-spacing:.5px">${S.info}</div>
+  `<div style="font-size:24px;font-weight:500;color:rgba(0,0,0,.5);letter-spacing:.5px">${S.info}</div>
    <div class="row" style="gap:14px;padding:14px 28px 14px 16px;border-radius:999px;background:rgba(255,255,255,.95);box-shadow:0 10px 30px rgba(0,0,0,.3)">
      <span class="rounded" style="font-size:20px;font-weight:800;color:#fff;padding:6px 14px;border-radius:999px;background:linear-gradient(90deg,#f08a3c,#e86aa6)">${S.download}</span>
      <span style="font-size:24px;font-weight:600;color:#2a2a2e">github.com/ridemountainpig/perspace</span></div>`)
@@ -611,8 +612,8 @@
     const menuOn = window_(t, P.feat3 + 0.05, P.morph - 0.1, 0.15, 0.25)
     desks.forEach((d, i) => {
       const on = i === CURRENT ? land : i === TARGET ? menuOn : 0
-      d.folder.style.background = `rgba(255,255,255,${0.3 * on})`
-      d.folder.style.boxShadow = on > 0 ? `0 0 ${20 * on}px rgba(255,255,255,${0.6 * on})` : ''
+      d.folder.style.background = `rgba(0,0,0,${0.12 * on})`
+      d.folder.style.boxShadow = on > 0 ? `0 0 ${20 * on}px rgba(253,144,166,${0.6 * on})` : ''
     })
 
     // Restart
