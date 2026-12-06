@@ -47,7 +47,7 @@
 
   // MARK: Website style (default): a soft pink–peach glow on white, with "Perspace" set large in a serif, cropped by the bottom edge
 
-  function site({ glow = [[0.28, 0.55, 0.36, [240, 204, 206]], [0.5, 0.9, 0.38, [242, 214, 188]]], textX = 0.5 } = {}) {
+  function site({ glow = [[0.28, 0.55, 0.36, [240, 204, 206]], [0.5, 0.9, 0.38, [242, 214, 188]]], textX = 0.5, ink = [110, 70, 75] } = {}) {
     const K = 2
     const c = document.createElement('canvas')
     c.width = W * K
@@ -56,15 +56,21 @@
     ctx.scale(K, K)
     ctx.fillStyle = '#fbfafb'
     ctx.fillRect(0, 0, W, H)
-    ctx.save()
-    ctx.filter = 'blur(120px)'
+    // Soft glows: radial gradients with a smooth falloff (no hard edge anywhere)
     for (const [x, y, r, col] of glow) {
-      ctx.fillStyle = rgb(col, 0.95)
-      ctx.beginPath()
-      ctx.ellipse(x * W, y * H, r * W, r * W * 0.75, 0, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.save()
+      ctx.translate(x * W, y * H)
+      ctx.scale(1, 0.78)
+      const R = r * W * 1.5
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R)
+      for (let i = 0; i <= 10; i++) {
+        const p = i / 10
+        g.addColorStop(p, rgb(col, 0.95 * Math.pow(Math.cos(p * Math.PI / 2), 2.2)))
+      }
+      ctx.fillStyle = g
+      ctx.fillRect(-R, -R, 2 * R, 2 * R)
+      ctx.restore()
     }
-    ctx.restore()
     // Fade back to white towards the left and right edges, like the site
     const edge = ctx.createLinearGradient(0, 0, W, 0)
     edge.addColorStop(0, 'rgba(251,250,251,0.75)')
@@ -74,7 +80,7 @@
     ctx.fillStyle = edge
     ctx.fillRect(0, 0, W, H)
     // The wordmark: very low contrast, so it reads as texture behind the windows
-    ctx.fillStyle = 'rgba(110,70,75,0.075)'
+    ctx.fillStyle = rgb(ink, 0.075)
     ctx.font = '400 390px "DM Serif Display", "Times New Roman", serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'alphabetic'
@@ -332,9 +338,10 @@
   /** Resolves to { dev, design, personal, backdrop } image URLs */
   window.PROMO_WALLPAPERS = async () => {
     const make = {
-      dev: () => site(),
-      design: () => site({ glow: [[0.36, 0.6, 0.36, [242, 206, 210]], [0.62, 0.85, 0.34, [244, 212, 186]]] }),
-      personal: () => site({ glow: [[0.42, 0.55, 0.34, [244, 214, 190]], [0.7, 0.8, 0.32, [240, 206, 214]]] }),
+      // Same recipe for every desk; the glow moves and takes on a little of the desk's colour
+      dev: () => site({ glow: [[0.2, 0.32, 0.34, [208, 216, 246]], [0.72, 0.92, 0.36, [246, 216, 196]]], textX: 0.42, ink: [70, 80, 120] }),
+      design: () => site({ glow: [[0.66, 0.42, 0.36, [244, 198, 212]], [0.3, 0.92, 0.36, [246, 214, 188]]], textX: 0.5 }),
+      personal: () => site({ glow: [[0.76, 0.3, 0.32, [198, 232, 218]], [0.34, 0.86, 0.38, [246, 226, 194]]], textX: 0.58, ink: [60, 100, 85] }),
       backdrop,
     }
     const files = { dev: 'desk-1', design: 'desk-2', personal: 'desk-3', backdrop: 'backdrop' }

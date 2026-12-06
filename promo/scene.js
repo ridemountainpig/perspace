@@ -128,6 +128,23 @@
     grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6" fill="currentColor"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6" fill="currentColor"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6" fill="currentColor"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6" fill="currentColor"/>',
     slider: '<path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.6" fill="#fff" stroke="currentColor" stroke-width="2"/><circle cx="15" cy="17" r="2.6" fill="#fff" stroke="currentColor" stroke-width="2"/>',
     window: '<rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18" stroke="currentColor" stroke-width="2"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+    sidebar: '<rect x="2.5" y="4.5" width="19" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.8"/><path d="M5 8h2.2M5 11h2.2M5 14h2.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+    dock: '<rect x="2.5" y="4" width="19" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 8h19" stroke="currentColor" stroke-width="1.6"/><rect x="6" y="15" width="12" height="2.4" rx="1.2" fill="currentColor"/>',
+    download: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v9M8.2 12.6 12 16.4l3.8-3.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    docline: '<path d="M6.5 2.8h7.2l4.8 4.8v12.2a1.6 1.6 0 0 1-1.6 1.6H6.5a1.6 1.6 0 0 1-1.6-1.6V4.4a1.6 1.6 0 0 1 1.6-1.6zM13.5 3v4.8h4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
+    photoline: '<rect x="2.5" y="4.5" width="19" height="15" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 17.5 5.2-5.2 3.8 3.8 2.5-2.5 5.5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="15.8" cy="9" r="1.8" fill="currentColor"/>',
+    macfolder: '<path fill="#4ea7ec" d="M2 6.4A2 2 0 0 1 4 4.4h5.2l2 2H20a2 2 0 0 1 2 2v10.2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path fill="#7cc4f8" d="M2 9.3a1.6 1.6 0 0 1 1.6-1.6h16.8A1.6 1.6 0 0 1 22 9.3v9.3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/>',
+    docfile: '<path fill="#fff" stroke="#c9ccd2" stroke-width="1" d="M6 2.5h8.5l5 5v13a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 6 2.5z"/><path fill="#e3e5ea" d="M14.5 2.5v5h5z"/><path d="M7.5 12h9M7.5 15h9M7.5 18h6" stroke="#d3d6dc" stroke-width="1.2"/>',
+    eject: '<path fill="currentColor" d="M12 4 4 14h16zM4 17h16v3H4z"/>',
+    gear: '<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M10.3 2.8h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"/>',
+    chevL: '<path d="M15 4.5 7.5 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    chevR: '<path d="M9 4.5 16.5 12 9 19.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+    airdrop: '<path d="M6.3 17.3a8 8 0 1 1 11.4 0M8.8 14.8a4.6 4.6 0 1 1 6.4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="11.6" r="1.6" fill="currentColor"/><path d="M12 14.5 9 21h6z" fill="currentColor"/>',
+    share: '<path d="M8.5 9.5H7a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 17 9.5h-1.5M12 14V3M8.5 6.5 12 3l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    ellipsis: '<circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="16" cy="12" r="1.3" fill="currentColor"/>',
+    xsmall: '<path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    xfill: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m8.6 8.6 6.8 6.8m0-6.8-6.8 6.8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>',
   }
   const icon = (name, size, color = 'currentColor') =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="color:${color}">${ICONS[name]}</svg>`
@@ -317,7 +334,12 @@
   // Close look at the workspace window
   const heroDim = el(stage, { background: 'rgba(60,40,45,.35)', top: px(H * 0.045) }, 'full')
   const HERO = { x: 340, y: 100, w: 1240, h: 1240 * 210 / 330 }
-  const hero = el(stage, { position: 'absolute', overflow: 'hidden', borderRadius: '22px', background: '#ececec',
+  // The window's own layout in points (FileContentViewController / WorkspaceWindowController), scaled up to HERO
+  const PT = { w: 920, h: 920 * 210 / 330 }
+  const SIDE_R = 222
+  const CARD = { x: SIDE_R + 6, y: 8, w: PT.w - 8 - SIDE_R - 6, h: PT.h - 16 }
+  const THUMB = { w: 132, h: 108 }
+  const hero = el(stage, { position: 'absolute', overflow: 'hidden', borderRadius: '16px', background: '#ececec',
     boxShadow: '0 30px 80px rgba(0,0,0,.45)' })
   const heroTint = el(hero, { background: DESIGN.hex }, 'full')
   const heroMini = el(hero, { transformOrigin: '0 0' }, 'abs')
@@ -398,99 +420,139 @@
 
   function buildHero(root) {
     const c = DESIGN.hex
-    Object.assign(root.style, { background: `linear-gradient(${rgba(c, 0.13)}, ${rgba(c, 0.13)}), #f3f3f5`, fontSize: '17px', color: '#1d1d1f' })
-    // Title bar with tabs
-    const bar = el(root, { position: 'absolute', left: 0, top: 0, right: 0, height: '62px', padding: '0 22px', gap: '10px' }, 'row nowrap')
-    el(bar, { marginRight: '26px' }, '', trafficLights(14, 9))
-    const tabs = DESIGN.folders.map((f, i) => el(bar, { gap: '9px', height: '38px', padding: '0 18px', borderRadius: '10px',
-      fontWeight: 600, fontSize: '16px', color: i === 0 ? '#1d1d1f' : 'rgba(0,0,0,.5)', background: i === 0 ? 'rgba(255,255,255,.9)' : 'transparent',
-      boxShadow: i === 0 ? '0 1px 3px rgba(0,0,0,.1)' : '' }, 'row', `${icon('folder', 17, i === 0 ? c : 'rgba(0,0,0,.35)')}${f}`))
-    el(bar, { color: 'rgba(0,0,0,.4)', marginLeft: '4px' }, '', icon('plus', 20))
-    el(bar, { flex: 1 })
-    el(bar, { gap: '8px', padding: '6px 14px', borderRadius: '999px', background: rgba(c, 0.16), color: c, fontWeight: 700, fontSize: '15px' }, 'row',
-      `<div style="width:8px;height:8px;border-radius:50%;background:${c}"></div>${DESIGN.name}`)
+    // The real window (WorkspaceWindowController + FileContentViewController), laid out in points and scaled up
+    Object.assign(root.style, { background: `linear-gradient(${rgba(c, 0.2)}, ${rgba(c, 0.2)}), linear-gradient(160deg, #f6f2f3, #eee9ec)`, overflow: 'hidden' })
+    const pt = el(root, { position: 'absolute', left: 0, top: 0, width: px(PT.w), height: px(PT.h), transform: `scale(${HERO.w / PT.w})`,
+      transformOrigin: '0 0', fontSize: '13px', color: '#1d1d1f' })
+    const SEC = 'rgba(0,0,0,.5)', TER = 'rgba(0,0,0,.28)'
+    const chromeBtn = (parent, name, size = 14, color = SEC) =>
+      el(parent, { width: '28px', height: '26px', justifyContent: 'center', flexShrink: 0 }, 'row', icon(name, size, color))
+    const chip = { background: 'rgba(255,255,255,.82)', boxShadow: '0 0.5px 1.5px rgba(0,0,0,.14), 0 0 0 .5px rgba(0,0,0,.04)' }
 
     // Sidebar
-    const side = el(root, { position: 'absolute', left: 0, top: '62px', width: '250px', bottom: 0, padding: '10px 14px' })
-    el(side, { gap: '11px', padding: '6px 8px 16px', fontWeight: 700, fontSize: '19px' }, 'row nowrap',
-      `<div class="row" style="justify-content:center;width:32px;height:32px;border-radius:9px;background:${c};color:#fff">${icon(DESIGN.symbol, 17)}</div>${DESIGN.name}`)
-    const section = title => el(side, { fontSize: '13px', fontWeight: 700, color: 'rgba(0,0,0,.4)', padding: '12px 10px 6px' }, 'nowrap', title)
-    const item = (html, active) => el(side, { gap: '10px', padding: '8px 10px', borderRadius: '9px', fontSize: '16px',
-      background: active ? rgba(c, 0.24) : '' }, 'row nowrap', html)
-    section(S.folders)
-    DESIGN.folders.forEach((f, i) => item(`${icon('folder', 18, c)}${f}`, i === 0))
-    section(S.tags)
-    ;[['#ff5f57', S.tagNames[0]], ['#f5a623', S.tagNames[1]], ['#a970ff', S.tagNames[2]]].forEach(([col, n]) =>
-      item(`<div style="width:12px;height:12px;border-radius:50%;background:${col};margin:0 3px"></div>${n}`))
-    section(S.locations)
-    item(`${icon('cloud', 18, '#5aa0f0')}iCloud Drive`)
-    item(`${icon('drive', 18, '#8a8f98')}Backup`)
+    el(pt, { position: 'absolute', left: '20px', top: '24px' }, '', trafficLights(12, 8))
+    el(pt, { position: 'absolute', left: px(SIDE_R - 28), top: '17px' }, '', '').appendChild(chromeBtn(null, 'sidebar', 15))
+    const sx = 14, sw = SIDE_R - sx
+    el(pt, { position: 'absolute', left: px(sx), top: '54px', width: px(sw), height: '30px', borderRadius: '9px', background: 'rgba(0,0,0,.06)',
+      padding: '0 9px', gap: '6px' }, 'row nowrap',
+    `${icon('search', 13, SEC)}<span style="color:${TER};flex:1">${S.search}</span><span style="color:${TER};font-size:11px">⌘F</span>`)
+    const favs = el(pt, { position: 'absolute', left: px(sx), top: '92px', width: px(sw), display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' })
+    ;['dock', 'download', 'docline', 'photoline'].forEach((sym, i) =>
+      el(favs, { height: '30px', borderRadius: '8px', background: 'rgba(0,0,0,.06)', padding: '0 8px', gap: '6px', fontSize: '12px', overflow: 'hidden' },
+        'row nowrap', `${icon(sym, 14, SEC)}<span>${S.favs[i]}</span>`))
+    el(pt, { position: 'absolute', left: px(sx), top: '170px', gap: '5px', fontSize: '11px' }, 'row nowrap',
+      `${icon(DESIGN.symbol, 10, SEC)}<b style="color:${SEC};font-weight:600">${DESIGN.name}</b><span style="color:${TER}">${S.desktop(2)}</span>`)
+    // Folder rows: Mockups and Desktop become one split card when the second pane opens
+    const FY = 188
+    const splitCard = el(pt, { position: 'absolute', left: px(sx - 2), top: px(FY - 1), width: px(sw + 4), height: '66px', borderRadius: '10px',
+      background: 'rgba(0,0,0,.07)' })
+    const folderName = [DESIGN.folders[0], S.favs[0], DESIGN.folders[2]]
+    const rowChips = []
+    const rows = folderName.map((n, i) => {
+      const r = el(pt, { position: 'absolute', left: px(sx + 1), top: px(FY + 2 + i * 32), width: px(sw - 2), height: '30px', padding: '0 8px', gap: '8px' },
+        'row nowrap')
+      const ch = el(r, { ...chip, borderRadius: '8px' }, 'full')
+      rowChips.push(ch)
+      el(r, { position: 'relative', gap: '8px', fontWeight: i === 0 ? 500 : 400 }, 'row nowrap', `${icon('macfolder', 18)}<span>${n}</span>`)
+      return r
+    })
+    el(pt, { position: 'absolute', left: px(sx + 1), top: px(FY + 2 + 3 * 32), height: '30px', padding: '0 8px', gap: '8px', color: SEC },
+      'row nowrap', `<span style="width:18px;display:flex;justify-content:center">${icon('plus', 14, SEC)}</span>${S.addFolder}`)
+    el(pt, { position: 'absolute', left: px(sx), top: px(FY + 4 * 32 + 14), fontSize: '11px', fontWeight: 600, color: SEC }, 'nowrap', S.locations)
+    ;[['iCloud Drive', 'cloud', '#5aa0f0', false], ['Backup', 'drive', '#8a8f98', true]].forEach(([n, ic, col, ej], i) =>
+      el(pt, { position: 'absolute', left: px(sx + 1), top: px(FY + 4 * 32 + 32 + i * 28), width: px(sw - 2), height: '28px', padding: '0 8px', gap: '8px' },
+        'row nowrap', `${icon(ic, 16, col)}<span style="flex:1">${n}</span>${ej ? icon('eject', 11, TER) : ''}`))
+    const bottom = el(pt, { position: 'absolute', left: '8px', top: px(PT.h - 44), width: px(SIDE_R - 8), height: '40px', gap: '2px' }, 'row')
+    DESKS.forEach(d => {
+      const cur = d === DESIGN
+      el(bottom, { width: '28px', height: '26px', justifyContent: 'center', borderRadius: '7px', ...(cur ? chip : {}) }, 'row',
+        icon(d.symbol, 13, cur ? d.hex : SEC))
+    })
+    el(bottom, { flex: 1 })
+    bottom.appendChild(chromeBtn(null, 'gear', 15))
 
-    // Content panes
-    const area = { x: 256, y: 62, w: HERO.w - 256 - 12, h: HERO.h - 62 - 12 }
-    const pane = () => el(root, { position: 'absolute', borderRadius: '14px', background: 'rgba(255,255,255,.95)', overflow: 'hidden',
-      boxShadow: '0 1px 2px rgba(0,0,0,.06)' })
-    const paneA = pane()
-    const paneB = pane()
-    const header = (parent, name) => el(parent, { height: '52px', padding: '0 20px', gap: '10px', fontWeight: 700, fontSize: '18px',
-      borderBottom: '1px solid rgba(0,0,0,.06)' }, 'row nowrap',
-    `${icon('folder', 19, c)}${name}<div style="flex:1"></div><span style="color:rgba(0,0,0,.35)">${icon('grid', 18)}</span><span style="color:rgba(0,0,0,.25)">${icon('list', 18)}</span>`)
-    header(paneA, 'Mockups')
-    const grid = el(paneA, { position: 'absolute', left: '20px', top: '72px', display: 'grid', gridTemplateColumns: 'repeat(4, 196px)', gap: '26px 28px' })
+    // Content cards
+    const card = () => el(pt, { position: 'absolute', borderRadius: '10px', background: '#fff', overflow: 'hidden',
+      boxShadow: '0 0 0 .5px rgba(0,0,0,.14), 0 1px 3px rgba(0,0,0,.05)' })
+    const header = (parent, crumbs, mode, closable) => {
+      const hd = el(parent, { position: 'absolute', left: 0, right: 0, top: 0, height: '44px', padding: '0 8px', gap: '2px' }, 'row nowrap')
+      hd.appendChild(chromeBtn(null, 'chevL', 13)); hd.appendChild(chromeBtn(null, 'chevR', 13, TER))
+      el(hd, { gap: '4px', marginLeft: '4px', flex: 1, minWidth: 0, overflow: 'hidden' }, 'row nowrap',
+        crumbs.map((n, i) => i < crumbs.length - 1
+          ? `<span class="crumbpre row" style="gap:4px"><span style="color:${SEC}">${n}</span>${icon('chevR', 8, TER)}</span>` : `<span style="font-weight:600">${n}</span>`).join(''))
+      if (!closable) { hd.appendChild(chromeBtn(null, 'airdrop', 16)); hd.appendChild(chromeBtn(null, 'share', 15)) }
+      el(hd, { padding: '2px', borderRadius: '8px', background: 'rgba(0,0,0,.06)', margin: '0 4px', flexShrink: 0 }, 'row',
+        ['grid', 'list'].map(m => `<div class="row" style="width:28px;height:22px;justify-content:center;border-radius:6px;${m === mode
+          ? 'background:#fff;box-shadow:0 .5px 1.5px rgba(0,0,0,.18)' : ''}">${icon(m, 12, m === mode ? '#1d1d1f' : SEC)}</div>`).join(''))
+      hd.appendChild(chromeBtn(null, 'ellipsis', 15))
+      if (closable) hd.appendChild(chromeBtn(null, 'xsmall', 11))
+    }
+    const statusPill = (parent, slider) => {
+      const p = el(parent, { position: 'absolute', left: '50%', bottom: '10px', height: '26px', padding: '0 12px', borderRadius: '13px', gap: '10px',
+        background: 'rgba(246,246,248,.92)', boxShadow: '0 0 0 .5px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.06)', fontSize: '11px', color: SEC,
+        transform: 'translateX(-50%)' }, 'row nowrap')
+      const text = el(p, {}, 'nowrap')
+      if (slider) el(p, { gap: '6px' }, 'row', `${icon('photoline', 9, TER)}<div style="width:56px;height:3px;border-radius:2px;background:rgba(0,0,0,.12);position:relative">
+        <div style="position:absolute;left:0;top:0;width:24px;height:3px;border-radius:2px;background:${SEC}"></div>
+        <div style="position:absolute;left:19px;top:-4px;width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 1px 2px rgba(0,0,0,.2)"></div></div>${icon('photoline', 13, TER)}`)
+      return { p, text }
+    }
+    const paneA = card()
+    const paneB = card()
+    const focusA = el(paneA, { border: `2px solid ${c}`, borderRadius: '10px', pointerEvents: 'none', zIndex: 3 }, 'full')
+    header(paneA, ['Design', DESIGN.folders[0]], 'grid', false)
+    const crumbPre = paneA.querySelector('.crumbpre')
     const names = ['Hero.png', 'Landing.png', 'Onboarding.png', 'Icon.png', 'Banner.png', 'Sunset.png', 'Coral.png', 'Lavender.png']
     const thumbs = names.map((n, i) => {
-      const cell = el(grid, { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', padding: '8px', borderRadius: '12px' })
-      el(cell, {}, '', photo(PHOTOS[i], 170, 120, 10))
-      const label = el(cell, { fontSize: '15px', padding: '2px 8px', borderRadius: '6px' }, 'nowrap', n)
+      const cell = el(paneA, { position: 'absolute', width: px(THUMB.w), height: px(THUMB.h), display: 'flex', flexDirection: 'column',
+        alignItems: 'center', gap: '7px', paddingTop: '6px', borderRadius: '10px' })
+      el(cell, { borderRadius: '6px', boxShadow: '0 1px 3px rgba(0,0,0,.15)', overflow: 'hidden' }, '', photo(PHOTOS[i], 104, 72, 6))
+      const label = el(cell, { fontSize: '12px', padding: '1px 6px', borderRadius: '5px' }, 'nowrap', n)
       return { cell, label }
     })
+    const statusA = statusPill(paneA, true)
 
-    header(paneB, 'Desktop')
-    const list = el(paneB, { position: 'absolute', left: '14px', right: '14px', top: '62px' })
-    const row = (name, kind, date, fresh) => {
-      const r = el(list, { gap: '12px', height: '44px', padding: '0 10px', borderRadius: '8px', overflow: 'hidden', fontSize: '16px' }, 'row nowrap',
-        `${kind === 'img' ? `<div style="width:22px;height:18px;border-radius:4px;overflow:hidden">${photo(PHOTOS[fresh % 8], 22, 18, 3)}</div>` : icon(kind, 20, kind === 'folder' ? c : '#a3a7ae')}
-         <span>${name}</span><div style="flex:1"></div><span style="color:rgba(0,0,0,.4);font-size:14px">${date}</span>`)
-      return r
-    }
-    const fresh = [row('Hero.png', 'img', '9:41', 0), row('Landing.png', 'img', '9:41', 1), row('Onboarding.png', 'img', '9:41', 2)]
+    header(paneB, [S.favs[0]], 'list', true)
+    const list = el(paneB, { position: 'absolute', left: '8px', right: '8px', top: '46px' })
+    const row = (name, kind, date, i) => el(list, { gap: '8px', height: '26px', padding: '0 8px', borderRadius: '6px', overflow: 'hidden',
+      background: i % 2 ? 'rgba(0,0,0,.025)' : '' }, 'row nowrap',
+    `${kind === 'img' ? `<div style="width:18px;height:14px;border-radius:3px;overflow:hidden;flex-shrink:0">${photo(PHOTOS[i % 8], 18, 14, 3)}</div>`
+      : icon(kind === 'folder' ? 'macfolder' : 'docfile', 17)}
+     <span>${name}</span><div style="flex:1"></div><span style="color:${SEC};font-size:12px">${date}</span>`)
+    const fresh = [row('Hero.png', 'img', '09:41', 0), row('Landing.png', 'img', '09:41', 1), row('Onboarding.png', 'img', '09:41', 2)]
     ;[['Screenshots', 'folder'], ['Invoice.pdf', 'doc'], ['Palette.ase', 'doc'], ['Moodboard', 'folder'], ['Notes.md', 'doc'],
-      ['Type specimen.pdf', 'doc'], ['Exports', 'folder'], ['Brief.pages', 'doc']].forEach(([n, k], i) => row(n, k, `12/0${(i % 5) + 1}`))
+      ['Type specimen.pdf', 'doc'], ['Exports', 'folder'], ['Brief.pages', 'doc']].forEach(([n, k], i) => row(n, k, `12/0${(i % 5) + 1}`, i + 1))
+    const statusB = statusPill(paneB, false)
+    // JobProgressView: the status pill turns into the copy's progress while it runs
+    const job = el(paneB, { position: 'absolute', left: '50%', bottom: '8px', height: '30px', padding: '0 6px 0 12px', borderRadius: '15px', gap: '10px',
+      background: 'rgba(246,246,248,.96)', boxShadow: '0 0 0 .5px rgba(0,0,0,.08), 0 3px 10px rgba(0,0,0,.1)', transform: 'translateX(-50%)' }, 'row nowrap')
+    const jobText = el(job, { display: 'flex', flexDirection: 'column', gap: '1px', lineHeight: 1.15 })
+    el(jobText, { fontSize: '11px', fontWeight: 500 }, 'nowrap', S.copyTitle(3))
+    const jobDetail = el(jobText, { fontSize: '10px', color: SEC, fontVariantNumeric: 'tabular-nums' }, 'nowrap', '')
+    const jobTrack = el(job, { width: '110px', height: '4px', borderRadius: '2px', background: 'rgba(0,0,0,.1)', position: 'relative', overflow: 'hidden' })
+    const fill = el(jobTrack, { height: '4px', borderRadius: '2px', background: c }, 'abs')
+    el(job, {}, '', icon('xfill', 15, TER))
 
     // Flying copies (drag from Mockups to Desktop)
-    const ghosts = [0, 1, 2].map(i => {
-      const g = el(root, { position: 'absolute', opacity: 0, filter: 'drop-shadow(0 8px 14px rgba(0,0,0,.25))' }, '', photo(PHOTOS[i], 120, 85, 8))
-      return g
-    })
+    const ghosts = [0, 1, 2].map(i =>
+      el(pt, { position: 'absolute', opacity: 0, filter: 'drop-shadow(0 6px 10px rgba(0,0,0,.25))', transformOrigin: '0 0', zIndex: 5 }, '', photo(PHOTOS[i], 104, 72, 6)))
 
-    // Copy progress toast + undo
-    const toast = el(root, { position: 'absolute', right: '34px', bottom: '30px', width: '470px', padding: '18px 20px', borderRadius: '16px',
-      background: 'rgba(255,255,255,.97)', boxShadow: '0 14px 40px rgba(0,0,0,.22)', border: '1px solid rgba(0,0,0,.06)', gap: '16px',
-      transformOrigin: '100% 100%' }, 'row')
-    const toastIcon = el(toast, { position: 'relative', width: '34px', height: '34px' })
-    const toastCopy = el(toastIcon, { color: c }, 'abs', icon('copy', 34))
-    const toastDone = el(toastIcon, {}, 'abs', icon('check', 34))
-    const toastText = el(toast, { flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' })
-    const toastLabel = el(toastText, { fontSize: '16px', fontWeight: 600 }, 'nowrap', S.copying)
-    const toastLabelDone = el(toastText, { fontSize: '16px', fontWeight: 600, display: 'none' }, 'nowrap', S.copied)
-    const track = el(toastText, { height: '7px', borderRadius: '4px', background: 'rgba(0,0,0,.08)', position: 'relative', overflow: 'hidden' })
-    const fill = el(track, { height: '7px', borderRadius: '4px', background: c }, 'abs')
-    el(toast, { color: 'rgba(0,0,0,.45)' }, '', icon('xmark', 26))
-
-    const undo = el(root, { position: 'absolute', right: '530px', bottom: '44px', gap: '12px', padding: '10px 20px 10px 10px', borderRadius: '999px',
-      background: 'rgba(28,28,30,.92)', color: '#fff', boxShadow: '0 12px 30px rgba(0,0,0,.3)', transformOrigin: '50% 100%' }, 'row nowrap',
-    `<span class="rounded" style="font-size:20px;font-weight:700;padding:5px 12px;border-radius:10px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3)">⌘ Z</span>
-     <span style="font-size:19px;font-weight:600">${S.undo}</span>`)
+    // ⌘Z (an overlay for the video, not app UI)
+    const undo = el(pt, { position: 'absolute', left: px(CARD.x + (CARD.w - 8) * 0.75 + 8), bottom: '60px', gap: '9px', padding: '7px 15px 7px 7px', borderRadius: '999px',
+      background: 'rgba(28,28,30,.9)', color: '#fff', boxShadow: '0 10px 24px rgba(0,0,0,.3)', transformOrigin: '50% 100%', zIndex: 6 }, 'row nowrap',
+    `<span class="rounded" style="font-size:15px;font-weight:700;padding:3px 9px;border-radius:8px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3)">⌘ Z</span>
+     <span style="font-size:14px;font-weight:600">${S.undo}</span>`)
     const undoKey = undo.firstElementChild
 
     // Quick Look
-    const ql = el(root, { position: 'absolute', left: px(HERO.w / 2 - 330), top: '120px', width: '660px', height: '520px', borderRadius: '18px',
-      background: 'rgba(40,40,44,.92)', boxShadow: '0 30px 80px rgba(0,0,0,.5)', overflow: 'hidden', display: 'flex', flexDirection: 'column' })
-    el(ql, { height: '50px', padding: '0 18px', gap: '16px', color: 'rgba(255,255,255,.85)', fontWeight: 600, fontSize: '17px' }, 'row nowrap',
-      `${trafficLights(13, 8)}<div style="flex:1;text-align:center;margin-right:70px">Hero.png</div>`)
-    el(ql, { padding: '0 16px 16px' }, '', photo(PHOTOS[0], 628, 454, 10))
+    const ql = el(pt, { position: 'absolute', left: px((SIDE_R + PT.w) / 2 - 250), top: '70px', width: '500px', height: '390px', borderRadius: '12px',
+      background: 'rgba(248,248,250,.97)', boxShadow: '0 24px 60px rgba(0,0,0,.35), 0 0 0 .5px rgba(0,0,0,.15)', overflow: 'hidden',
+      display: 'flex', flexDirection: 'column', zIndex: 6 })
+    el(ql, { height: '36px', padding: '0 12px', gap: '12px', fontWeight: 600, fontSize: '13px' }, 'row nowrap',
+      `${trafficLights(12, 8)}<div style="flex:1;text-align:center;margin-right:52px">Hero.png</div>`)
+    el(ql, { padding: '0 10px 10px' }, '', photo(PHOTOS[0], 480, 344, 8))
 
-    return { tabs, paneA, paneB, area, thumbs, fresh, ghosts, toast, toastCopy, toastDone, toastLabel, toastLabelDone, fill, undo, undoKey, ql }
+    return { paneA, paneB, focusA, crumbPre, splitCard, rows, rowChips, thumbs, statusA, statusB, fresh, ghosts, job, jobDetail, fill, undo, undoKey, ql }
   }
 
   // MARK: Menu bar dropdown (StatusMenu.swift)
@@ -693,7 +755,7 @@
     const grow = spring(t - P.hero, 0.9, 0.9)
     const mini = windowRect(planeRect(TARGET, fullCamera(TARGET)))
     let rect = lerpRect(mini, HERO, grow)
-    let radius = lerp(11 * mini.w / 330, 22, clamp(grow))
+    let radius = lerp(11 * mini.w / 330, 16, clamp(grow))
     let content = progress(t, P.hero + 0.05, 0.35)
     let tint = 0
     let op = t < P.hero ? 0 : 1
@@ -701,7 +763,7 @@
     if (t >= P.morph) {
       const m = spring(t - P.morph, 1.4, 0.88)
       rect = lerpRect(HERO, ICON_RECT, m)
-      radius = lerp(22, ICON_SIDE * 0.225, Math.min(1, m))
+      radius = lerp(16, ICON_SIDE * 0.225, Math.min(1, m))
       const contentFade = 1 - progress(t, P.morph + 0.1, 0.6)
       content = contentFade
       tint = 0.35 * (1 - contentFade)
@@ -720,23 +782,37 @@
 
     // Feature 1: split view, then Quick Look
     const split = spring(t - (P.feat1 + 0.15), 0.7, 0.86)
-    const a = h.area
-    const half = (a.w - 12) / 2
-    place(h.paneA, { x: a.x, y: a.y, w: lerp(a.w, half, split), h: a.h })
-    place(h.paneB, { x: a.x + lerp(a.w + 12, half + 12, split), y: a.y, w: half, h: a.h })
+    const sp = clamp(split)
+    const A = CARD, half = (A.w - 8) / 2
+    place(h.paneA, { x: A.x, y: A.y, w: lerp(A.w, half, split), h: A.h })
+    place(h.paneB, { x: A.x + lerp(A.w + 8, half + 8, split), y: A.y, w: half, h: A.h })
     show(h.paneB, progress(t, P.feat1 + 0.15, 0.2))
-    h.tabs[1].style.background = `rgba(255,255,255,${0.6 * clamp(split)})`
-    h.tabs[1].style.color = `rgba(0,0,0,${0.5 + 0.4 * clamp(split)})`
+    show(h.focusA, sp)
+    h.crumbPre.style.display = sp > 0.5 ? 'none' : ''
+    show(h.splitCard, sp)
+    h.rows.forEach((r, i) => { if (i < 2) { r.style.left = px(15 + sp * 2); r.style.width = px(206 - 2 - sp * 4) } })
+    show(h.rowChips[0], 1)
+    show(h.rowChips[1], 0)
+    show(h.rowChips[2], 0)
+    const lay = (i, cols, w) => {
+      const gap = 24, x0 = (w - cols * THUMB.w - (cols - 1) * gap) / 2
+      return { x: x0 + (i % cols) * (THUMB.w + gap), y: 52 + Math.floor(i / cols) * 116 }
+    }
+    h.thumbs.forEach((th, i) => {
+      const a = lay(i, 4, A.w), b = lay(i, 2, half)
+      th.cell.style.left = px(lerp(a.x, b.x, split)); th.cell.style.top = px(lerp(a.y, b.y, split))
+    })
 
     // Selection: Hero.png for Quick Look, then the first three for the copy
     const qlSel = window_(t, P.feat1 + 0.75, P.feat2 + 0.1, 0.1, 0.1)
     const copySel = window_(t, P.feat2 + 0.05, P.feat2 + 1.0, 0.1, 0.2)
     h.thumbs.forEach((th, i) => {
       const sel = i === 0 ? Math.max(qlSel, copySel) : i < 3 ? copySel : 0
-      th.cell.style.background = rgba(DESIGN.hex, 0.18 * sel)
+      th.cell.style.background = `rgba(0,0,0,${0.07 * sel})`
       th.label.style.background = rgba(DESIGN.hex, sel)
       th.label.style.color = sel > 0.5 ? '#fff' : '#1d1d1f'
     })
+    h.statusA.text.textContent = copySel > 0.5 ? S.selected(3, 8) : qlSel > 0.5 ? S.selected(1, 8) : `${S.items(8)} · ${S.available('186 GB')}`
     const qlOn = t < P.feat2 - 0.15 ? Math.max(0, spring(t - (P.feat1 + 1.0), 0.45, 0.8)) : 1 - easeInOut(progress(t, P.feat2 - 0.15, 0.2))
     show(h.ql, Math.min(1, progress(t, P.feat1 + 1.0, 0.12)) * (t < P.feat2 - 0.15 ? 1 : qlOn))
     h.ql.style.transform = `scale(${0.7 + 0.3 * qlOn})`
@@ -744,36 +820,37 @@
     // Feature 2: copy to Desktop with progress, then ⌘Z takes it back
     h.ghosts.forEach((g, i) => {
       const p = easeInOut(progress(t, P.feat2 + 0.2 + i * 0.08, 0.6))
-      const sx = a.x + 28 + i * 224 + 25, sy = a.y + 80 + 18
-      const ex = a.x + half + 12 + 40, ey = a.y + 62
-      const x = lerp(sx, ex, p), y = lerp(sy, ey, p) - Math.sin(p * Math.PI) * 90
+      const s = lay(i, 2, half)
+      const sx = A.x + s.x + 14, sy = A.y + s.y + 6
+      const ex = A.x + half + 8 + 16, ey = A.y + 48
+      const x = lerp(sx, ex, p), y = lerp(sy, ey, p) - Math.sin(p * Math.PI) * 30
       g.style.left = px(x); g.style.top = px(y)
-      g.style.transform = `scale(${1 - 0.55 * p})`
-      g.style.transformOrigin = '0 0'
+      g.style.transform = `scale(${1 - 0.8 * p})`
       show(g, p > 0 && p < 1 ? Math.min(1, p * 6) * (1 - progress(p, 0.85, 0.15)) : 0)
     })
     const undoPress = progress(t, P.feat2 + 1.55, 0.25)
+    let count = 8
     h.fresh.forEach((r, i) => {
       const add = easeOut(progress(t, P.feat2 + 0.75 + i * 0.07, 0.3))
       const remove = easeInOut(progress(t, P.feat2 + 1.7 + i * 0.05, 0.3))
       const v = add * (1 - remove)
-      r.style.height = px(44 * v)
+      if (v > 0.5) count++
+      r.style.height = px(26 * v)
       r.style.opacity = v
       r.style.background = rgba(DESIGN.hex, 0.16 * v)
     })
-    const toastOn = Math.max(0, spring(t - (P.feat2 + 0.3), 0.45, 0.8)) * (1 - easeInOut(progress(t, P.feat2 + 1.75, 0.25)))
-    show(h.toast, t < P.feat2 + 0.3 ? 0 : Math.min(1, toastOn * 1.5))
-    h.toast.style.transform = `scale(${0.85 + 0.15 * toastOn})`
+    h.statusB.text.textContent = `${S.items(count)} · ${S.available('186 GB')}`
+    const jobOn = window_(t, P.feat2 + 0.3, P.feat2 + 1.5, 0.2, 0.2)
+    show(h.job, jobOn)
+    show(h.statusB.p, 1 - jobOn)
+    h.job.style.transform = `translateX(-50%) scale(${0.9 + 0.1 * jobOn})`
     const fillP = easeInOut(progress(t, P.feat2 + 0.4, 0.95))
     h.fill.style.width = `${fillP * 100}%`
-    const done = t >= P.feat2 + 1.38
-    show(h.toastCopy, done ? 0 : 1); show(h.toastDone, done ? 1 : 0)
-    h.toastLabel.style.display = done ? 'none' : ''
-    h.toastLabelDone.style.display = done ? '' : 'none'
+    h.jobDetail.textContent = S.bytes(`${(12.6 * fillP).toFixed(1)} MB`, '12.6 MB')
     const undoOn = Math.max(0, spring(t - (P.feat2 + 1.2), 0.45, 0.75)) * (1 - easeInOut(progress(t, P.feat3 - 0.2, 0.25)))
     show(h.undo, t < P.feat2 + 1.2 ? 0 : Math.min(1, undoOn * 1.5))
     const kp = undoPress > 0 && undoPress < 1 ? Math.sin(undoPress * Math.PI) : 0
-    h.undo.style.transform = `scale(${0.85 + 0.15 * undoOn})`
+    h.undo.style.transform = `translateX(-50%) scale(${0.85 + 0.15 * undoOn})`
     h.undoKey.style.transform = `translateY(${kp * 3}px)`
     h.undoKey.style.background = `rgba(255,255,255,${0.18 + 0.3 * kp})`
 
