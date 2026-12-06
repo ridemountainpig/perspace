@@ -495,11 +495,11 @@
   // MARK: Menu bar dropdown (StatusMenu.swift)
 
   function buildDropdown() {
-    const m = el(stage, { position: 'absolute', width: '470px', padding: '8px', borderRadius: '14px', background: 'rgba(246,246,248,.995)',
+    const m = el(stage, { position: 'absolute', minWidth: '470px', width: 'max-content', padding: '8px', borderRadius: '14px', background: 'rgba(246,246,248,.995)',
       boxShadow: '0 20px 50px rgba(0,0,0,.4)', border: '1px solid rgba(0,0,0,.12)', fontSize: '18px', color: '#1d1d1f', transformOrigin: '85% 0' })
     const item = (html, style = {}) => el(m, { gap: '12px', height: '38px', padding: '0 14px', borderRadius: '8px', ...style }, 'row nowrap', html)
     const sep = () => el(m, { height: '1px', margin: '6px 12px', background: 'rgba(0,0,0,.1)' })
-    const shortcut = s => `<div style="flex:1"></div><span style="color:rgba(0,0,0,.4);font-size:16px">${s}</span>`
+    const shortcut = s => `<div style="flex:1;min-width:28px"></div><span style="color:rgba(0,0,0,.4);font-size:16px">${s}</span>`
     item(`<b>${DESIGN.name}</b>`)
     item(`<span style="color:rgba(0,0,0,.45)">${S.currentlyOn(S.desktop(2))}</span>`)
     item(`${icon('slider', 18)}${S.manage}${shortcut('⇧⌥Space')}`)
@@ -780,7 +780,7 @@
     const dOn = window_(t, P.feat3 + 0.1, P.morph - 0.05, 0.01, 0.3)
     const dPop = spring(t - (P.feat3 + 0.1), 0.4, 0.85)
     show(dropdown.m, t < P.feat3 + 0.1 ? 0 : dOn)
-    const dw = 470
+    const dw = dropdown.m.offsetWidth
     dropdown.m.style.left = px(Math.min(W - dw - 14, folderLocal.x + folderLocal.w / 2 - dw * 0.85))
     dropdown.m.style.top = px(folderLocal.y + folderLocal.h + 8)
     dropdown.m.style.transform = `scale(${0.92 + 0.08 * dPop}, ${0.8 + 0.2 * dPop})`
