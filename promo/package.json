@@ -9,6 +9,7 @@
     "preview": "node render.mjs --stills"
   },
   "dependencies": {
+    "@fontsource/dm-serif-display": "^5.2.5",
     "@fontsource/noto-sans-jp": "^5.2.0",
     "@fontsource/noto-sans-tc": "^5.2.0",
     "@fontsource/nunito": "^5.2.0",

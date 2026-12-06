@@ -812,6 +812,7 @@
     await Promise.all([...stage.querySelectorAll('img')].map(img => img.decode().catch(() => {})))
     probe.remove()
     // Wallpapers (wallpaper.js): generated, or the user's own from promo/wallpapers/
+    await document.fonts.load('400 100px "DM Serif Display"')
     const walls = await window.PROMO_WALLPAPERS()
     const cover = url => `center / cover no-repeat url("${url}")`
     const keys = ['dev', 'design', 'personal']

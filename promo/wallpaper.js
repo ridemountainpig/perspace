@@ -1,6 +1,6 @@
-// Generated wallpapers in the colours of the Perspace icon (amber, pink): a light halftone of diagonal bands with
-// "Perspace" set into the dots, in three arrangements, one per desktop.
-// liquid() and bars() are dark alternatives kept for reference.
+// Generated wallpapers matching the Perspace website: a soft pink–peach glow on white with a large serif "Perspace"
+// cropped by the bottom edge, with the glow placed a little differently on each desktop.
+// halftone(), liquid() and bars() are alternatives kept for reference.
 // Deterministic, drawn once on a canvas at 1920×1080.
 //
 // To use your own wallpapers instead, put desk-1, desk-2, desk-3 and backdrop (.jpg or .png) in promo/wallpapers/;
@@ -43,6 +43,53 @@
     ctx.beginPath()
     ctx.roundRect(-length / 2, -width / 2, length, width, width / 2)
     ctx.restore()
+  }
+
+  // MARK: Website style (default): a soft pink–peach glow on white, with "Perspace" set large in a serif, cropped by the bottom edge
+
+  function site({ glow = [[0.28, 0.55, 0.36, [240, 204, 206]], [0.5, 0.9, 0.38, [242, 214, 188]]], textX = 0.5 } = {}) {
+    const K = 2
+    const c = document.createElement('canvas')
+    c.width = W * K
+    c.height = H * K
+    const ctx = c.getContext('2d')
+    ctx.scale(K, K)
+    ctx.fillStyle = '#fbfafb'
+    ctx.fillRect(0, 0, W, H)
+    ctx.save()
+    ctx.filter = 'blur(120px)'
+    for (const [x, y, r, col] of glow) {
+      ctx.fillStyle = rgb(col, 0.95)
+      ctx.beginPath()
+      ctx.ellipse(x * W, y * H, r * W, r * W * 0.75, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+    // Fade back to white towards the left and right edges, like the site
+    const edge = ctx.createLinearGradient(0, 0, W, 0)
+    edge.addColorStop(0, 'rgba(251,250,251,0.75)')
+    edge.addColorStop(0.18, 'rgba(251,250,251,0)')
+    edge.addColorStop(0.78, 'rgba(251,250,251,0)')
+    edge.addColorStop(1, 'rgba(251,250,251,0.9)')
+    ctx.fillStyle = edge
+    ctx.fillRect(0, 0, W, H)
+    // The wordmark: very low contrast, so it reads as texture behind the windows
+    ctx.fillStyle = 'rgba(110,70,75,0.075)'
+    ctx.font = '400 390px "DM Serif Display", "Times New Roman", serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillText('Perspace', textX * W, H + 15)
+    // A whisper of noise so the smooth gradient doesn't band in the video
+    const img = ctx.getImageData(0, 0, W * K, H * K)
+    const d = img.data
+    let s = 12345
+    for (let i = 0; i < d.length; i += 4) {
+      s = (s * 16807) % 2147483647
+      const n = (s / 2147483647 - 0.5) * 3
+      d[i] += n; d[i + 1] += n; d[i + 2] += n
+    }
+    ctx.putImageData(img, 0, 0)
+    return c
   }
 
   // MARK: Halftone (light): diagonal bands of fine dots on warm white, "Perspace" set into them
@@ -284,7 +331,12 @@
 
   /** Resolves to { dev, design, personal, backdrop } image URLs */
   window.PROMO_WALLPAPERS = async () => {
-    const make = { dev: () => halftone(), design: () => halftone({ mirror: true, layout: 1 }), personal: () => halftone({ layout: 2 }), backdrop }
+    const make = {
+      dev: () => site(),
+      design: () => site({ glow: [[0.36, 0.6, 0.36, [242, 206, 210]], [0.62, 0.85, 0.34, [244, 212, 186]]] }),
+      personal: () => site({ glow: [[0.42, 0.55, 0.34, [244, 214, 190]], [0.7, 0.8, 0.32, [240, 206, 214]]] }),
+      backdrop,
+    }
     const files = { dev: 'desk-1', design: 'desk-2', personal: 'desk-3', backdrop: 'backdrop' }
     const out = {}
     for (const [key, file] of Object.entries(files)) {
