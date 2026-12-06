@@ -339,9 +339,9 @@
   window.PROMO_WALLPAPERS = async () => {
     const make = {
       // Same recipe for every desk; the glow moves and takes on a little of the desk's colour
-      dev: () => site({ glow: [[0.2, 0.32, 0.34, [208, 216, 246]], [0.72, 0.92, 0.36, [246, 216, 196]]], textX: 0.42, ink: [70, 80, 120] }),
-      design: () => site({ glow: [[0.66, 0.42, 0.36, [244, 198, 212]], [0.3, 0.92, 0.36, [246, 214, 188]]], textX: 0.5 }),
-      personal: () => site({ glow: [[0.76, 0.3, 0.32, [198, 232, 218]], [0.34, 0.86, 0.38, [246, 226, 194]]], textX: 0.58, ink: [60, 100, 85] }),
+      dev: () => site({ glow: [[0.2, 0.32, 0.34, [208, 216, 246]], [0.72, 0.92, 0.36, [246, 216, 196]]], ink: [70, 80, 120] }),
+      design: () => site({ glow: [[0.66, 0.42, 0.36, [244, 198, 212]], [0.3, 0.92, 0.36, [246, 214, 188]]] }),
+      personal: () => site({ glow: [[0.76, 0.3, 0.32, [198, 232, 218]], [0.34, 0.86, 0.38, [246, 226, 194]]], ink: [60, 100, 85] }),
       backdrop,
     }
     const files = { dev: 'desk-1', design: 'desk-2', personal: 'desk-3', backdrop: 'backdrop' }
