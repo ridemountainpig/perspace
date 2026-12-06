@@ -279,7 +279,7 @@
   const world = el(stage, {}, 'full')
   const desks = DESKS.map((desk, i) => {
     const plane = el(world, {}, 'plane')
-    wallpaper(plane, desk.wall)
+    const wall = wallpaper(plane, desk.wall)
     const winLayer = el(plane, {}, 'full')
     const folder = menuBar(plane)
     // No Dock: the bottom of the frame belongs to the captions, like the intro
@@ -291,7 +291,7 @@
     const ripple = el(stage, { position: 'absolute', border: `3px solid ${desk.hex}`, pointerEvents: 'none' })
     const label = el(stage, { position: 'absolute', color: 'rgba(255,255,255,.92)', fontSize: '21px', fontWeight: 500,
       textShadow: '0 0 6px rgba(0,0,0,.45)', transform: 'translate(-50%, -50%)' }, 'nowrap', S.desktop(i + 1))
-    return { plane, wrap, folder, ripple, label, winLayer }
+    return { plane, wrap, folder, ripple, label, winLayer, wall }
   })
 
   // Opening shot: ordinary Finder windows on desktop 1
@@ -327,7 +327,7 @@
 
   // Morph and outro
   const morphDim = el(stage, {}, 'full')
-  el(morphDim, { background: grad(DESIGN.wall), filter: 'blur(40px)', transform: 'scale(1.15)' }, 'full')
+  const morphBg = el(morphDim, { background: grad(DESIGN.wall), filter: 'blur(40px)', transform: 'scale(1.15)' }, 'full')
   el(morphDim, { background: 'rgba(0,0,0,.45)' }, 'full')
 
   // Restart: black screen with a thin progress bar, then the blurred wallpaper sharpens
@@ -810,6 +810,18 @@
     await document.fonts.ready
     await Promise.all([...stage.querySelectorAll('img')].map(img => img.decode().catch(() => {})))
     probe.remove()
+    // Wallpapers (wallpaper.js): generated, or the user's own from promo/wallpapers/
+    const walls = await window.PROMO_WALLPAPERS()
+    const cover = url => `center / cover no-repeat url("${url}")`
+    const keys = ['dev', 'design', 'personal']
+    desks.forEach((d, i) => {
+      d.wall.style.background = cover(walls[keys[i]])
+      d.wall.firstChild.remove()
+    })
+    backdrop.style.background = cover(walls.backdrop)
+    morphBg.style.background = cover(walls.design)
+    rebootBlur.style.background = cover(walls.design)
+    await Promise.all(Object.values(walls).map(src => { const img = new Image(); img.src = src; return img.decode().catch(() => {}) }))
     // Where the Perspace icon sits in the menu bar (desktop planes are untransformed before the first frame)
     const r = desks[CURRENT].folder.getBoundingClientRect()
     const s = stage.getBoundingClientRect()
