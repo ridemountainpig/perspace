@@ -1,132 +1,240 @@
-// Generated wallpapers in the style of modern macOS / Raycast wallpapers: deep base, soft glowing colour fields,
-// light ribbons, a pane of fluted glass that refracts them, and fine grain. Deterministic (seeded), drawn once on a canvas.
+// Generated wallpapers: dark and minimal, lit in the colours of the Perspace icon (amber, pink, soft grey).
+//   desk 1  halftone: diagonal light bands as a dot screen, with "Perspace" set large in the dots
+//   desk 2  liquid glass: glossy ribbons with thin warm highlights and a faint chromatic edge
+//   desk 3  glass bars: soft diagonal bars, each refracting a warm glow behind it
+// Deterministic, drawn once on a canvas at 1920×1080.
 //
-// To use your own wallpapers instead, put desk-1.jpg, desk-2.jpg and desk-3.jpg (or .png) in promo/wallpapers/;
+// To use your own wallpapers instead, put desk-1, desk-2, desk-3 and backdrop (.jpg or .png) in promo/wallpapers/;
 // that folder is git-ignored, so downloaded images are never committed.
 (() => {
   const W = 1920
   const H = 1080
+  /** Sampled from Resources/icon-1024.png */
+  const AMBER = [253, 198, 122]
+  const PINK = [253, 144, 166]
+  const LILAC = [196, 170, 255]
+  const BASE = '#09090b'
+  const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`
+  const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
 
-  function rng(seed) {
-    let s = seed >>> 0
-    return () => {
-      s = (s + 0x6d2b79f5) >>> 0
-      let t = s
-      t = Math.imul(t ^ (t >>> 15), t | 1)
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-    }
+  function canvas() {
+    const c = document.createElement('canvas')
+    c.width = W
+    c.height = H
+    return [c, c.getContext('2d')]
   }
 
-  /** Palettes: base colours (top-left → bottom-right), glow colours, ribbon colours */
-  const SPECS = {
-    dev: { seed: 11, base: ['#070a22', '#120a35'], glows: ['#2f5bff', '#7a3cff', '#18b4ff', '#c04dff'], ribbons: ['#7fd8ff', '#a98bff', '#ffffff'], flip: false },
-    design: { seed: 23, base: ['#1c0612', '#2a0a14'], glows: ['#ff4d6d', '#ff8a4c', '#e8509e', '#ffc46b'], ribbons: ['#ffd0a8', '#ff9fc8', '#ffffff'], flip: true },
-    personal: { seed: 37, base: ['#03141a', '#062118'], glows: ['#10c79a', '#3fd46f', '#0ea5e9', '#b9f04a'], ribbons: ['#b8ffe6', '#9ae6ff', '#ffffff'], flip: false },
-    backdrop: { seed: 51, base: ['#0d0b1e', '#1a1026'], glows: ['#6b4cff', '#e8509e', '#2f7bff', '#ff8a4c'], ribbons: ['#d7c8ff', '#ffc8e0', '#ffffff'], flip: true },
-  }
-
-  function draw(spec) {
-    const r = rng(spec.seed)
-    const canvas = document.createElement('canvas')
-    canvas.width = W
-    canvas.height = H
-    const ctx = canvas.getContext('2d')
-
-    // Base
-    const base = ctx.createLinearGradient(0, 0, W, H)
-    base.addColorStop(0, spec.base[0])
-    base.addColorStop(1, spec.base[1])
-    ctx.fillStyle = base
-    ctx.fillRect(0, 0, W, H)
-
-    // Soft colour fields
-    ctx.save()
-    ctx.filter = 'blur(110px)'
-    ctx.globalCompositeOperation = 'lighter'
-    const spots = [[0.78, 0.25, 0.42], [0.25, 0.8, 0.38], [0.55, 0.62, 0.3], [0.12, 0.18, 0.22]]
-    spots.forEach(([x, y, size], i) => {
-      const cx = (spec.flip ? 1 - x : x) * W + (r() - 0.5) * 160
-      const cy = y * H + (r() - 0.5) * 120
-      ctx.globalAlpha = i === 3 ? 0.55 : 0.8
-      ctx.fillStyle = spec.glows[i]
-      ctx.beginPath()
-      ctx.ellipse(cx, cy, size * W * 0.75, size * H * 0.75, r() * Math.PI, 0, Math.PI * 2)
-      ctx.fill()
-    })
-    ctx.restore()
-
-    // Light ribbons: a wide blurred glow plus a thin bright core, sweeping across the frame
-    const ribbon = (i, width, blur, alpha, color) => {
-      const rr = rng(spec.seed * 100 + i)
-      const y0 = H * (0.25 + 0.5 * rr())
-      const pts = [[-0.1 * W, y0], [W * 0.3, H * (0.1 + 0.8 * rr())], [W * 0.65, H * (0.1 + 0.8 * rr())], [W * 1.1, H * (0.2 + 0.6 * rr())]]
-      if (spec.flip) pts.forEach(p => { p[0] = W - p[0] })
-      ctx.save()
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.filter = `blur(${blur}px)`
-      ctx.globalAlpha = alpha
-      ctx.strokeStyle = color
-      ctx.lineWidth = width
-      ctx.lineCap = 'round'
-      ctx.beginPath()
-      ctx.moveTo(...pts[0])
-      ctx.bezierCurveTo(...pts[1], ...pts[2], ...pts[3])
-      ctx.stroke()
-      ctx.restore()
-    }
-    for (let i = 0; i < 3; i++) {
-      ribbon(i, 150, 70, 0.55, spec.glows[i % spec.glows.length])
-      ribbon(i, 26, 14, 0.5, spec.ribbons[i % 2])
-      ribbon(i, 4, 2, 0.55, spec.ribbons[2])
-    }
-
-    // Fluted glass: vertical flutes, each refracting (magnifying and shifting) what is behind it, with a lit edge
-    const src = document.createElement('canvas')
-    src.width = W
-    src.height = H
-    src.getContext('2d').drawImage(canvas, 0, 0)
-    const flute = 56
-    const bandStart = spec.flip ? 0 : W * 0.42
-    const bandEnd = spec.flip ? W * 0.58 : W
-    for (let x = bandStart; x < bandEnd; x += flute) {
-      const sw = flute * 1.9
-      const sx = Math.min(W - sw, Math.max(0, x - flute * 0.45))
-      ctx.drawImage(src, sx, 0, sw, H, x, 0, flute, H)
-      const shade = ctx.createLinearGradient(x, 0, x + flute, 0)
-      shade.addColorStop(0, 'rgba(255,255,255,0.10)')
-      shade.addColorStop(0.12, 'rgba(255,255,255,0.03)')
-      shade.addColorStop(0.7, 'rgba(0,0,0,0)')
-      shade.addColorStop(1, 'rgba(0,0,0,0.22)')
-      ctx.fillStyle = shade
-      ctx.fillRect(x, 0, flute, H)
-    }
-    // Soften the edge where the glass begins
-    const edgeX = spec.flip ? bandEnd : bandStart
-    const edge = ctx.createLinearGradient(edgeX - 90, 0, edgeX + 90, 0)
-    edge.addColorStop(0, 'rgba(255,255,255,0)')
-    edge.addColorStop(0.5, 'rgba(255,255,255,0.10)')
-    edge.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = edge
-    ctx.fillRect(edgeX - 90, 0, 180, H)
-
-    // Vignette
-    const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.75)
-    vig.addColorStop(0, 'rgba(0,0,0,0)')
-    vig.addColorStop(1, 'rgba(0,0,0,0.35)')
-    ctx.fillStyle = vig
-    ctx.fillRect(0, 0, W, H)
-
-    // Fine grain
+  function grain(ctx, amount, seed) {
+    let s = seed
+    const rand = () => { s = (s * 16807) % 2147483647; return s / 2147483647 }
     const img = ctx.getImageData(0, 0, W, H)
     const d = img.data
-    const g = rng(spec.seed + 999)
     for (let i = 0; i < d.length; i += 4) {
-      const n = (g() - 0.5) * 14
+      const n = (rand() - 0.5) * amount
       d[i] += n; d[i + 1] += n; d[i + 2] += n
     }
     ctx.putImageData(img, 0, 0)
-    return canvas.toDataURL('image/jpeg', 0.95)
+  }
+
+  /** A soft diagonal band (down to the right), as used by the halftone and the bars */
+  function band(ctx, cx, cy, length, width, angle) {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(angle)
+    ctx.beginPath()
+    ctx.roundRect(-length / 2, -width / 2, length, width, width / 2)
+    ctx.restore()
+  }
+
+  // MARK: Halftone
+
+  function halftone() {
+    // 1. Intensity map: blurred diagonal bands, brightest low on the left, fading towards the top right
+    const [m, mc] = canvas()
+    mc.fillStyle = '#000'
+    mc.fillRect(0, 0, W, H)
+    mc.filter = 'blur(26px)'
+    mc.fillStyle = '#fff'
+    const angle = Math.PI * 0.27
+    ;[[380, 900, 1.0], [700, 820, 0.95], [1020, 760, 0.85], [1340, 700, 0.6], [1660, 640, 0.3]].forEach(([x, y, a], i) => {
+      mc.globalAlpha = a
+      band(mc, x, y, 1300 - i * 120, 210, angle)
+      mc.fill()
+    })
+    mc.filter = 'none'
+    mc.globalAlpha = 1
+    // Each band fades out towards its upper end
+    const fade = mc.createLinearGradient(0, H * 0.2, 0, H)
+    fade.addColorStop(0, 'rgba(0,0,0,1)')
+    fade.addColorStop(0.3, 'rgba(0,0,0,0.75)')
+    fade.addColorStop(0.7, 'rgba(0,0,0,0.15)')
+    fade.addColorStop(1, 'rgba(0,0,0,0)')
+    mc.fillStyle = fade
+    mc.fillRect(0, 0, W, H)
+    // The wordmark, set into the dots as a darker shape
+    mc.globalCompositeOperation = 'multiply'
+    mc.fillStyle = 'rgb(70,70,70)'
+    mc.font = '800 230px Nunito, "SF Pro Rounded", sans-serif'
+    mc.textAlign = 'center'
+    mc.textBaseline = 'alphabetic'
+    mc.fillText('Perspace', W * 0.5, H * 0.79)
+    const map = mc.getImageData(0, 0, W, H).data
+
+    // 2. Dot screen
+    const [c, ctx] = canvas()
+    ctx.fillStyle = BASE
+    ctx.fillRect(0, 0, W, H)
+    const cell = 9
+    for (let y = cell / 2; y < H; y += cell) {
+      for (let x = cell / 2; x < W; x += cell) {
+        const v = map[(Math.floor(y) * W + Math.floor(x)) * 4] / 255
+        if (v < 0.04) continue
+        const t = Math.min(1, Math.max(0, (x / W) * 0.8 + (1 - y / H) * 0.4))
+        ctx.fillStyle = rgb(mixC(AMBER, PINK, t), 0.2 + 0.6 * v)
+        ctx.beginPath()
+        ctx.arc(x, y, cell * 0.46 * Math.sqrt(v), 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    return c
+  }
+
+  // MARK: Liquid glass
+
+  function liquid() {
+    const [c, ctx] = canvas()
+    ctx.fillStyle = BASE
+    ctx.fillRect(0, 0, W, H)
+    // A very faint warm glow behind the glass
+    const glow = ctx.createRadialGradient(W * 0.62, H * 0.42, 0, W * 0.62, H * 0.42, W * 0.6)
+    glow.addColorStop(0, rgb(PINK, 0.10))
+    glow.addColorStop(0.5, rgb(AMBER, 0.04))
+    glow.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, W, H)
+
+    // Smooth curves through points (Catmull-Rom), each a glossy glass tube
+    const tubes = [
+      { pts: [[-150, 330], [350, 300], [800, 470], [1250, 300], [1650, 110], [2100, 60]], w: 120 },
+      { pts: [[-150, 600], [400, 500], [900, 420], [1350, 330], [1750, 250], [2100, 200]], w: 70 },
+      { pts: [[-150, 760], [250, 640], [620, 560], [900, 640], [1250, 470], [1700, 160], [2000, 0]], w: 90 },
+      { pts: [[1100, 1180], [1230, 850], [1480, 640], [1800, 520], [2100, 470]], w: 60 },
+    ]
+    const path = (pts, dy = 0) => {
+      ctx.beginPath()
+      ctx.moveTo(pts[0][0], pts[0][1] + dy)
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]
+        ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6 + dy,
+          p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6 + dy, p2[0], p2[1] + dy)
+      }
+    }
+    ctx.save()
+    ctx.lineCap = 'round'
+    tubes.forEach(({ pts, w }, i) => {
+      const warm = i % 2 ? PINK : AMBER
+      // Body: a dim, slightly warm volume
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.filter = `blur(${w * 0.25}px)`
+      ctx.strokeStyle = rgb(mixC([150, 146, 152], warm, 0.3), 0.10)
+      ctx.lineWidth = w
+      path(pts); ctx.stroke()
+      // Soft sheen along the upper side of the tube
+      ctx.filter = `blur(${w * 0.12}px)`
+      ctx.strokeStyle = rgb(mixC([255, 255, 255], warm, 0.3), 0.22)
+      ctx.lineWidth = w * 0.18
+      path(pts, -w * 0.28); ctx.stroke()
+      // Crisp rim lights on both edges, with a faint chromatic fringe
+      ctx.filter = 'blur(0.7px)'
+      ;[[-w / 2, 0.9, 1.8], [w / 2, 0.45, 1.3]].forEach(([dy, a, lw]) => {
+        ctx.lineWidth = lw
+        ctx.strokeStyle = rgb(AMBER, a * 0.35); path(pts, dy - 2); ctx.stroke()
+        ctx.strokeStyle = rgb(LILAC, a * 0.35); path(pts, dy + 2); ctx.stroke()
+        ctx.strokeStyle = rgb([255, 248, 244], a); path(pts, dy); ctx.stroke()
+      })
+    })
+    ctx.restore()
+    // Fall-off into black at the edges
+    const vig = ctx.createRadialGradient(W * 0.55, H * 0.45, H * 0.25, W * 0.55, H * 0.45, W * 0.72)
+    vig.addColorStop(0, 'rgba(0,0,0,0)')
+    vig.addColorStop(1, 'rgba(0,0,0,0.75)')
+    ctx.fillStyle = vig
+    ctx.fillRect(0, 0, W, H)
+    grain(ctx, 6, 4242)
+    return c
+  }
+
+  // MARK: Glass bars
+
+  function bars() {
+    // Light behind the glass: two warm soft fields
+    const [light, lc] = canvas()
+    lc.fillStyle = BASE
+    lc.fillRect(0, 0, W, H)
+    lc.filter = 'blur(90px)'
+    lc.globalCompositeOperation = 'lighter'
+    ;[[W * 0.42, H * 0.42, 320, AMBER, 0.7], [W * 0.6, H * 0.6, 300, PINK, 0.7], [W * 0.5, H * 0.36, 180, [235, 232, 238], 0.22]].forEach(([x, y, r, col, a]) => {
+      lc.fillStyle = rgb(col, a)
+      lc.beginPath(); lc.arc(x, y, r, 0, Math.PI * 2); lc.fill()
+    })
+
+    const [c, ctx] = canvas()
+    ctx.fillStyle = BASE
+    ctx.fillRect(0, 0, W, H)
+    const angle = Math.PI * 0.25
+    const n = 9
+    const step = 118
+    for (let i = 0; i < n; i++) {
+      const off = (i - (n - 1) / 2) * step
+      const cx = W * 0.5 + off * Math.cos(angle + Math.PI / 2)
+      const cy = H * 0.48 + off * Math.sin(angle + Math.PI / 2)
+      const len = 1500 - Math.abs(i - (n - 1) / 2) * 170
+      ctx.save()
+      band(ctx, cx, cy, len, step - 10, angle)
+      ctx.clip()
+      // Each bar shows the light slightly shifted: the refraction that makes it read as glass
+      ctx.filter = 'blur(6px)'
+      ctx.drawImage(light, (i % 2 ? 1 : -1) * 34, -18 + (i % 3) * 14)
+      ctx.filter = 'none'
+      // Rounded-bar shading across its width: lit edge, dark edge
+      ctx.translate(cx, cy)
+      ctx.rotate(angle)
+      const w = step - 10
+      const shade = ctx.createLinearGradient(0, -w / 2, 0, w / 2)
+      shade.addColorStop(0, 'rgba(255,255,255,0.20)')
+      shade.addColorStop(0.18, 'rgba(255,255,255,0.04)')
+      shade.addColorStop(0.75, 'rgba(0,0,0,0.25)')
+      shade.addColorStop(1, 'rgba(0,0,0,0.6)')
+      ctx.fillStyle = shade
+      ctx.fillRect(-len / 2, -w / 2, len, w)
+      ctx.restore()
+    }
+    // Ends of the bars dissolve into the dark
+    const vig = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, W * 0.5)
+    vig.addColorStop(0, 'rgba(9,9,11,0)')
+    vig.addColorStop(1, 'rgba(9,9,11,0.95)')
+    ctx.fillStyle = vig
+    ctx.fillRect(0, 0, W, H)
+    grain(ctx, 7, 777)
+    return c
+  }
+
+  // MARK: Mission Control backdrop: dark, with the faintest warm light
+
+  function backdrop() {
+    const [c, ctx] = canvas()
+    ctx.fillStyle = '#121114'
+    ctx.fillRect(0, 0, W, H)
+    ctx.filter = 'blur(140px)'
+    ctx.globalCompositeOperation = 'lighter'
+    ;[[W * 0.3, H * 0.7, 420, AMBER, 0.16], [W * 0.72, H * 0.3, 460, PINK, 0.16]].forEach(([x, y, r, col, a]) => {
+      ctx.fillStyle = rgb(col, a)
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
+    })
+    ctx.filter = 'none'
+    ctx.globalCompositeOperation = 'source-over'
+    grain(ctx, 5, 99)
+    return c
   }
 
   /** Loads promo/wallpapers/<name>.jpg or .png if present */
@@ -142,10 +250,11 @@
 
   /** Resolves to { dev, design, personal, backdrop } image URLs */
   window.PROMO_WALLPAPERS = async () => {
-    const out = {}
+    const make = { dev: halftone, design: liquid, personal: bars, backdrop }
     const files = { dev: 'desk-1', design: 'desk-2', personal: 'desk-3', backdrop: 'backdrop' }
+    const out = {}
     for (const [key, file] of Object.entries(files)) {
-      out[key] = (await local(file)) || draw(SPECS[key])
+      out[key] = (await local(file)) || make[key]().toDataURL('image/jpeg', 0.95)
     }
     return out
   }
