@@ -697,9 +697,10 @@
     show(badge, bOn)
     if (bOn > 0) {
       const wr = windowRect(planeRect(TARGET, cam))
-      badge.style.left = px(wr.x + wr.w - 60)
-      badge.style.top = px(wr.y - 32)
-      badge.style.transform = `translate(-100%, -50%) scale(${Math.max(0, spring(t - bStart, 0.4, 0.6))})`
+      // Right edge flush with the window's right edge, sitting just above it
+      badge.style.left = px(wr.x + wr.w)
+      badge.style.top = px(wr.y - 14)
+      badge.style.transform = `translate(-100%, -100%) scale(${Math.max(0, spring(t - bStart, 0.4, 0.6))})`
     }
 
     // ⌥ Space
