@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Perspace promo</title>
+<!-- Bundled fonts so every machine renders the same frames; on a Mac the system fonts (SF, PingFang, Hiragino) win when present -->
+<link rel="stylesheet" href="node_modules/@fontsource/nunito/600.css">
+<link rel="stylesheet" href="node_modules/@fontsource/nunito/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/nunito/800.css">
+<link rel="stylesheet" href="node_modules/@fontsource/dm-serif-display/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-tc/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-tc/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-tc/700.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-jp/400.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-jp/500.css">
+<link rel="stylesheet" href="node_modules/@fontsource/noto-sans-jp/700.css">
+<style>
+  :root {
+    --cjk: "Noto Sans TC", "Noto Sans JP";
+    --ui: -apple-system, "SF Pro Text", "Helvetica Neue", var(--cjk), sans-serif;
+    --rounded: "SF Pro Rounded", "Nunito", var(--cjk), sans-serif;
+  }
+  html[lang="ja"] { --cjk: "Noto Sans JP", "Noto Sans TC"; }
+  html, body { margin: 0; padding: 0; background: #000; }
+  #stage {
+    position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000;
+    font-family: var(--ui); -webkit-font-smoothing: antialiased; color: #1d1d1f;
+  }
+  #stage div, #stage span, #stage img { box-sizing: border-box; }
+  .abs { position: absolute; left: 0; top: 0; }
+  .full { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .plane { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; }
+  .rounded { font-family: var(--rounded); }
+  .row { display: flex; align-items: center; }
+  .nowrap { white-space: nowrap; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="strings.js"></script>
+<script src="wallpaper.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>
