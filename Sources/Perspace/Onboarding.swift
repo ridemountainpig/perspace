@@ -38,7 +38,7 @@ enum Onboarding {
 
 final class OnboardingModel: ObservableObject {
     enum Step: Int, CaseIterable {
-        case welcome, concept, setup, shortcuts
+        case welcome, setup, shortcuts
     }
 
     struct Suggestion {
@@ -94,6 +94,8 @@ final class OnboardingModel: ObservableObject {
         var createdID: UUID?
 
         var hasWorkspace: Bool { mode != .later }
+        /// Which illustrated wallpaper this desktop shows: each desktop its own colors, in order, so neighbouring thumbnails are easy to tell apart
+        var wallpaperVariant: Int { max(0, index - 1) + (space?.displayOrdinal ?? 0) }
     }
 
     @Published var step: Step = .welcome
@@ -125,7 +127,9 @@ final class OnboardingModel: ObservableObject {
         let presets = WorkspaceTheme.presets.map(\.hex)
         let firstHex = WorkspaceTheme.suggestedHex(for: store.state.workspaces)
         let start = presets.firstIndex { $0.caseInsensitiveCompare(firstHex) == .orderedSame } ?? 0
-        let defaultFolders = store.state.defaultFolders.filter(FolderPicker.exists)
+        // Favorites are pinned in every workspace anyway; a draft starts with only folders of its own
+        let favorites = Set(store.state.favoriteFolders)
+        let defaultFolders = store.state.defaultFolders.filter { FolderPicker.exists($0) && !favorites.contains($0) }
 
         func newDraft(_ n: Int) -> Draft {
             let s = Self.suggestions[n % Self.suggestions.count]
@@ -163,7 +167,8 @@ final class OnboardingModel: ObservableObject {
         guard let index = store.state.workspaces.firstIndex(where: { $0.id == id }) else { return nil }
         let ws = store.state.workspaces[index]
         let theme = WorkspaceTheme.of(ws, index: index)
-        return Draft(name: ws.name, colorHex: theme.hex, symbol: theme.symbol, folders: ws.tabs.map(\.rootPath))
+        // Where each tab is now, as the sidebar names it (two ⌘T tabs both start at Downloads, but have usually moved on)
+        return Draft(name: ws.name, colorHex: theme.hex, symbol: theme.symbol, folders: ws.ownTabs.map(\.currentPath))
     }
 
     // MARK: Selected desktop
@@ -194,14 +199,11 @@ final class OnboardingModel: ObservableObject {
         set { plans[selectedIndex].draft.folders = newValue }
     }
 
-    /// Workspaces available for "use existing": ones that already exist and aren't taken by another desktop
+    /// Workspaces available for "use existing": every one that already exists (a workspace can be on several desktops),
+    /// except those this tour is creating for other desktops
     var availableWorkspaces: [Workspace] {
-        let taken = Set(plans.filter { $0.id != selectedID }.compactMap { plan -> UUID? in
-            if case .existing(let id) = plan.mode { return id }
-            return nil
-        })
-        let created = Set(plans.compactMap(\.createdID))
-        return store.state.workspaces.filter { !taken.contains($0.id) && !created.contains($0.id) }
+        let created = Set(plans.filter { $0.id != selectedID }.compactMap(\.createdID))
+        return store.state.workspaces.filter { !created.contains($0.id) }
     }
 
     /// Change the plan for the selected desktop
@@ -264,20 +266,23 @@ final class OnboardingModel: ObservableObject {
 
     func addFolders(_ urls: [URL]) {
         var list = folders
+        // A favorite is already pinned in every workspace
+        let favorites = Set(store.state.favoriteFolders)
         for url in urls {
             let path = url.standardizedFileURL.path
-            if FolderPicker.exists(path), !list.contains(path) { list.append(path) }
+            if FolderPicker.exists(path), !list.contains(path), !favorites.contains(path) { list.append(path) }
         }
         folders = list
     }
 
+    /// Removes one tile: two of a workspace's tabs can be at the same folder
     func removeFolder(_ path: String) {
-        folders.removeAll { $0 == path }
+        if let i = folders.lastIndex(of: path) { folders.remove(at: i) }
     }
 
-    /// Frequently used folders not yet added, offered as one-click suggestions
-    var folderSuggestions: [String] {
-        store.state.favoriteFolders.filter { !folders.contains($0) && PlacesMonitor.shared.folderExists($0) }
+    /// The favorite folders: already pinned at the top of every workspace, so shown as fixed tiles rather than suggestions
+    var pinnedFolders: [String] {
+        store.state.favoriteFolders.filter { PlacesMonitor.shared.folderExists($0) }
     }
 
     // MARK: Saving
@@ -292,10 +297,11 @@ final class OnboardingModel: ObservableObject {
             switch plan.mode {
             case .later:
                 if let id = plan.createdID { store.deleteWorkspace(id); plan.createdID = nil }
-                // The workspace originally bound to this desktop was switched to "ask later": unbind it (the workspace itself is kept)
-                if let bound = plan.boundID, let space = plan.space, let snapshot,
-                   store.resolveWorkspace(for: space, in: snapshot, refresh: false) == bound {
-                    store.unbind(bound)
+                // Switched to "ask later": unbind whatever this desktop uses now, the original workspace or one chosen on an earlier pass
+                // (the workspace itself is kept)
+                if let space = plan.space, let snapshot,
+                   let bound = store.resolveWorkspace(for: space, in: snapshot, refresh: false) {
+                    store.unbind(bound, from: space, in: snapshot)
                 }
             case .create:
                 if let id = plan.createdID, store.workspace(id) != nil {
@@ -311,11 +317,13 @@ final class OnboardingModel: ObservableObject {
             }
             if let target {
                 let unique = store.uniqueName(trimmed, excluding: target)
+                let favorites = store.state.favoriteFolders
                 store.updateWorkspace(target) { ws in
                     ws.name = unique
                     ws.colorHex = d.colorHex
                     ws.symbol = d.symbol
                     Self.setTabs(d.folders, on: &ws)
+                    ws.syncPinned(favorites)
                 }
                 if let space = plan.space, let snapshot { store.bind(target, to: space, in: snapshot) }
             }
@@ -324,10 +332,17 @@ final class OnboardingModel: ObservableObject {
         }
     }
 
-    /// Reorder tabs to match the chosen folders; existing tabs keep their browsing state
+    /// Reorder the workspace's own tabs to match the chosen folders (pinned favorites stay as they are); existing tabs keep their browsing state
     private static func setTabs(_ paths: [String], on ws: inout Workspace) {
-        let old = ws.tabs
-        ws.tabs = paths.map { path in old.first { $0.rootPath == path } ?? FolderTab(path: path) }
+        // Each existing tab is used at most once, so two tabs at the same folder stay two tabs (never one tab listed twice)
+        var unused = ws.ownTabs
+        let own = paths.map { path -> FolderTab in
+            if let i = unused.firstIndex(where: { $0.currentPath == path }) ?? unused.firstIndex(where: { $0.rootPath == path }) {
+                return unused.remove(at: i)
+            }
+            return FolderTab(path: path)
+        }
+        ws.tabs = ws.tabs.filter(\.pinned) + own
         let ids = Set(ws.tabs.map(\.id))
         if ws.activeTabID.map({ !ids.contains($0) }) ?? true { ws.activeTabID = ws.tabs.first?.id }
         if let split = ws.splitTabID, !ids.contains(split) || split == ws.activeTabID { ws.splitTabID = nil }
@@ -358,20 +373,52 @@ final class OnboardingController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var model: OnboardingModel?
     private var finishing = false
+    /// The desktop the tour was opened on: its "this desktop" plan is bound to that desktop
+    private var startSpaceID: UInt64?
 
     var isShowing: Bool { window != nil }
+
+    override init() {
+        super.init()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(activeSpaceDidChange),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    }
+
+    /// The tour pauses auto-opening workspaces and takes over ⌥Space, so it must never be left behind on another desktop where it can't be seen:
+    /// it follows the user to whichever desktop they switch to.
+    @objc private func activeSpaceDidChange() {
+        // isOnActiveSpace settles a moment after the notification
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let window = self?.window, window.isVisible else { return }
+            self?.bringHere(window)
+        }
+    }
+
+    /// Move the window to the current desktop (it has .moveToActiveSpace, so showing it again puts it here) and in front, without taking focus
+    private func bringHere(_ window: NSWindow) {
+        if !WindowCoordinator.isOnCurrentSpace(window, SpaceReader.snapshot()) { window.orderOut(nil) }
+        window.orderFrontRegardless()
+    }
 
     /// Call before relaunching: closing the window then shouldn't count as finishing onboarding
     func prepareForRelaunch() {
         finishing = true
     }
 
+    /// The relaunch was cancelled (the user chose not to quit while files were still being copied)
+    func cancelRelaunch() {
+        finishing = false
+    }
+
     /// startHidden: used for the intro animation hand-off; the window is placed at opacity 0 and the animation fades it in
     @discardableResult
     func show(startHidden: Bool = false) -> NSWindow? {
         if let window {
-            window.makeKeyAndOrderFront(nil)
+            // Bring it to this desktop before activating, otherwise macOS switches to the desktop the window is on
+            bringHere(window)
             NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
             return window
         }
         let model = OnboardingModel()
@@ -382,7 +429,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         coordinator.isPaused = true
         coordinator.onHotKeyWhilePaused = { [weak self, weak model] in
             model?.hotKeyPressed()
-            self?.window?.orderFrontRegardless()
+            if let window = self?.window { self?.bringHere(window) }
         }
 
         let view = OnboardingView(
@@ -404,7 +451,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
-        window.collectionBehavior = [.managed, .participatesInCycle]
+        window.collectionBehavior = [.moveToActiveSpace, .participatesInCycle]
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
         window.contentViewController = host
@@ -412,6 +459,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         window.center()
         window.delegate = self
         self.window = window
+        startSpaceID = SpaceReader.snapshot()?.current.id
 
         if NSApp.isHidden { NSApp.unhide(nil) }
         if startHidden { window.alphaValue = 0 }
@@ -435,7 +483,10 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         let coordinator = WindowCoordinator.shared
         coordinator.onHotKeyWhilePaused = nil
         coordinator.isPaused = false
-        if openWorkspace, let wid, Store.shared.workspace(wid) != nil {
+        // The tour already bound that workspace to the desktop it started on. If it was finished on another desktop (the window follows the user),
+        // don't move the workspace here: resuming lazy restore opens whatever belongs to this desktop instead.
+        let current = SpaceReader.snapshot()?.current.id
+        if openWorkspace, let wid, Store.shared.workspace(wid) != nil, startSpaceID == nil || current == nil || current == startSpaceID {
             coordinator.useWorkspaceHere(wid)
         }
     }
@@ -453,9 +504,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         func shoot(_ name: String) { DebugSnapshot.capture(window, to: out.appendingPathComponent(name)) }
         let steps: [(TimeInterval, () -> Void)] = [
             (1.5, { shoot("1-welcome.png") }),
-            (1.0, { model.advance() }),
-            (1.2, { shoot("2-concept.png") }),
-            (2.4, { shoot("2-concept-b.png") }),
+            (2.4, { shoot("1-welcome-b.png") }),
             (1.0, { model.advance() }),
             (1.2, { shoot("3-setup.png") }),
             (0.2, {

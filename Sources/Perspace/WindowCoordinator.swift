@@ -1,22 +1,49 @@
 import AppKit
+import Quartz
 import SwiftUI
 
-/// Manages "one workspace window per desktop".
+/// Manages "one workspace window per desktop". A workspace can be open on several desktops: one window per desktop,
+/// each browsing with its own view (see SpaceBinding.viewID).
 ///
 /// Key idea: windows are never moved. macOS places a new window on the current desktop,
 /// so we wait until the user first switches to a desktop and only then create the workspace window bound to it (lazy restore).
+extension Store {
+    /// Every desktop the workspace is on, e.g. "LG HDR 4K · 桌面 2、PHL 221V8 · 桌面 1"; nil if none
+    func bindingLabels(for workspaceID: UUID) -> String? {
+        let bound = bindings(for: workspaceID)
+        guard !bound.isEmpty else { return nil }
+        let snapshot = SpaceReader.snapshotForLabels()
+        return bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L("、"))
+    }
+}
+
 final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     static let shared = WindowCoordinator()
 
-    private(set) var windows: [UUID: NSWindow] = [:] {
+    /// One workspace window: the workspace, and the view it browses with (nil: the workspace itself)
+    struct Slot: Hashable {
+        var workspaceID: UUID
+        var viewID: UUID?
+    }
+
+    private(set) var windows: [Slot: NSWindow] = [:] {
         didSet {
-            let ids = Set(windows.keys)
+            let ids = Set(windows.keys.map(\.workspaceID))
             if ids != openIDs { openIDs = ids }
+            let views = Set(windows.keys.compactMap(\.viewID))
+            if views != Store.shared.openViewIDs {
+                Store.shared.openViewIDs = views
+                // Deferred: windows also changes inside Store updates (refreshTitles), which mustn't start another update
+                DispatchQueue.main.async { Store.shared.pruneUnusedViews() }
+            }
         }
     }
     /// Workspaces that currently have an open window (drives the "open" green dot in the manager window)
     @Published private(set) var openIDs: Set<UUID> = []
-    private var controllers: [UUID: WorkspaceWindowController] = [:]
+    private var controllers: [Slot: WorkspaceWindowController] = [:]
+    /// Windows put away with the hotkey. Only that one window goes away, not the whole app: with workspaces on two displays,
+    /// hiding the app would hide both, and bringing it back would bring back both.
+    private var hiddenSlots: Set<Slot> = []
     private var picker: NSPanel?
     /// Desktops where the user closed the window or skipped the picker during this run (keyed by Space ID, cleared on restart)
     private var dismissedSpaceIDs: Set<UInt64> = []
@@ -56,9 +83,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Queries
 
-    func workspaceIDsOnActiveSpace(_ snapshot: SpaceSnapshot? = SpaceReader.snapshot()) -> [UUID] {
-        windows.compactMap { id, window in
-            Self.isOnCurrentSpace(window, snapshot) && !window.isMiniaturized ? id : nil
+    func slotsOnActiveSpace(_ snapshot: SpaceSnapshot? = SpaceReader.snapshot()) -> [Slot] {
+        windows.compactMap { slot, window in
+            window.isVisible && Self.isOnCurrentSpace(window, snapshot) && !window.isMiniaturized ? slot : nil
         }
     }
 
@@ -74,7 +101,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         return uuid.caseInsensitiveCompare(display) == .orderedSame
     }
 
-    func isOpen(_ workspaceID: UUID) -> Bool { windows[workspaceID] != nil }
+    func isOpen(_ workspaceID: UUID) -> Bool { openIDs.contains(workspaceID) }
+
+    private func slot(for binding: SpaceBinding) -> Slot { Slot(workspaceID: binding.workspaceID, viewID: binding.viewID) }
 
     // MARK: - Lazy restore
 
@@ -92,15 +121,29 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
         snapshotRetries = 0
         refreshSpaceLabels(snapshot)
+        closeQuickLookIfOnOtherSpace(snapshot)
         let space = snapshot.current
         guard !space.isFullscreen else { return }
 
-        let here = workspaceIDsOnActiveSpace(snapshot)
+        // A picker left open on the desktop we came from would otherwise stay behind there (also when this desktop already has a workspace)
+        closePickerIfOnOtherSpace(snapshot)
+        // Back on a desktop whose window was put away with the hotkey: show it again, like unhiding the app used to
+        // (only when workspaces open by themselves; otherwise it stays away until called up)
+        if Store.shared.state.autoOpenWorkspaces,
+           let binding = Store.shared.resolveBinding(for: space, in: snapshot, refresh: false),
+           case let slot = slot(for: binding), hiddenSlots.contains(slot), let window = windows[slot] {
+            hiddenSlots.remove(slot)
+            window.orderFrontRegardless()
+        }
+        let here = slotsOnActiveSpace(snapshot)
         adoptKeyWindow(from: here)
-        if here.count == 1, let wid = here.first {
+        if here.count == 1, let slot = here.first {
             // The user may have dragged the window to another desktop in Mission Control: update the binding to follow it.
-            if Store.shared.resolveWorkspace(for: space, in: snapshot) != wid {
-                Store.shared.bind(wid, to: space, in: snapshot)
+            // Only a window that still has a binding follows; one the user unbound stays unbound while its window is open.
+            let store = Store.shared
+            if store.bindings(for: slot.workspaceID).contains(where: { $0.viewID == slot.viewID }),
+               store.resolveBinding(for: space, in: snapshot).map(self.slot(for:)) != slot {
+                store.moveBinding(of: slot.workspaceID, view: slot.viewID, to: space, in: snapshot)
                 refreshTitles()
             }
             return
@@ -108,32 +151,41 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         if !here.isEmpty { return }
 
         // None of our windows is on this desktop.
-        closePickerIfOnOtherSpace(snapshot)
         if picker != nil { return } // the picker is already showing on this desktop
         if dismissedSpaceIDs.contains(space.id) { return }
 
-        if let wid = Store.shared.resolveWorkspace(for: space, in: snapshot) {
+        if let binding = Store.shared.resolveBinding(for: space, in: snapshot) {
             // If the window already exists (e.g. minimized to the Dock, full screen, or just dragged to another desktop in Mission Control), don't create another.
             // Don't close and reopen it here: that would destroy a full-screen window and pull back a window the user just dragged away.
-            if windows[wid] == nil { openWindow(for: wid, on: space, activate: false) }
+            // Unless workspaces open by themselves, a bound desktop stays empty until the user calls its workspace up
+            let slot = slot(for: binding)
+            if windows[slot] == nil, Store.shared.state.autoOpenWorkspaces { openWindow(for: slot, on: space, activate: false) }
             return
         }
         guard Store.shared.state.askOnUnboundDesktop, !Store.shared.isIgnored(space, in: snapshot) else { return }
         showPicker(for: space, snapshot: snapshot)
     }
 
+    /// The Quick Look panel shows on every desktop, so the preview of a file from another desktop's workspace would follow the user around.
+    /// Close it when the workspace window it previews for isn't on this desktop (Space brings it back there).
+    private func closeQuickLookIfOnOtherSpace(_ snapshot: SpaceSnapshot) {
+        guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible else { return }
+        let owner = (panel.currentController as? NSViewController)?.view.window
+        if owner.map({ !Self.isOnCurrentSpace($0, snapshot) }) ?? true { panel.orderOut(nil) }
+    }
+
     /// When switching back to a desktop, the app's main window may still be on the previous desktop. Then ⌘W, or clicking a window here
     /// (the click that activates the app), gets routed to that window, macOS jumps to its desktop, and the window here never closes.
     /// So make this desktop's workspace window the main window; it's only makeKey and doesn't steal focus from other apps.
-    private func adoptKeyWindow(from here: [UUID]) {
+    private func adoptKeyWindow(from here: [Slot]) {
         if let key = NSApp.keyWindow, key.isVisible, key.isOnActiveSpace { return }
         guard let window = frontmost(of: here) else { return }
         window.makeKey()
     }
 
     /// The topmost of these workspace windows
-    private func frontmost(of ids: [UUID]) -> NSWindow? {
-        let candidates = ids.compactMap { windows[$0] }
+    private func frontmost(of slots: [Slot]) -> NSWindow? {
+        let candidates = slots.compactMap { windows[$0] }
         let order = NSApp.orderedWindows
         return candidates.min { (order.firstIndex(of: $0) ?? .max) < (order.firstIndex(of: $1) ?? .max) }
     }
@@ -143,7 +195,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     func closeFrontWindowOnActiveSpace() {
         if let key = NSApp.keyWindow, key.isVisible, key.isOnActiveSpace {
             key.performClose(nil)
-        } else if let window = frontmost(of: workspaceIDsOnActiveSpace()) {
+        } else if let window = frontmost(of: slotsOnActiveSpace()) {
             window.performClose(nil)
         }
     }
@@ -154,14 +206,17 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     func toggleForActiveSpace() {
         if isPaused { onHotKeyWhilePaused?(); return }
         if NSApp.isHidden {
-            // The last hotkey press hid the whole app: unhide it first so the window is visible.
+            // The app was hidden (⌘H): unhide it first so the window is visible.
             NSApp.unhide(nil)
         }
-        if let wid = workspaceIDsOnActiveSpace().first, let window = windows[wid] {
+        if let slot = slotsOnActiveSpace().first, let window = windows[slot] {
             // Close whenever the workspace window is the frontmost window on screen, without needing focus first;
             // otherwise, right after clicking another app or the desktop, it would take two presses to close.
             if Self.isFrontmostOnScreen(window) {
-                NSApp.hide(nil)
+                // Put away only this display's window, and hand the keyboard back to the app underneath
+                hiddenSlots.insert(slot)
+                window.orderOut(nil)
+                if NSApp.isActive { NSApp.deactivate() }
             } else {
                 focus(window)
             }
@@ -170,9 +225,16 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         showForActiveSpace()
     }
 
-    /// Whether this window is the frontmost normal window on screen (no Screen Recording permission needed; only reads window numbers and layers)
+    /// Whether this window is the frontmost normal window on its display (no Screen Recording permission needed; only reads window numbers, layers and bounds).
+    /// Windows on other displays are skipped: the app last clicked on a second display would otherwise count as "in front" and the first press wouldn't hide.
     private static func isFrontmostOnScreen(_ window: NSWindow) -> Bool {
         guard window.isVisible, !window.isMiniaturized else { return false }
+        // CG window bounds are top-left based, measured from the top of the primary display
+        let display = (window.screen ?? NSScreen.main).map { screen -> CGRect in
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+            return CGRect(x: screen.frame.minX, y: primaryHeight - screen.frame.maxY,
+                          width: screen.frame.width, height: screen.frame.height)
+        }
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else {
             return NSApp.isActive && window.isKeyWindow
@@ -181,15 +243,17 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
             let layer = info[kCGWindowLayer as String] as? Int ?? -1
             let alpha = info[kCGWindowAlpha as String] as? Double ?? 1
             let bounds = info[kCGWindowBounds as String] as? [String: Double] ?? [:]
-            // Only normal window layer; skip the menu bar, Dock, and transparent or tiny floating elements
-            return layer == 0 && alpha > 0.05 && (bounds["Width"] ?? 0) > 80 && (bounds["Height"] ?? 0) > 80
+            let width = bounds["Width"] ?? 0, height = bounds["Height"] ?? 0
+            let center = CGPoint(x: (bounds["X"] ?? 0) + width / 2, y: (bounds["Y"] ?? 0) + height / 2)
+            // Only normal window layer on this display; skip the menu bar, Dock, and transparent or tiny floating elements
+            return layer == 0 && alpha > 0.05 && width > 80 && height > 80 && (display?.contains(center) ?? true)
         }
         guard let number = frontmost?[kCGWindowNumber as String] as? Int else { return false }
         return number == window.windowNumber
     }
 
     func showForActiveSpace() {
-        if let wid = workspaceIDsOnActiveSpace().first, let window = windows[wid] {
+        if let slot = slotsOnActiveSpace().first, let window = windows[slot] {
             focus(window)
             return
         }
@@ -199,8 +263,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
         let space = snapshot.current
         dismissedSpaceIDs.remove(space.id)
-        if let wid = Store.shared.resolveWorkspace(for: space, in: snapshot) {
-            openHere(wid, space: space)
+        if let binding = Store.shared.resolveBinding(for: space, in: snapshot) {
+            openHere(slot(for: binding), space: space)
         } else {
             showPicker(for: space, snapshot: snapshot)
         }
@@ -218,28 +282,37 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         if let space = snapshot?.current, space.isFullscreen { return }
         if let id = snapshot?.current.id { dismissedSpaceIDs.remove(id) }
         showPicker(for: snapshot?.current, snapshot: snapshot)
+        // A non-activating panel takes the keyboard without activating the app, which would raise the other display's workspace too
         picker?.makeKey()
-        NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Use the given workspace on the current desktop (and bind it to this desktop).
+    /// Use the given workspace on the current desktop (and bind it to this desktop). If it's already open on other desktops,
+    /// it stays there too: this desktop gets its own window of it.
     func useWorkspaceHere(_ wid: UUID) {
         closePicker()
         if let snapshot = SpaceReader.snapshot(), !snapshot.current.isFullscreen {
-            Store.shared.bind(wid, to: snapshot.current, in: snapshot)
+            // A window of this workspace already here keeps its view; a window elsewhere browsing the workspace itself keeps that
+            let here = slotsOnActiveSpace(snapshot).first { $0.workspaceID == wid }
+            let ownStateElsewhere = windows.keys.contains { $0.workspaceID == wid && $0.viewID == nil && $0 != here }
+            let view = Store.shared.bind(wid, to: snapshot.current, in: snapshot,
+                                         reusing: here?.viewID, ownStateInUse: ownStateElsewhere)
+            let slot = Slot(workspaceID: wid, viewID: view)
             dismissedSpaceIDs.remove(snapshot.current.id)
             // Any other workspace window already on this desktop: close it to make way for the new one.
-            for other in workspaceIDsOnActiveSpace(snapshot) where other != wid { closeWindow(other) }
-            openHere(wid, space: snapshot.current)
+            for other in slotsOnActiveSpace(snapshot) where other != slot { closeWindow(other) }
+            openHere(slot, space: snapshot.current)
         } else {
-            openHere(wid, space: nil)
+            // Desktop unknown: open the workspace's own window, or bring back any window it already has
+            openHere(windows.keys.first { $0.workspaceID == wid } ?? Slot(workspaceID: wid), space: nil)
         }
         refreshTitles()
     }
 
-    /// Go to a workspace's window (macOS switches to the desktop it's on).
+    /// Go to a workspace's window (macOS switches to the desktop it's on). Open on several desktops: the one on this desktop, else the first.
     func goTo(_ wid: UUID) {
-        if let window = windows[wid] {
+        let open = windows.filter { $0.key.workspaceID == wid }
+        let snapshot = SpaceReader.snapshot()
+        if let window = open.values.first(where: { Self.isOnCurrentSpace($0, snapshot) }) ?? open.values.first {
             if window.isMiniaturized { window.deminiaturize(nil) }
             focus(window)
             return
@@ -255,21 +328,23 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Windows
 
-    private func openHere(_ wid: UUID, space: SpaceInfo?) {
-        if let existing = windows[wid] {
-            if Self.isOnCurrentSpace(existing, SpaceReader.snapshot()) && !existing.isMiniaturized {
+    private func openHere(_ slot: Slot, space: SpaceInfo?) {
+        if let existing = windows[slot] {
+            // Put away with the hotkey: it comes back on the current desktop
+            if hiddenSlots.contains(slot) || (Self.isOnCurrentSpace(existing, SpaceReader.snapshot()) && !existing.isMiniaturized) {
                 focus(existing)
                 return
             }
             // The window is on another desktop: close it and reopen it here; all content state lives in Store, so nothing is lost.
-            closeWindow(wid)
+            closeWindow(slot)
         }
-        openWindow(for: wid, on: space, activate: true)
+        openWindow(for: slot, on: space, activate: true)
     }
 
-    private func openWindow(for wid: UUID, on space: SpaceInfo?, activate: Bool) {
+    private func openWindow(for slot: Slot, on space: SpaceInfo?, activate: Bool) {
+        let wid = slot.workspaceID
         guard Store.shared.workspace(wid) != nil else { return }
-        let controller = WorkspaceWindowController(workspaceID: wid)
+        let controller = WorkspaceWindowController(workspaceID: wid, viewID: slot.viewID)
         guard let window = controller.window else { return }
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -277,15 +352,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         window.delegate = self
         // Keep the default managed behavior: the window belongs to the desktop that created it.
         window.collectionBehavior = [.managed, .participatesInCycle]
-        place(window, workspaceID: wid, space: space)
+        place(window, slot: slot, space: space)
 
-        windows[wid] = window
-        controllers[wid] = controller
+        windows[slot] = window
+        controllers[slot] = controller
 
         if activate {
-            if NSApp.isHidden { NSApp.unhide(nil) }
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            Self.bringForward(window)
             controller.content.focusFileView()
         } else {
             // Don't steal focus when auto-restoring.
@@ -293,11 +366,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
-    private func place(_ window: NSWindow, workspaceID: UUID, space: SpaceInfo?) {
+    private func place(_ window: NSWindow, slot: Slot, space: SpaceInfo?) {
         let screen = space.flatMap { SpaceReader.screen(forDisplayUUID: $0.key.displayUUID) }
             ?? NSScreen.main ?? NSScreen.screens.first
         guard let visible = screen?.visibleFrame else { return }
-        if let saved = UserDefaults.standard.string(forKey: frameKey(workspaceID)) {
+        // A further desktop's window starts at the size of the workspace's own window
+        let defaults = UserDefaults.standard
+        if let saved = defaults.string(forKey: frameKey(slot)) ?? defaults.string(forKey: frameKey(Slot(workspaceID: slot.workspaceID))) {
             let frame = NSRectFromString(saved)
             if frame.width > 100, frame.height > 100, visible.intersects(frame) {
                 window.setFrame(frame, display: false)
@@ -310,27 +385,47 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     private func focus(_ window: NSWindow) {
-        if NSApp.isHidden { NSApp.unhide(nil) }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let slot = slot(of: window) { hiddenSlots.remove(slot) }
+        Self.bringForward(window)
     }
 
+    /// Brings up just this window. Activating the app the usual way raises all its windows, so the workspace on the other display
+    /// would jump in front of whatever is there too.
+    private static func bringForward(_ window: NSWindow) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        window.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
+        // Newer macOS may ignore "ignoring other apps" here; if that left the app inactive, activate the usual way
+        DispatchQueue.main.async {
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        }
+    }
+
+    /// Closes the workspace's windows on every desktop
     func closeWindow(_ wid: UUID) {
-        guard let window = windows[wid] else { return }
+        for slot in windows.keys where slot.workspaceID == wid { closeWindow(slot) }
+    }
+
+    private func closeWindow(_ slot: Slot) {
+        guard let window = windows[slot] else { return }
         closingProgrammatically = true
         window.close()
         closingProgrammatically = false
-        windows[wid] = nil
-        controllers[wid] = nil
+        windows[slot] = nil
+        controllers[slot] = nil
+        hiddenSlots.remove(slot)
     }
 
     func refreshTitles() {
         let snapshot = SpaceReader.snapshot()
-        for wid in Array(windows.keys) {
-            if Store.shared.workspace(wid) != nil {
-                controllers[wid]?.refreshSubtitle(in: snapshot)
+        for slot in Array(windows.keys) {
+            // Put away with the hotkey but no desktop uses it any more: nothing would ever show it again (its content is all in Store)
+            if hiddenSlots.contains(slot), !Store.shared.bindings(for: slot.workspaceID).contains(where: { $0.viewID == slot.viewID }) {
+                closeWindow(slot)
+            } else if Store.shared.workspace(slot.workspaceID) != nil {
+                controllers[slot]?.refreshSubtitle(in: snapshot)
             } else {
-                closeWindow(wid)
+                closeWindow(slot)
             }
         }
     }
@@ -348,9 +443,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
-    private func frameKey(_ wid: UUID) -> String { "frame.\(wid.uuidString)" }
+    private func frameKey(_ slot: Slot) -> String { "frame.\((slot.viewID ?? slot.workspaceID).uuidString)" }
 
-    private func workspaceID(of window: NSWindow) -> UUID? {
+    private func slot(of window: NSWindow) -> Slot? {
         windows.first { $0.value === window }?.key
     }
 
@@ -363,16 +458,17 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
             if !closingProgrammatically, let id = SpaceReader.snapshot()?.current.id { dismissedSpaceIDs.insert(id) }
             return
         }
-        guard let wid = workspaceID(of: window) else { return }
+        guard let slot = slot(of: window) else { return }
         // The full-screen size isn't the window size the user wants; don't save it
         if !window.styleMask.contains(.fullScreen) {
-            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(wid))
+            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(slot))
         }
         if !closingProgrammatically {
             // Closed by the user: don't auto-reopen on this desktop during this run; ⌥Space brings it back.
             if let snap = SpaceReader.snapshot(), Self.isOnCurrentSpace(window, snap) { dismissedSpaceIDs.insert(snap.current.id) }
-            windows[wid] = nil
-            controllers[wid] = nil
+            windows[slot] = nil
+            controllers[slot] = nil
+            hiddenSlots.remove(slot)
         }
     }
 
@@ -385,9 +481,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     func windowDidEndLiveResize(_ notification: Notification) { saveFrame(notification) }
 
     private func saveFrame(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, let wid = workspaceID(of: window),
+        guard let window = notification.object as? NSWindow, let slot = slot(of: window),
               !window.styleMask.contains(.fullScreen) else { return }
-        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(wid))
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(slot))
     }
 
     // MARK: - Desktop picker
@@ -396,16 +492,14 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         closePicker()
         let store = Store.shared
         let options: [SpacePickerView.Option] = store.state.workspaces
-            .map { ws -> (SpacePickerView.Option, Bool) in
-                let folders = ws.tabs.isEmpty ? L("沒有資料夾") : ws.tabs.map(\.title).joined(separator: L("、"))
-                if let b = store.binding(for: ws.id) {
-                    let label = SpaceReader.label(for: b.key, in: snapshot)
-                    return (.init(id: ws.id, name: ws.name, folders: folders, note: L("目前在%@，選了會移到這裡", label)), true)
-                }
-                return (.init(id: ws.id, name: ws.name, folders: folders, note: nil), false)
+            .map { ws -> SpacePickerView.Option in
+                // Its own folders tell workspaces apart; the pinned favorites are the same in all of them
+                let folders = ws.ownTabs.isEmpty ? L("只有常用資料夾") : ws.ownTabs.map(\.title).joined(separator: L("、"))
+                let elsewhere = store.bindings(for: ws.id).map { SpaceReader.label(for: $0.key, in: snapshot) }
+                // Several desktops don't fit on one line: count them instead
+                let note = elsewhere.count > 1 ? L("也開在 %d 個桌面", elsewhere.count) : elsewhere.first.map { L("也開在%@", $0) }
+                return .init(id: ws.id, name: ws.name, folders: folders, note: note)
             }
-            .sorted { !$0.1 && $1.1 }
-            .map(\.0)
 
         let canRemember = space != nil
         let label = space.map { SpaceReader.label(for: $0.key, in: snapshot) } ?? ""
@@ -415,27 +509,42 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
             canRemember: canRemember,
             onPick: { [weak self] wid in self?.useWorkspaceHere(wid) },
             onNew: { [weak self] in
-                guard let input = Prompt.newWorkspace(message: L("預設會帶入預設資料夾，之後可以再加。")) else { return }
-                let ws = Store.shared.addWorkspace(named: input.name, colorHex: input.colorHex)
-                self?.useWorkspaceHere(ws.id)
+                // After the button's click/⌘N is handled, not inside it; the picker steps aside while the form is up
+                DispatchQueue.main.async {
+                    let picker = self?.picker
+                    picker?.orderOut(nil)
+                    guard let input = Prompt.newWorkspace(message: L("常用資料夾會固定在最上面，自己的資料夾之後再加。")) else {
+                        // Cancelled: back to the picker
+                        if let picker, self?.picker === picker { picker.orderFrontRegardless(); picker.makeKey() }
+                        return
+                    }
+                    let ws = Store.shared.addWorkspace(named: input.name, colorHex: input.colorHex)
+                    Store.shared.updateWorkspace(ws.id) { $0.symbol = input.symbol }
+                    self?.useWorkspaceHere(ws.id)
+                }
             },
             onIgnore: { [weak self] in
                 if let space {
                     // "No workspace" can also be chosen when the picker was opened via hotkey on a bound desktop: then also remove the binding and close the workspace here,
                     // otherwise the binding is checked before "no workspace" and the workspace would reopen on its own next time
-                    let bound = snapshot.flatMap { Store.shared.resolveWorkspace(for: space, in: $0, refresh: false) }
+                    let bound = snapshot.flatMap { Store.shared.resolveBinding(for: space, in: $0, refresh: false) }
                     Store.shared.ignore(space, in: snapshot)
-                    if let bound, let self, self.workspaceIDsOnActiveSpace().contains(bound) { self.closeWindow(bound) }
+                    if let bound, let self, case let slot = self.slot(for: bound), self.slotsOnActiveSpace().contains(slot) {
+                        self.closeWindow(slot)
+                    }
                 }
                 self?.closePicker()
             },
             onSnooze: { [weak self] in
-                // Don't auto-show the picker on this desktop during this run; the hotkey (or ⌥Space) can bring it back.
+                // Don't auto-show the picker on this desktop during this run; the picker hotkey (or the main one) can bring it back.
                 if let space { self?.dismissedSpaceIDs.insert(space.id) }
                 self?.closePicker()
             },
-            reopenShortcut: PickerShortcut.shared.combo?.display,
-            onManage: {
+            reopenShortcut: GlobalShortcut.picker.combo?.display ?? GlobalShortcut.toggle.combo?.display,
+            onManage: { [weak self] in
+                // Close the picker first so it doesn't float over the manager window; treat it like "Not now" so it doesn't pop up again on its own.
+                if let space { self?.dismissedSpaceIDs.insert(space.id) }
+                self?.closePicker()
                 ManagerWindowController.shared.show()
             }
         )
@@ -444,7 +553,6 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.becomesKeyOnlyIfNeeded = true
         panel.collectionBehavior = [.managed]
         panel.delegate = self
         let screen = space.flatMap { SpaceReader.screen(forDisplayUUID: $0.key.displayUUID) } ?? NSScreen.main
@@ -453,7 +561,10 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
             panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2 + 80))
         }
         picker = panel
+        // Take the keyboard so ↑↓, Return, 1–9 and Esc work right away. It's a non-activating panel, so the app behind stays active
+        // and gets the keyboard back when the picker closes.
         panel.orderFrontRegardless()
+        panel.makeKey()
     }
 
     private func closePicker() {

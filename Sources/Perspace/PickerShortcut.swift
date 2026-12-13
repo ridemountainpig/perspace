@@ -81,14 +81,27 @@ struct KeyCombo: Equatable {
     }
 }
 
-/// Global hotkey for "Show workspace picker": can be changed or disabled in Settings.
-final class PickerShortcut: ObservableObject {
-    static let shared = PickerShortcut()
-    static let defaultCombo = KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey))
+/// A customizable global hotkey, stored in UserDefaults under `<id>.keyCode` / `<id>.modifiers` / `<id>.disabled`.
+/// ⌥Space (show workspace) and ⇧⌥Space (manager) are common picks for other apps too, so every one can be re-recorded.
+final class GlobalShortcut: ObservableObject {
+    /// Show or hide the current desktop's workspace (default ⌥Space)
+    static let toggle = GlobalShortcut(id: "toggleHotKey", default: KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey)),
+                                       canDisable: false) { WindowCoordinator.shared.toggleForActiveSpace() }
+    /// Open the manager window (default ⇧⌥Space)
+    static let manager = GlobalShortcut(id: "managerHotKey", default: KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | shiftKey)),
+                                        canDisable: true) { ManagerWindowController.shared.show() }
+    /// Show 「這個桌面要用哪個工作區？」 ("Which workspace for this desktop?") (default ⌃⌥Space)
+    static let picker = GlobalShortcut(id: "pickerHotKey", default: KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)),
+                                       canDisable: true) { WindowCoordinator.shared.togglePickerForActiveSpace() }
+    static let all = [toggle, manager, picker]
 
-    private let keyCodeKey = "pickerHotKey.keyCode"
-    private let modifiersKey = "pickerHotKey.modifiers"
-    private let disabledKey = "pickerHotKey.disabled"
+    let defaultCombo: KeyCombo
+    /// The main hotkey can't be turned off: it's the only keyboard way to bring a workspace back
+    let canDisable: Bool
+    private let action: () -> Void
+    private let keyCodeKey: String
+    private let modifiersKey: String
+    private let disabledKey: String
 
     /// nil means disabled
     @Published private(set) var combo: KeyCombo?
@@ -96,34 +109,44 @@ final class PickerShortcut: ObservableObject {
     @Published private(set) var registrationFailed = false
     private var hotKey: HotKey?
 
-    private init() {
+    private init(id: String, default combo: KeyCombo, canDisable: Bool, action: @escaping () -> Void) {
+        defaultCombo = combo
+        self.canDisable = canDisable
+        self.action = action
+        keyCodeKey = id + ".keyCode"
+        modifiersKey = id + ".modifiers"
+        disabledKey = id + ".disabled"
         let d = UserDefaults.standard
-        if d.bool(forKey: disabledKey) {
-            combo = nil
+        if canDisable && d.bool(forKey: disabledKey) {
+            self.combo = nil
         } else if d.object(forKey: keyCodeKey) != nil {
             // Use truncatingIfNeeded: a hand-corrupted setting (negative number) won't crash at launch
-            combo = KeyCombo(keyCode: UInt32(truncatingIfNeeded: d.integer(forKey: keyCodeKey)),
-                             modifiers: UInt32(truncatingIfNeeded: d.integer(forKey: modifiersKey)))
+            self.combo = KeyCombo(keyCode: UInt32(truncatingIfNeeded: d.integer(forKey: keyCodeKey)),
+                                  modifiers: UInt32(truncatingIfNeeded: d.integer(forKey: modifiersKey)))
         } else {
-            combo = Self.defaultCombo
+            self.combo = combo
         }
     }
+
+    /// The combination as shown in text, e.g. "⌥ Space"; 「未設定」 ("Not set") when disabled
+    var display: String { combo?.display ?? L("未設定") }
 
     /// Called at app launch
     func register() {
         hotKey = nil
         registrationFailed = false
         guard let combo else { return }
-        hotKey = HotKey(keyCode: combo.keyCode, modifiers: combo.modifiers) {
-            WindowCoordinator.shared.togglePickerForActiveSpace()
-        }
+        hotKey = HotKey(keyCode: combo.keyCode, modifiers: combo.modifiers, action: action)
         registrationFailed = hotKey == nil
     }
+
+    static func registerAll() { all.forEach { $0.register() } }
 
     /// Paused while recording a new hotkey; otherwise pressing the current combination would trigger it instead of being recorded.
     func suspend() { hotKey = nil }
 
     func set(_ newValue: KeyCombo?) {
+        guard newValue != nil || canDisable else { return }
         let d = UserDefaults.standard
         if let newValue {
             d.set(Int(newValue.keyCode), forKey: keyCodeKey)
@@ -135,11 +158,46 @@ final class PickerShortcut: ObservableObject {
         combo = newValue
         register()
     }
+
+    /// Key equivalent for showing this hotkey next to a menu item (menus only display it; the global hotkey does the work)
+    var menuKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        guard let combo else { return nil }
+        let key: String
+        if combo.keyCode == UInt32(kVK_Space) {
+            key = " "
+        } else {
+            let name = combo.display.split(separator: " ").last.map(String.init) ?? ""
+            guard name.count == 1 else { return nil }
+            key = name.lowercased()
+        }
+        var flags: NSEvent.ModifierFlags = []
+        if combo.modifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }
+        if combo.modifiers & UInt32(optionKey) != 0 { flags.insert(.option) }
+        if combo.modifiers & UInt32(controlKey) != 0 { flags.insert(.control) }
+        if combo.modifiers & UInt32(shiftKey) != 0 { flags.insert(.shift) }
+        return (key, flags)
+    }
+
+    /// Keycaps for drawing the combination: one per modifier, then the key (Space has an empty face and a caption)
+    var keycaps: [(face: String, caption: String)] {
+        guard let combo else { return [] }
+        var caps: [(String, String)] = []
+        if combo.modifiers & UInt32(controlKey) != 0 { caps.append(("⌃", "control")) }
+        if combo.modifiers & UInt32(optionKey) != 0 { caps.append(("⌥", "option")) }
+        if combo.modifiers & UInt32(shiftKey) != 0 { caps.append(("⇧", "shift")) }
+        if combo.modifiers & UInt32(cmdKey) != 0 { caps.append(("⌘", "command")) }
+        if combo.keyCode == UInt32(kVK_Space) {
+            caps.append(("", "space"))
+        } else {
+            caps.append((combo.display.split(separator: " ").last.map(String.init) ?? "", ""))
+        }
+        return caps
+    }
 }
 
 /// Hotkey recorder button in Settings: click, then press the new combination; Esc cancels, ⌫ disables the hotkey.
 struct ShortcutRecorder: View {
-    @ObservedObject var shortcut = PickerShortcut.shared
+    @ObservedObject var shortcut: GlobalShortcut
     @State private var recording = false
     @State private var monitor: Any?
     @State private var hint: String?
@@ -152,12 +210,21 @@ struct ShortcutRecorder: View {
                 Text(L("無法使用，可能和其他 App 衝突")).font(.caption).foregroundStyle(.orange)
             }
             Button(action: toggleRecording) {
-                Text(recording ? L("請按下快捷鍵…") : (shortcut.combo?.display ?? L("未設定")))
+                Text(recording ? L("請按下快捷鍵…") : shortcut.display)
                     .frame(minWidth: 110)
             }
-            .help(L("點一下後按下新的組合（需要 ⌘、⌃ 或 ⌥）。Esc 取消，⌫ 關閉這個快捷鍵。"))
-            if shortcut.combo != PickerShortcut.defaultCombo {
-                Button(L("預設")) { stop(); shortcut.set(PickerShortcut.defaultCombo) }
+            .help(shortcut.canDisable ? L("點一下後按下新的組合（需要 ⌘、⌃ 或 ⌥）。Esc 取消，⌫ 關閉這個快捷鍵。")
+                                      : L("點一下後按下新的組合（需要 ⌘、⌃ 或 ⌥）。Esc 取消。"))
+            if shortcut.combo != shortcut.defaultCombo {
+                Button(L("預設")) {
+                    stop()
+                    let combo = shortcut.defaultCombo
+                    if GlobalShortcut.all.contains(where: { $0 !== shortcut && $0.combo == combo }) {
+                        hint = L("%@ 已被 Perspace 使用", combo.display)
+                    } else {
+                        shortcut.set(shortcut.defaultCombo)
+                    }
+                }
             }
         }
         .onDisappear { stop() }
@@ -183,10 +250,13 @@ struct ShortcutRecorder: View {
             }
             if plain && event.keyCode == UInt16(kVK_Escape) {
                 stop()
-            } else if plain && (event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)) {
+            } else if plain && shortcut.canDisable && (event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)) {
                 stop(apply: nil, clear: true)
             } else if let combo = KeyCombo(event: event) {
-                if Self.reserved.contains(combo) {
+                if mods == .command {
+                    // ⌘ plus a key (⌘C, ⌘V, ⌘Tab…) would take that shortcut away from every app
+                    hint = L("只有 ⌘ 會蓋掉其他 App 的快捷鍵，請再加一個修飾鍵")
+                } else if GlobalShortcut.all.contains(where: { $0 !== shortcut && $0.combo == combo }) {
                     hint = L("%@ 已被 Perspace 使用", combo.display)
                 } else {
                     stop(apply: combo)
@@ -203,20 +273,13 @@ struct ShortcutRecorder: View {
         monitor = nil
         guard recording else { return }
         recording = false
+        hint = nil
         if let combo {
-            hint = nil
             shortcut.set(combo)
         } else if clear {
-            hint = nil
             shortcut.set(nil)
         } else {
             shortcut.register()
         }
     }
-
-    /// The app's fixed global hotkeys
-    private static let reserved: [KeyCombo] = [
-        KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey)),
-        KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | shiftKey)),
-    ]
 }

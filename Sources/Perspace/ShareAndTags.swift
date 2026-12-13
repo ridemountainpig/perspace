@@ -87,7 +87,6 @@ enum OpenWith {
         }
 
         func chooseApp(for urls: [URL]) {
-            NSApp.activate(ignoringOtherApps: true)
             let panel = NSOpenPanel()
             panel.directoryURL = URL(fileURLWithPath: "/Applications")
             panel.allowedContentTypes = [.applicationBundle]
@@ -96,7 +95,7 @@ enum OpenWith {
             panel.message = urls.count == 1
                 ? L("選擇要用來打開「%@」的 App", urls[0].lastPathComponent)
                 : L("選擇要用來打開 %ld 個項目的 App", urls.count)
-            guard panel.runModal() == .OK, let app = panel.url else { return }
+            guard Prompt.runModal(panel) == .OK, let app = panel.url else { return }
             launch(urls, with: app)
         }
     }

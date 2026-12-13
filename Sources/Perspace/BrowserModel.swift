@@ -55,6 +55,8 @@ final class BrowserModel: ObservableObject {
     enum Pane { case primary, secondary }
 
     let workspaceID: UUID
+    /// Which view of the workspace this window browses with (see SpaceBinding.viewID); nil is the workspace itself
+    let viewID: UUID?
     let pane: Pane
     /// The app always uses the shared store; tests pass their own so they never touch real settings
     let store: Store
@@ -69,6 +71,9 @@ final class BrowserModel: ObservableObject {
     /// Incremented whenever folderSizes changes
     private(set) var sizesVersion = 0
     @Published private(set) var missingPath: String?
+    /// A folder that is taking a while to list (e.g. on a slow network volume): the view says so instead of still showing the previous folder
+    @Published private(set) var slowLoadPath: String?
+    private var completedGeneration = 0
     @Published private(set) var folderSizes: [URL: Int64] = [:] {
         didSet { sizesVersion &+= 1 }
     }
@@ -188,8 +193,9 @@ final class BrowserModel: ObservableObject {
     /// Which tab was loaded last (used after a split view change to decide whether to reload)
     private var loadedTabID: UUID?
 
-    init(workspaceID: UUID, pane: Pane = .primary, store: Store = .shared) {
+    init(workspaceID: UUID, viewID: UUID? = nil, pane: Pane = .primary, store: Store = .shared) {
         self.workspaceID = workspaceID
+        self.viewID = viewID
         self.pane = pane
         self.store = store
         let d = UserDefaults.standard
@@ -209,7 +215,7 @@ final class BrowserModel: ObservableObject {
         // Only forward changes relevant to this window (this workspace itself, and workspace order, which affects the accent color).
         // Other workspaces saving selection state and the like shouldn't redraw this whole window.
         storeSubscription = store.$state
-            .map { state in StoreSlice(workspace: state.workspaces.first { $0.id == workspaceID },
+            .map { state in StoreSlice(workspace: state.workspace(workspaceID, view: viewID),
                                        order: state.workspaces.map(\.id)) }
             .removeDuplicates()
             .dropFirst()
@@ -350,7 +356,7 @@ final class BrowserModel: ObservableObject {
 
     // MARK: - Reading
 
-    var workspace: Workspace? { store.workspace(workspaceID) }
+    var workspace: Workspace? { store.workspace(workspaceID, view: viewID) }
     var tabs: [FolderTab] { workspace?.tabs ?? [] }
 
     var activeTab: FolderTab? {
@@ -470,6 +476,12 @@ final class BrowserModel: ObservableObject {
         let itemsSnapshot = items
         let live = liveLoadGeneration
         live.set(generation)
+        if requestedPath != loadedPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, generation == self.loadGeneration, self.completedGeneration != generation else { return }
+                self.slowLoadPath = requestedPath
+            }
+        }
         Self.listingQueue.async { [weak self] in
             // When switching rapidly through several large folders, a later load has already superseded this one: no need to actually read (the newer one calls completion)
             guard live.get() == generation else { return }
@@ -482,6 +494,8 @@ final class BrowserModel: ObservableObject {
                 } else {
                     DispatchQueue.main.async {
                         guard let self, generation == self.loadGeneration else { return }
+                        self.completedGeneration = generation
+                        if self.slowLoadPath != nil { self.slowLoadPath = nil }
                         self.items = []
                         self.displayItems = []
                         self.missingPath = rootPath
@@ -507,6 +521,8 @@ final class BrowserModel: ObservableObject {
                     // The subfolder we were in is gone: fall back to this tab's root folder
                     self.mutateActiveTab { $0.currentPath = path; $0.backStack = []; $0.forwardStack = [] }
                 }
+                self.completedGeneration = generation
+                if self.slowLoadPath != nil { self.slowLoadPath = nil }
                 if self.missingPath != nil { self.missingPath = nil }
                 if self.accessDenied != denied { self.accessDenied = denied }
                 if unchanged && self.loadedPath == path {
@@ -528,7 +544,9 @@ final class BrowserModel: ObservableObject {
         list.forEach { $0() }
     }
 
-    private static let listingQueue = DispatchQueue(label: "Perspace.listing", qos: .userInitiated)
+    /// Concurrent: a folder on a slow or unresponsive network volume can take seconds to list, and must not hold up every other
+    /// window and pane (or this one, once you've moved on). Results of a load that was superseded are dropped by generation.
+    private static let listingQueue = DispatchQueue(label: "Perspace.listing", qos: .userInitiated, attributes: .concurrent)
     private var loadGeneration = 0
     private let liveLoadGeneration = AtomicCounter()
 
@@ -539,25 +557,39 @@ final class BrowserModel: ObservableObject {
     }
     private var pendingWatchReload: DispatchWorkItem?
     private var firstPendingWatchEvent: Date?
+    /// Items written to since the last refresh (by name): when nothing was added, removed or renamed, rereading just these is enough
+    private var pendingModifiedNames = Set<String>()
+    /// Something was added, removed or renamed (or events were lost): the whole folder must be read again
+    private var pendingFullReload = false
     private var pendingSelectionSave: DispatchWorkItem?
 
     /// The "Kind" (localizedTypeDescription) requires a LaunchServices query per file, which is slow;
     /// it isn't read here, and is cached by file extension instead.
     private static let resourceKeys: [URLResourceKey] = [
         .isDirectoryKey, .isPackageKey, .contentModificationDateKey,
-        .totalFileSizeKey, .fileSizeKey, .isHiddenKey,
+        .totalFileSizeKey, .fileSizeKey, .isHiddenKey, .isSymbolicLinkKey,
     ]
     private static let resourceKeySet = Set(resourceKeys)
 
-    /// File extension → kind name. Only accessed on listingQueue.
+    /// File extension → kind name. Loads run concurrently, so it's behind a lock.
     private static var kindCache: [String: String] = [:]
+    private static let kindCacheLock = NSLock()
 
     private static func kind(of url: URL) -> String {
         let ext = url.pathExtension.lowercased()
-        if !ext.isEmpty, let cached = kindCache[ext] { return cached }
+        if !ext.isEmpty {
+            kindCacheLock.lock()
+            let cached = kindCache[ext]
+            kindCacheLock.unlock()
+            if let cached { return cached }
+        }
         let kind = (try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey]))?.localizedTypeDescription ?? ""
         // Files without an extension (e.g. executables, plain text) each have different kinds, so don't cache
-        if !ext.isEmpty { kindCache[ext] = kind }
+        if !ext.isEmpty {
+            kindCacheLock.lock()
+            kindCache[ext] = kind
+            kindCacheLock.unlock()
+        }
         return kind
     }
 
@@ -593,8 +625,15 @@ final class BrowserModel: ObservableObject {
         for (rank, index) in order.enumerated() { ranks[index] = rank }
         return urls.enumerated().map { index, url in
             let v = try? url.resourceValues(forKeys: resourceKeySet)
-            let isPackage = v?.isPackage ?? false
-            let isDir = (v?.isDirectory ?? false) && !isPackage
+            var isPackage = v?.isPackage ?? false
+            var isDirectory = v?.isDirectory ?? false
+            // A symlink to a folder opens like the folder (as in Finder); resource values describe the link itself
+            if v?.isSymbolicLink == true,
+               let target = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) {
+                isDirectory = target.isDirectory ?? false
+                isPackage = target.isPackage ?? false
+            }
+            let isDir = isDirectory && !isPackage
             let size = (isDir || isPackage) ? nil : (v?.totalFileSize ?? v?.fileSize).map(Int64.init)
             // Plain folders always show the kind 「檔案夾」 ("Folder"), no lookup needed
             var location: String?
@@ -613,7 +652,9 @@ final class BrowserModel: ObservableObject {
 
     /// Coalesces folder content changes (e.g. a file being downloaded and written continuously) into one refresh
     /// If changes never stop (large copies, decompressing into the folder), it still updates at least once per second so the view doesn't look frozen.
-    private func scheduleWatchReload() {
+    private func scheduleWatchReload(full: Bool, modified names: Set<String> = []) {
+        if full { pendingFullReload = true }
+        pendingModifiedNames.formUnion(names)
         let now = Date()
         if pendingWatchReload != nil, let first = firstPendingWatchEvent, now.timeIntervalSince(first) > 1 {
             return // Already waited long enough; let the scheduled refresh run as planned
@@ -621,9 +662,14 @@ final class BrowserModel: ObservableObject {
         pendingWatchReload?.cancel()
         if firstPendingWatchEvent == nil { firstPendingWatchEvent = now }
         let work = DispatchWorkItem { [weak self] in
-            self?.pendingWatchReload = nil
-            self?.firstPendingWatchEvent = nil
-            self?.reload()
+            guard let self else { return }
+            self.pendingWatchReload = nil
+            self.firstPendingWatchEvent = nil
+            let names = self.pendingModifiedNames
+            let full = self.pendingFullReload
+            self.pendingModifiedNames = []
+            self.pendingFullReload = false
+            if full || names.count > 200 { self.reload() } else { self.refreshItems(named: names) }
         }
         pendingWatchReload = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
@@ -682,9 +728,36 @@ final class BrowserModel: ObservableObject {
     /// When a folder is deleted and recreated (e.g. rm -rf build && mkdir build), the old watcher is no longer valid and must be reopened
     private func ensureWatcher(_ path: String) {
         guard watcher == nil else { return }
-        watcher = DirectoryWatcher(path: path) { [weak self] invalidated in
+        watcher = DirectoryWatcher(path: path, onChange: { [weak self] invalidated in
             if invalidated { self?.watcher = nil }
-            self?.scheduleWatchReload()
+            self?.scheduleWatchReload(full: true)
+        }, onModified: { [weak self] names in
+            self?.scheduleWatchReload(full: false, modified: names)
+        })
+    }
+
+    /// Rereads only these items (e.g. a file being downloaded into a folder of 20,000): their size and date change,
+    /// everything else stays as it is, instead of listing and comparing the whole folder about once a second
+    private func refreshItems(named names: Set<String>) {
+        guard let path = loadedPath, !names.isEmpty else { return }
+        let targets = items.filter { names.contains($0.name) }
+        // A name not in the list yet: it was just created, so read the whole folder
+        guard targets.count == names.count else { reload(); return }
+        let generation = loadGeneration
+        Self.listingQueue.async { [weak self] in
+            let fresh = Self.makeItems(targets.map(\.url))
+            let updated = zip(targets, fresh).map { old, new in
+                FileItem(url: old.url, name: old.name, isDirectory: new.isDirectory, isPackage: new.isPackage,
+                         modified: new.modified, size: new.size, kind: new.kind, isHidden: new.isHidden,
+                         location: old.location, nameRank: old.nameRank)
+            }
+            DispatchQueue.main.async {
+                guard let self, generation == self.loadGeneration, self.loadedPath == path else { return }
+                let replacements = Dictionary(updated.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+                let next = self.items.map { replacements[$0.url] ?? $0 }
+                guard next != self.items else { return }
+                self.apply(next, path: path, freeSpace: self.freeSpace)
+            }
         }
     }
 
@@ -904,7 +977,7 @@ final class BrowserModel: ObservableObject {
 
     private func mutateActiveTab(_ body: (inout FolderTab) -> Void) {
         let pane = self.pane
-        store.updateWorkspace(workspaceID) { ws in
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
             let tid = Self.tabID(in: ws, pane: pane)
             guard let i = ws.tabs.firstIndex(where: { $0.id == tid }) else { return }
             body(&ws.tabs[i])
@@ -922,7 +995,7 @@ final class BrowserModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let names = Self.selectionNames(selected, in: folder)
-            self.store.updateWorkspace(self.workspaceID) { ws in
+            self.store.updateWorkspace(self.workspaceID, view: self.viewID) { ws in
                 guard let i = ws.tabs.firstIndex(where: { $0.id == tabID }), ws.tabs[i].currentPath == folder,
                       Set(ws.tabs[i].selection) != Set(names) else { return }
                 ws.tabs[i].selection = names
@@ -1001,7 +1074,7 @@ final class BrowserModel: ObservableObject {
         guard id != activeTab?.id, id != otherPaneTabID else { return }
         flushSelectionSave()
         let key = tabKey
-        store.updateWorkspace(workspaceID) { $0[keyPath: key] = id }
+        store.updateWorkspace(workspaceID, view: viewID) { $0[keyPath: key] = id }
         filter = ""
         reload()
     }
@@ -1045,7 +1118,7 @@ final class BrowserModel: ObservableObject {
         guard id != otherPaneTabID else { return }
         flushSelectionSave()
         let key = tabKey
-        store.updateWorkspace(workspaceID) { ws in
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
             ws[keyPath: key] = id
             guard let i = ws.tabs.firstIndex(where: { $0.id == id }) else { return }
             let t = ws.tabs[i]
@@ -1063,8 +1136,10 @@ final class BrowserModel: ObservableObject {
         let dirs = urls.filter { Self.isDirectory($0.path) }
         guard !dirs.isEmpty else { return }
         let key = tabKey
-        store.updateWorkspace(workspaceID) { ws in
-            var insertAt = min(index ?? ws.tabs.count, ws.tabs.count)
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            // Always among the workspace's own folders, below the pinned favorites
+            let pinnedCount = ws.tabs.prefix { $0.pinned }.count
+            var insertAt = max(pinnedCount, min(index ?? ws.tabs.count, ws.tabs.count))
             for url in dirs {
                 let tab = FolderTab(path: url.standardizedFileURL.path)
                 ws.tabs.insert(tab, at: insertAt)
@@ -1080,13 +1155,29 @@ final class BrowserModel: ObservableObject {
         addTabs(FolderPicker.chooseOther())
     }
 
+    /// Where a new folder (⌘T, 「＋」) starts
+    static var newTabURL: URL {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    }
+
+    /// ⌘T: a new folder of this workspace's own, opened right away at Downloads (like a browser's new tab), to browse from there
+    func newTab() {
+        addTabs([Self.newTabURL])
+    }
+
+    /// Pinned favorites can't be removed from just one workspace (they'd come straight back); unpin them instead
     func closeTab(_ id: UUID) {
-        store.updateWorkspace(workspaceID) { $0.removeTab(id) }
+        guard tabs.first(where: { $0.id == id })?.pinned != true else { return }
+        store.updateWorkspace(workspaceID, view: viewID) { $0.removeTab(id) }
         reloadIfTabChanged()
     }
 
     func moveTabs(from source: IndexSet, to destination: Int) {
-        store.updateWorkspace(workspaceID) { $0.tabs.move(fromOffsets: source, toOffset: destination) }
+        store.updateWorkspace(workspaceID, view: viewID) {
+            $0.tabs.move(fromOffsets: source, toOffset: destination)
+            $0.keepPinnedFirst()
+        }
     }
 
     /// Moves a tab before index (index is the position before the move; equal to the count means move to the end)
@@ -1097,12 +1188,13 @@ final class BrowserModel: ObservableObject {
 
     /// Reorders by the given id order (unlisted tabs keep their relative order and go at the end)
     func setTabOrder(_ ids: [UUID]) {
-        store.updateWorkspace(workspaceID) { ws in
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
             let rank = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
             let ordered = ws.tabs.enumerated().sorted {
                 (rank[$0.element.id] ?? ids.count + $0.offset, $0.offset) < (rank[$1.element.id] ?? ids.count + $1.offset, $1.offset)
             }
             ws.tabs = ordered.map(\.element)
+            ws.keepPinnedFirst()
         }
     }
 
@@ -1235,7 +1327,8 @@ final class BrowserModel: ObservableObject {
             try FileOperationCenter.shared.rename(url, to: target)
             reload { [weak self] in
                 guard let self else { return }
-                self.selection = Set(self.displayItems.filter { $0.url.standardizedFileURL == target.standardizedFileURL }.map(\.url))
+                // Compare paths: a folder's URL from the listing ends in "/", the target built above doesn't
+                self.selection = Set(self.displayItems.filter { $0.url.standardizedFileURL.path == target.standardizedFileURL.path }.map(\.url))
             }
             return true
         } catch {

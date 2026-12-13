@@ -9,15 +9,24 @@ struct FolderTab: Codable, Identifiable, Equatable {
     var forwardStack: [String] = []
     /// File names selected in the current folder (restored after switching tabs or relaunching the app)
     var selection: [String] = []
+    /// One of the favorite folders, pinned to the top of the sidebar in every workspace (like a browser's pinned tab):
+    /// its name stays the folder it was pinned at, and it can always go back there. Kept in sync by Workspace.syncPinned.
+    var pinned = false
 
-    init(path: String) {
+    init(path: String, pinned: Bool = false) {
         rootPath = path
         currentPath = path
+        self.pinned = pinned
     }
 
-    var title: String {
-        let name = (rootPath as NSString).lastPathComponent
-        return name.isEmpty ? rootPath : name
+    /// Name in the sidebar and menus: a pinned folder keeps the name it was pinned at;
+    /// a workspace's own folder is named after wherever it is now, like a browser tab
+    var title: String { pinned ? rootTitle : Self.name(of: currentPath) }
+    var rootTitle: String { Self.name(of: rootPath) }
+
+    private static func name(of path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        return name.isEmpty ? path : name
     }
 }
 
@@ -36,6 +45,48 @@ struct Workspace: Codable, Identifiable, Equatable {
     var symbol: String?
     /// Window background transparency, 0...1 (0 is the original opaque look). nil means 0.
     var transparency: Double?
+
+    /// The workspace's own folders, below the pinned favorites
+    var ownTabs: [FolderTab] { tabs.filter { !$0.pinned } }
+
+    /// Makes the pinned tabs match the favorite folders, in their order and ahead of the workspace's own folders.
+    /// A pinned tab keeps its browsing state; a new favorite reuses one of this workspace's own tabs at that folder if there is one
+    /// (so it isn't listed twice), otherwise a fresh tab is added. Tabs of folders no longer in the favorites are removed.
+    mutating func syncPinned(_ favorites: [String]) {
+        var rest = tabs
+        var pinnedTabs: [FolderTab] = []
+        for path in favorites {
+            if let i = rest.firstIndex(where: { $0.pinned && $0.rootPath == path })
+                ?? rest.firstIndex(where: { !$0.pinned && $0.rootPath == path }) {
+                var tab = rest.remove(at: i)
+                tab.pinned = true
+                pinnedTabs.append(tab)
+            } else {
+                pinnedTabs.append(FolderTab(path: path, pinned: true))
+            }
+        }
+        let synced = pinnedTabs + rest.filter { !$0.pinned }
+        guard synced != tabs else { return }
+        tabs = synced
+        fixActiveTabs()
+    }
+
+    /// Keeps "activeTabID always exists and splitTabID differs from it" after tabs were removed:
+    /// if the left pane's folder is gone, the right pane's moves to the left and the split ends
+    mutating func fixActiveTabs() {
+        let ids = Set(tabs.map(\.id))
+        if let split = splitTabID, !ids.contains(split) || split == activeTabID { splitTabID = nil }
+        if activeTabID.map({ !ids.contains($0) }) ?? true {
+            activeTabID = splitTabID ?? tabs.first?.id
+            splitTabID = nil
+        }
+    }
+
+    /// Keeps pinned tabs ahead of the workspace's own ones after a reorder, without changing either group's own order
+    mutating func keepPinnedFirst() {
+        let ordered = tabs.filter(\.pinned) + tabs.filter { !$0.pinned }
+        if ordered != tabs { tabs = ordered }
+    }
 
     /// Removes a folder tab while keeping the invariant "activeTabID always exists and splitTabID differs from it"
     mutating func removeTab(_ id: UUID) {
@@ -61,6 +112,59 @@ struct SpaceBinding: Codable, Equatable {
     var workspaceID: UUID
     var key: SpaceKey
     var lastSeen: Date
+    /// The WorkspaceView this desktop's window browses with; nil browses the workspace itself.
+    /// A workspace can be open on several desktops: the first one uses the workspace, each further one its own view.
+    var viewID: UUID? = nil
+}
+
+/// Where one window of a workspace is browsing, for a workspace open on more than one desktop.
+/// The folder list and everything else about the workspace is shared; each further desktop's window keeps its own
+/// selected folders (left and right pane) and the place it has browsed to in each folder.
+struct WorkspaceView: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var workspaceID: UUID
+    var activeTabID: UUID?
+    var splitTabID: UUID?
+    var positions: [TabPosition] = []
+
+    /// Starts where the workspace is now
+    init(copying workspace: Workspace) {
+        workspaceID = workspace.id
+        take(from: workspace)
+    }
+
+    /// The workspace as this window sees it. A folder added from another desktop's window starts at its own folder here.
+    func apply(to workspace: inout Workspace) {
+        let byTab = Dictionary(positions.map { ($0.tabID, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in workspace.tabs.indices {
+            let p = byTab[workspace.tabs[i].id] ?? TabPosition(tabID: workspace.tabs[i].id, currentPath: workspace.tabs[i].rootPath)
+            workspace.tabs[i].currentPath = p.currentPath
+            workspace.tabs[i].backStack = p.backStack
+            workspace.tabs[i].forwardStack = p.forwardStack
+            workspace.tabs[i].selection = p.selection
+        }
+        workspace.activeTabID = activeTabID
+        workspace.splitTabID = splitTabID
+        workspace.fixActiveTabs()
+    }
+
+    mutating func take(from workspace: Workspace) {
+        activeTabID = workspace.activeTabID
+        splitTabID = workspace.splitTabID
+        positions = workspace.tabs.map {
+            TabPosition(tabID: $0.id, currentPath: $0.currentPath, backStack: $0.backStack,
+                        forwardStack: $0.forwardStack, selection: $0.selection)
+        }
+    }
+}
+
+/// One folder tab's browsing state inside a WorkspaceView
+struct TabPosition: Codable, Equatable {
+    var tabID: UUID
+    var currentPath: String
+    var backStack: [String] = []
+    var forwardStack: [String] = []
+    var selection: [String] = []
 }
 
 struct AppState: Codable, Equatable {
@@ -75,15 +179,75 @@ struct AppState: Codable, Equatable {
         NSHomeDirectory() + "/Documents",
     ]
     var askOnUnboundDesktop = true
-    /// Favorite folders: listed first when adding a folder to a workspace. defaultFolders is the subset "automatically added to new workspaces".
+    /// Switching to a desktop that has a workspace opens its window by itself. Off: it waits until the user calls it up (⌥Space, menu bar)
+    var autoOpenWorkspaces = false
+    /// Favorite folders: pinned to the top of the sidebar in every workspace (see Workspace.syncPinned).
+    /// defaultFolders is from before favorites were pinned everywhere ("added to new workspaces"); now only merged into the favorites when reading old settings.
     var favoriteFolders: [String] = [
         NSHomeDirectory() + "/Downloads",
         NSHomeDirectory() + "/Documents",
         NSHomeDirectory() + "/Desktop",
         NSHomeDirectory(),
     ]
+    /// Icons the user picked for favorite folders (path → SF Symbol name); a folder without one uses its standard symbol or its own icon
+    var favoriteSymbols: [String: String] = [:]
     /// Version of the welcome tour the user has finished. nil means never seen (fresh install).
     var onboardingVersion: Int?
+    /// Browsing state of the windows on a workspace's further desktops (see SpaceBinding.viewID)
+    var views: [WorkspaceView] = []
+}
+
+extension AppState {
+    mutating func syncPinnedTabs() {
+        for i in workspaces.indices { workspaces[i].syncPinned(favoriteFolders) }
+    }
+
+    /// The workspace as the window using this view sees it; with no view (or one that's gone), the workspace itself
+    func workspace(_ id: UUID, view viewID: UUID? = nil) -> Workspace? {
+        guard var ws = workspaces.first(where: { $0.id == id }) else { return nil }
+        if let viewID, let view = views.first(where: { $0.id == viewID && $0.workspaceID == id }) { view.apply(to: &ws) }
+        return ws
+    }
+
+    /// Changes a workspace from one window. Through a view, where that window is browsing goes to the view;
+    /// everything else (folders added, removed, reordered, renamed…) goes to the workspace, so every desktop's window sees it,
+    /// and folders that were already there keep the other windows' places.
+    mutating func updateWorkspace(_ id: UUID, view viewID: UUID? = nil, _ body: (inout Workspace) -> Void) {
+        guard let w = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        guard let viewID, let v = views.firstIndex(where: { $0.id == viewID && $0.workspaceID == id }) else {
+            body(&workspaces[w])
+            return
+        }
+        var seen = workspaces[w]
+        views[v].apply(to: &seen)
+        body(&seen)
+        views[v].take(from: seen)
+
+        let before = workspaces[w]
+        let previous = Dictionary(before.tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var shared = seen
+        shared.tabs = seen.tabs.map { tab in
+            guard let old = previous[tab.id] else { return tab }
+            var t = tab
+            t.currentPath = old.currentPath
+            t.backStack = old.backStack
+            t.forwardStack = old.forwardStack
+            t.selection = old.selection
+            return t
+        }
+        shared.activeTabID = before.activeTabID
+        shared.splitTabID = before.splitTabID
+        shared.fixActiveTabs()
+        workspaces[w] = shared
+    }
+
+    /// Drops views no desktop uses any more (their desktop was unbound, or their workspace deleted).
+    /// Views of windows still open are kept: the window would otherwise fall back to the workspace's own place and mirror another desktop's window.
+    mutating func pruneViews(keeping open: Set<UUID> = []) {
+        let used = Set(bindings.compactMap(\.viewID)).union(open)
+        let workspaceIDs = Set(workspaces.map(\.id))
+        views.removeAll { !used.contains($0.id) || !workspaceIDs.contains($0.workspaceID) }
+    }
 }
 
 extension AppState {
@@ -98,12 +262,16 @@ extension AppState {
         ignoredSpaces = c.lenient(LossyArray<SpaceKey>.self, forKey: .ignoredSpaces)?.elements ?? []
         defaultFolders = c.lenient([String].self, forKey: .defaultFolders) ?? d.defaultFolders
         askOnUnboundDesktop = c.lenient(Bool.self, forKey: .askOnUnboundDesktop) ?? true
+        autoOpenWorkspaces = c.lenient(Bool.self, forKey: .autoOpenWorkspaces) ?? false
         var favorites = c.lenient([String].self, forKey: .favoriteFolders) ?? d.favoriteFolders
         // Older default folders are always in the favorites too
         for path in defaultFolders where !favorites.contains(path) { favorites.insert(path, at: 0) }
         favoriteFolders = favorites
+        favoriteSymbols = c.lenient([String: String].self, forKey: .favoriteSymbols) ?? [:]
         // People who were already using the app before the tour shipped (they have workspaces) don't need to see it
         onboardingVersion = c.lenient(Int.self, forKey: .onboardingVersion) ?? (workspaces.isEmpty ? nil : 1)
+        views = c.lenient(LossyArray<WorkspaceView>.self, forKey: .views)?.elements ?? []
+        pruneViews()
     }
 }
 
@@ -160,6 +328,7 @@ extension FolderTab {
         backStack = c.lenient([String].self, forKey: .backStack) ?? []
         forwardStack = c.lenient([String].self, forKey: .forwardStack) ?? []
         selection = c.lenient([String].self, forKey: .selection) ?? []
+        pinned = c.lenient(Bool.self, forKey: .pinned) ?? false
     }
 }
 
@@ -187,5 +356,6 @@ extension SpaceBinding {
         workspaceID = try c.decode(UUID.self, forKey: .workspaceID)
         key = try c.decode(SpaceKey.self, forKey: .key)
         lastSeen = c.lenient(Date.self, forKey: .lastSeen) ?? Date()
+        viewID = c.lenient(UUID.self, forKey: .viewID)
     }
 }

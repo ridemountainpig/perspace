@@ -8,15 +8,33 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     override init() {
         super.init()
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Perspace")
-            image?.isTemplate = true
-            button.image = image
+            button.image = Self.icon
             button.toolTip = "Perspace"
         }
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
     }
+
+    /// The app icon reduced to a template glyph (three desktop tabs over a window with a sidebar),
+    /// so it can be told apart from the generic folder symbols other menu bar apps use
+    static let icon: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 16), flipped: false) { _ in
+            NSColor.black.setFill()
+            NSColor.black.setStroke()
+            for x in [2.0, 7.0, 12.0] {
+                NSBezierPath(roundedRect: NSRect(x: x, y: 12.2, width: 4, height: 2.6), xRadius: 1.1, yRadius: 1.1).fill()
+            }
+            let window = NSBezierPath(roundedRect: NSRect(x: 1.65, y: 1.65, width: 14.7, height: 8.9), xRadius: 2.4, yRadius: 2.4)
+            window.lineWidth = 1.3
+            window.stroke()
+            NSBezierPath(roundedRect: NSRect(x: 3.6, y: 3.6, width: 3.2, height: 5), xRadius: 0.9, yRadius: 0.9).fill()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Perspace"
+        return image
+    }()
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -41,8 +59,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
         menu.addItem(disabled(where_))
         let manage = action(L("管理工作區與設定…"), #selector(manage), nil)
-        manage.keyEquivalent = " "
-        manage.keyEquivalentModifierMask = [.option, .shift]
+        Self.showShortcut(GlobalShortcut.manager, on: manage)
         manage.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
         menu.addItem(manage)
         menu.addItem(.separator())
@@ -52,11 +69,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if store.state.workspaces.isEmpty {
             menu.addItem(disabled(L("還沒有工作區")))
         }
-        for ws in store.state.workspaces {
+        for (index, ws) in store.state.workspaces.enumerated() {
             let item = NSMenuItem(title: ws.name, action: nil, keyEquivalent: "")
+            let theme = WorkspaceTheme.of(ws, index: index)
+            item.image = NSImage(systemSymbolName: theme.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [theme.nsColor]))
             let status: String
-            if let binding = store.binding(for: ws.id) {
-                let label = SpaceReader.label(for: binding.key, in: snapshot)
+            let bound = store.bindings(for: ws.id)
+            if !bound.isEmpty {
+                let label = bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L("、"))
                 status = coordinator.isOpen(ws.id) ? label : L("%@ · 尚未開啟", label)
             } else {
                 status = coordinator.isOpen(ws.id) ? L("未綁定 · 已開啟") : L("未綁定")
@@ -71,10 +92,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
             let sub = NSMenu()
             sub.autoenablesItems = false
-            sub.addItem(action(L("前往"), #selector(goTo(_:)), ws.id))
+            sub.addItem(action(L("前往所在桌面"), #selector(goTo(_:)), ws.id))
             sub.addItem(action(L("在目前桌面使用"), #selector(useHere(_:)), ws.id))
-            if store.binding(for: ws.id) != nil {
-                sub.addItem(action(L("解除桌面綁定"), #selector(unbindWorkspace(_:)), ws.id))
+            let boundCount = store.bindings(for: ws.id).count
+            if boundCount > 0 {
+                sub.addItem(action(boundCount > 1 ? L("解除所有桌面綁定") : L("解除桌面綁定"), #selector(unbindWorkspace(_:)), ws.id))
             }
             sub.addItem(.separator())
             sub.addItem(action(L("編輯…"), #selector(edit(_:)), ws.id))
@@ -85,16 +107,28 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         // Actions
         let show = action(L("顯示這個桌面的工作區"), #selector(showHere), nil)
-        show.keyEquivalent = " "
-        show.keyEquivalentModifierMask = [.option]
+        Self.showShortcut(GlobalShortcut.toggle, on: show)
         show.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
         menu.addItem(show)
+        let pick = action(L("選擇這個桌面的工作區…"), #selector(pickHere), nil)
+        Self.showShortcut(GlobalShortcut.picker, on: pick)
+        pick.image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: nil)
+        menu.addItem(pick)
         let add = action(L("新增工作區…"), #selector(newWorkspace), nil)
         add.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
         menu.addItem(add)
         menu.addItem(.separator())
-        menu.addItem(action(L("重新觀看歡迎導覽"), #selector(replayOnboarding), nil))
-        menu.addItem(action(L("結束 Perspace"), #selector(quit), nil))
+        menu.addItem(action(L("歡迎導覽…"), #selector(replayOnboarding), nil))
+        let quit = action(L("結束 Perspace"), #selector(quit), nil)
+        quit.keyEquivalent = "q"
+        menu.addItem(quit)
+    }
+
+    /// Show a global hotkey next to a menu item (display only; the hotkey itself works everywhere)
+    private static func showShortcut(_ shortcut: GlobalShortcut, on item: NSMenuItem) {
+        guard let equivalent = shortcut.menuKeyEquivalent else { return }
+        item.keyEquivalent = equivalent.key
+        item.keyEquivalentModifierMask = equivalent.modifiers
     }
 
     // MARK: - Building menu items
@@ -139,9 +173,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         WindowCoordinator.shared.showForActiveSpace()
     }
 
+    @objc private func pickHere() {
+        WindowCoordinator.shared.togglePickerForActiveSpace()
+    }
+
     @objc private func newWorkspace() {
-        guard let input = Prompt.newWorkspace(message: L("會在目前的桌面使用，並帶入預設資料夾。")) else { return }
+        guard let input = Prompt.newWorkspace(message: L("會在目前的桌面使用，常用資料夾會固定在最上面。")) else { return }
         let ws = Store.shared.addWorkspace(named: input.name, colorHex: input.colorHex)
+        Store.shared.updateWorkspace(ws.id) { $0.symbol = input.symbol }
         WindowCoordinator.shared.useWorkspaceHere(ws.id)
     }
 

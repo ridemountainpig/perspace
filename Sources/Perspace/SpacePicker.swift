@@ -9,7 +9,7 @@ struct SpacePickerView: View {
         let name: String
         /// This workspace's folder names, to tell apart workspaces with the same or similar names
         let folders: String
-        /// Note shown when already bound to another desktop
+        /// Which other desktops already use it (choosing it here keeps it there too)
         let note: String?
     }
 
@@ -24,6 +24,8 @@ struct SpacePickerView: View {
     /// Hotkey that opens this panel (shown as a hint at the bottom); nil if none is set
     let reopenShortcut: String?
     let onManage: () -> Void
+    /// Row picked by Return; ↑↓ and the mouse move it
+    @State private var highlighted = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -45,15 +47,32 @@ struct SpacePickerView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 10)
             } else {
-                ScrollView {
-                    VStack(spacing: 5) {
-                        ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                            SpacePickerRow(option: option, theme: WorkspaceTheme.of(id: option.id),
-                                           number: index < 9 ? index + 1 : nil) { onPick(option.id) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 5) {
+                            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                                SpacePickerRow(option: option, theme: WorkspaceTheme.of(id: option.id),
+                                               number: index < 9 ? index + 1 : nil, highlighted: index == highlighted,
+                                               onHover: { highlighted = index }) { onPick(option.id) }
+                                    .id(index)
+                            }
                         }
+                        // Room for the bottom fade, so the last row can scroll clear of it
+                        .padding(.bottom, scrolls ? 14 : 0)
+                    }
+                    // No scroll bar ("always show" would draw one over the number keys); the fade says there's more
+                    .scrollIndicators(.never)
+                    .mask(VStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(scrolls ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 22)
+                    })
+                    // ↑↓ keep the highlighted row in view
+                    .onChange(of: highlighted) { index in
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(index) }
                     }
                 }
-                .frame(maxHeight: 260)
+                .frame(maxHeight: 290)
                 .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -62,22 +81,44 @@ struct SpacePickerView: View {
                     .keyboardShortcut(options.isEmpty ? .defaultAction : .init("n"))
                 Button(action: onManage) { Label(L("管理"), systemImage: "slider.horizontal.3") }
                 Spacer(minLength: 8)
-                Button(L("暫不需要"), action: onSnooze)
-                    .keyboardShortcut(.cancelAction)
-                    .help(snoozeHelp)
                 if canRemember {
-                    Button(L("這個桌面不需要"), action: onIgnore)
-                        .help(L("記住這個桌面，之後都不再詢問（可在設定裡重設）"))
+                    Button(L("不要再問這個桌面"), action: onIgnore)
+                        .help(L("記住這個桌面，之後都不再詢問（可在「一般設定」重設）"))
                 }
             }
             .buttonStyle(PickerTextButtonStyle())
             .padding(.top, 10)
 
-            Text(snoozeHelp)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 8)
-                .padding(.top, 6)
+            // Keyboard hints along the bottom edge, like a launcher's action bar
+            Divider().padding(.horizontal, -14).padding(.top, 10)
+            HStack(spacing: 14) {
+                if !options.isEmpty {
+                    KeyHint(keys: "↑↓", text: L("選擇"))
+                    KeyHint(keys: "⏎", text: L("使用"))
+                    KeyHint(keys: "⌘N", text: L("新增"))
+                }
+                Spacer(minLength: 0)
+                Button(action: onSnooze) { KeyHint(keys: "esc", text: L("先略過")) }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .help(snoozeHelp)
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 10)
+            .background {
+                // Invisible buttons carry the arrow and Return shortcuts
+                if !options.isEmpty {
+                    ZStack {
+                        Button("") { highlighted = max(0, highlighted - 1) }.keyboardShortcut(.upArrow, modifiers: [])
+                        Button("") { highlighted = min(options.count - 1, highlighted + 1) }.keyboardShortcut(.downArrow, modifiers: [])
+                        Button("") { onPick(options[min(highlighted, options.count - 1)].id) }.keyboardShortcut(.defaultAction)
+                    }
+                    .buttonStyle(.plain)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+                }
+            }
         }
         .padding(14)
         .frame(width: 400)
@@ -85,8 +126,11 @@ struct SpacePickerView: View {
         .ignoresSafeArea()
     }
 
+    /// More rows than fit in the list (each is about 68 pt tall with the gap)
+    private var scrolls: Bool { CGFloat(options.count) * 68 > 290 }
+
     private var snoozeHelp: String {
-        L("「暫不需要」只是先收起來，按 %@ 可以再叫出這個視窗", reopenShortcut ?? "⌥ Space")
+        L("「先略過」只是先收起來，按 %@ 可以再叫出這個視窗", reopenShortcut ?? GlobalShortcut.toggle.display)
     }
 }
 
@@ -95,8 +139,9 @@ struct SpacePickerRow: View {
     let option: SpacePickerView.Option
     let theme: WorkspaceTheme
     let number: Int?
+    var highlighted = false
+    var onHover: () -> Void = {}
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         let button = Button(action: action) {
@@ -111,9 +156,9 @@ struct SpacePickerRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if let note = option.note {
-                        Text(note)
+                        Label(note, systemImage: "rectangle.on.rectangle")
                             .font(.system(size: 10.5))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
@@ -130,18 +175,38 @@ struct SpacePickerRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(hovering ? theme.color.opacity(0.18) : Color.primary.opacity(0.05)))
+                .fill(highlighted ? theme.color.opacity(0.18) : Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.color.opacity(highlighted ? 0.45 : 0), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .onHover { if $0 { onHover() } }
+        .animation(.easeOut(duration: 0.12), value: highlighted)
 
         if let number {
             button.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [])
         } else {
             button
         }
+    }
+}
+
+/// A key and what it does, for the hint bar at the bottom of the picker
+struct KeyHint: View {
+    let keys: String
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(keys)
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .padding(.horizontal, 5)
+                .frame(minWidth: 20, minHeight: 18)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.08)))
+            Text(text).font(.system(size: 11))
+        }
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -187,7 +252,7 @@ struct VisualEffectBackground: NSViewRepresentable {
 }
 
 enum SpacePickerPanel {
-    /// Floating panel without titlebar or traffic lights; drag empty space to move it, Esc or 「暫不需要」 ("Not now") closes it.
+    /// Floating panel without titlebar or traffic lights; drag empty space to move it, Esc or 「先略過」 ("Skip for now") closes it.
     static func make(_ view: SpacePickerView) -> NSPanel {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),

@@ -120,15 +120,138 @@ final class SpaceBindingTests: XCTestCase {
         XCTAssertNil(store.resolveWorkspace(for: s2, in: snap))
     }
 
-    func testRebindMovesWorkspace() {
+    func testFavoriteIconIsKeptUntilTheFavoriteIsRemoved() {
+        let store = Store(stateDirectory: dir)
+        let path = NSHomeDirectory() + "/Desktop"
+        store.setFavoriteSymbol("star", for: path)
+        XCTAssertEqual(FolderSymbol.symbol(for: path, custom: store.state.favoriteSymbols), "star")
+        store.setFavoriteSymbol(nil, for: path)
+        XCTAssertEqual(FolderSymbol.symbol(for: path, custom: store.state.favoriteSymbols), "menubar.dock.rectangle",
+                       "Back to the standard symbol")
+        store.setFavoriteSymbol("star", for: path)
+        store.removeFavorite(path)
+        XCTAssertNil(store.state.favoriteSymbols[path])
+    }
+
+    func testOpenWindowKeepsItsViewAfterUnbinding() throws {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let s1 = space("U1", index: 1), s2 = space("U2", index: 2)
+        let snap = snapshot([s1, s2])
+        store.bind(ws.id, to: s1, in: snap)
+        let view = try XCTUnwrap(store.bind(ws.id, to: s2, in: snap))
+        store.openViewIDs = [view]
+        store.unbind(ws.id)
+        XCTAssertTrue(store.state.views.contains { $0.id == view }, "Its window is still open, so it keeps browsing on its own")
+        XCTAssertEqual(store.bind(ws.id, to: s2, in: snap, reusing: view), view, "Using it here again keeps that window as it is")
+        store.openViewIDs = []
+        store.unbind(ws.id)
+        XCTAssertTrue(store.state.views.isEmpty)
+    }
+
+    func testNewDesktopGetsAViewWhileAnotherWindowBrowsesTheWorkspaceItself() {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let s1 = space("U1", index: 1)
+        XCTAssertNotNil(store.bind(ws.id, to: s1, in: snapshot([s1]), ownStateInUse: true))
+    }
+
+    func testPinningAFolderThatIsAlreadyAFavoriteKeepsTheTab() throws {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let downloads = NSHomeDirectory() + "/Downloads"
+        var tab = FolderTab(path: downloads)
+        tab.backStack = ["/tmp"]
+        store.updateWorkspace(ws.id) { $0.tabs.append(tab) }
+        store.pinTab(tab.id, in: ws.id)
+        XCTAssertEqual(store.workspace(ws.id)?.tabs.first { $0.id == tab.id }?.backStack, ["/tmp"])
+    }
+
+    func testWorkspaceCanBeOnSeveralDesktops() {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let s1 = space("U1", index: 1), s2 = space("U2", index: 2)
+        let snap = snapshot([s1, s2])
+        XCTAssertNil(store.bind(ws.id, to: s1, in: snap), "The first desktop browses the workspace itself")
+        let view = store.bind(ws.id, to: s2, in: snap)
+        XCTAssertNotNil(view, "A further desktop gets its own view")
+        XCTAssertEqual(store.state.bindings.count, 2)
+        XCTAssertEqual(store.resolveWorkspace(for: s1, in: snap), ws.id)
+        XCTAssertEqual(store.resolveBinding(for: s2, in: snap)?.viewID, view)
+        XCTAssertEqual(store.bind(ws.id, to: s2, in: snap), view, "Binding again keeps the same view")
+        XCTAssertEqual(store.state.views.count, 1)
+    }
+
+    func testBindingAnotherWorkspaceReplacesTheDesktopsOwn() {
+        let store = Store(stateDirectory: dir)
+        let a = store.addWorkspace(named: "A"), b = store.addWorkspace(named: "B")
+        let s1 = space("U1", index: 1), s2 = space("U2", index: 2)
+        let snap = snapshot([s1, s2])
+        store.bind(a.id, to: s1, in: snap)
+        store.bind(a.id, to: s2, in: snap)
+        store.bind(b.id, to: s2, in: snap)
+        XCTAssertEqual(store.resolveWorkspace(for: s2, in: snap), b.id)
+        XCTAssertEqual(store.resolveWorkspace(for: s1, in: snap), a.id)
+        XCTAssertTrue(store.state.views.isEmpty, "The replaced desktop's view is dropped")
+    }
+
+    func testEachDesktopBrowsesOnItsOwnButSharesFolders() throws {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let s1 = space("U1", index: 1), s2 = space("U2", index: 2)
+        let snap = snapshot([s1, s2])
+        store.bind(ws.id, to: s1, in: snap)
+        let view = try XCTUnwrap(store.bind(ws.id, to: s2, in: snap))
+        let tab = try XCTUnwrap(store.workspace(ws.id)?.tabs.first)
+
+        // Browsing in the second desktop's window doesn't move the first one
+        store.updateWorkspace(ws.id, view: view) { w in
+            w.tabs[0].currentPath = tab.rootPath + "/Sub"
+            w.activeTabID = w.tabs[1].id
+        }
+        XCTAssertEqual(store.workspace(ws.id)?.tabs.first?.currentPath, tab.rootPath)
+        XCTAssertEqual(store.workspace(ws.id)?.activeTabID, tab.id)
+        XCTAssertEqual(store.workspace(ws.id, view: view)?.tabs.first?.currentPath, tab.rootPath + "/Sub")
+        XCTAssertEqual(store.workspace(ws.id, view: view)?.activeTabID, store.workspace(ws.id)?.tabs[1].id)
+
+        // A folder added in one window shows up in the other, starting at its own folder
+        store.updateWorkspace(ws.id, view: view) { $0.tabs.append(FolderTab(path: "/tmp")) }
+        XCTAssertEqual(store.workspace(ws.id)?.tabs.last?.rootPath, "/tmp")
+        store.updateWorkspace(ws.id) { w in w.tabs[w.tabs.count - 1].currentPath = "/tmp/x" }
+        XCTAssertEqual(store.workspace(ws.id, view: view)?.tabs.last?.currentPath, "/tmp",
+                       "The view keeps its own place in the folder")
+
+        // Renaming and removing are shared
+        store.updateWorkspace(ws.id, view: view) { $0.name = "B"; $0.removeTab($0.tabs[0].id) }
+        XCTAssertEqual(store.workspace(ws.id)?.name, "B")
+        XCTAssertFalse(store.workspace(ws.id)?.tabs.contains { $0.id == tab.id } ?? true)
+        XCTAssertNotEqual(store.workspace(ws.id)?.activeTabID, tab.id, "The first window moves off the removed folder")
+    }
+
+    func testMovingAWindowKeepsItsView() throws {
+        let store = Store(stateDirectory: dir)
+        let ws = store.addWorkspace(named: "A")
+        let s1 = space("U1", index: 1), s2 = space("U2", index: 2), s3 = space("U3", index: 3)
+        let snap = snapshot([s1, s2, s3])
+        store.bind(ws.id, to: s1, in: snap)
+        let view = try XCTUnwrap(store.bind(ws.id, to: s2, in: snap))
+        store.moveBinding(of: ws.id, view: view, to: s3, in: snap)
+        XCTAssertNil(store.resolveWorkspace(for: s2, in: snap))
+        XCTAssertEqual(store.resolveBinding(for: s3, in: snap)?.viewID, view)
+        XCTAssertEqual(store.resolveBinding(for: s1, in: snap)?.viewID, nil)
+    }
+
+    func testUnbindingOneDesktopKeepsTheOthers() throws {
         let store = Store(stateDirectory: dir)
         let ws = store.addWorkspace(named: "A")
         let s1 = space("U1", index: 1), s2 = space("U2", index: 2)
         let snap = snapshot([s1, s2])
         store.bind(ws.id, to: s1, in: snap)
         store.bind(ws.id, to: s2, in: snap)
-        XCTAssertEqual(store.state.bindings.count, 1, "A workspace binds to only one desktop")
-        XCTAssertEqual(store.resolveWorkspace(for: s2, in: snap), ws.id)
+        store.unbind(ws.id, from: s2, in: snap)
+        XCTAssertEqual(store.resolveWorkspace(for: s1, in: snap), ws.id)
+        XCTAssertNil(store.resolveWorkspace(for: s2, in: snap))
+        XCTAssertTrue(store.state.views.isEmpty)
     }
 
     /// After a restart all UUIDs change: reconnect to the original workspace by "display + desktop index", and update to the new UUID
@@ -312,35 +435,90 @@ final class StoreFavoritesTests: XCTestCase {
         XCTAssertTrue(store.isFavorite("/d"))
     }
 
-    func testDefaultsFollowFavoritesOrder() {
-        store.setDefault("/c", true)
-        store.setDefault("/a", true)
-        XCTAssertEqual(store.state.defaultFolders, ["/a", "/c"], "Order follows the favorite folders, not the order they were checked")
-        store.setDefault("/a", false)
-        XCTAssertEqual(store.state.defaultFolders, ["/c"])
-    }
+    private func pinned(_ id: UUID) -> [String] { store.workspace(id)!.tabs.filter(\.pinned).map(\.rootPath) }
+    private func own(_ id: UUID) -> [String] { store.workspace(id)!.ownTabs.map(\.rootPath) }
 
-    func testMovingFavoritesReordersDefaults() {
-        store.setDefault("/a", true)
-        store.setDefault("/c", true)
-        store.moveFavorites(from: IndexSet(integer: 2), to: 0)
-        XCTAssertEqual(store.state.favoriteFolders, ["/c", "/a", "/b"])
-        XCTAssertEqual(store.state.defaultFolders, ["/c", "/a"])
-    }
-
-    func testRemovingFavoriteAlsoRemovesDefault() {
-        store.setDefault("/b", true)
-        store.removeFavorite("/b")
-        XCTAssertEqual(store.state.favoriteFolders, ["/a", "/c"])
-        XCTAssertTrue(store.state.defaultFolders.isEmpty)
-    }
-
-    func testNewWorkspaceGetsExistingDefaultFoldersOnly() throws {
-        let real = dir.appendingPathComponent("real")
-        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
-        store.update { $0.defaultFolders = [real.path, "/does/not/exist-\(UUID().uuidString)"] }
+    func testNewWorkspaceStartsWithFavoritesPinned() {
         let ws = store.addWorkspace(named: "A")
-        XCTAssertEqual(ws.tabs.map(\.rootPath), [real.path])
+        XCTAssertEqual(ws.tabs.map(\.rootPath), ["/a", "/b", "/c"])
+        XCTAssertTrue(ws.tabs.allSatisfy(\.pinned))
         XCTAssertEqual(ws.activeTabID, ws.tabs.first?.id)
+    }
+
+    func testFavoriteChangesApplyToEveryWorkspace() {
+        let a = store.addWorkspace(named: "A"), b = store.addWorkspace(named: "B")
+        store.updateWorkspace(a.id) { $0.tabs.append(FolderTab(path: "/own")) }
+        store.addFavorites([URL(fileURLWithPath: "/d")])
+        XCTAssertEqual(pinned(a.id), ["/a", "/b", "/c", "/d"])
+        XCTAssertEqual(pinned(b.id), ["/a", "/b", "/c", "/d"])
+        XCTAssertEqual(own(a.id), ["/own"], "A workspace's own folders stay, below the pinned ones")
+        XCTAssertEqual(store.workspace(a.id)!.tabs.last?.rootPath, "/own")
+
+        store.moveFavorites(from: IndexSet(integer: 2), to: 0)
+        XCTAssertEqual(pinned(b.id), ["/c", "/a", "/b", "/d"])
+
+        store.removeFavorite("/b")
+        XCTAssertEqual(store.state.favoriteFolders, ["/c", "/a", "/d"])
+        XCTAssertEqual(pinned(a.id), ["/c", "/a", "/d"])
+        XCTAssertEqual(own(a.id), ["/own"])
+    }
+
+    func testPinningKeepsEachWorkspacesBrowsingState() {
+        let a = store.addWorkspace(named: "A"), b = store.addWorkspace(named: "B")
+        store.updateWorkspace(a.id) { $0.tabs[0].currentPath = "/a/deep" }
+        store.addFavorites([URL(fileURLWithPath: "/d")])
+        XCTAssertEqual(store.workspace(a.id)!.tabs[0].currentPath, "/a/deep", "Re-syncing doesn't reset where a pinned folder is")
+        XCTAssertEqual(store.workspace(b.id)!.tabs[0].currentPath, "/a")
+    }
+
+    func testNewFavoriteReusesTheWorkspacesOwnTabAtThatFolder() {
+        let a = store.addWorkspace(named: "A")
+        var tab = FolderTab(path: "/d")
+        tab.currentPath = "/d/x"
+        store.updateWorkspace(a.id) { $0.tabs.append(tab) }
+        store.addFavorites([URL(fileURLWithPath: "/d")])
+        let ws = store.workspace(a.id)!
+        XCTAssertEqual(ws.tabs.filter { $0.rootPath == "/d" }.count, 1, "Not listed twice")
+        XCTAssertEqual(ws.tabs.first { $0.rootPath == "/d" }?.id, tab.id)
+        XCTAssertEqual(ws.tabs.first { $0.rootPath == "/d" }?.currentPath, "/d/x")
+        XCTAssertTrue(ws.ownTabs.isEmpty)
+    }
+
+    func testPinTabPinsItWhereItIsNow() {
+        let a = store.addWorkspace(named: "A"), b = store.addWorkspace(named: "B")
+        var tab = FolderTab(path: "/x")
+        tab.currentPath = "/x/y"
+        store.updateWorkspace(a.id) { $0.tabs.append(tab) }
+        store.pinTab(tab.id, in: a.id)
+        XCTAssertEqual(store.state.favoriteFolders.last, "/x/y")
+        let pinnedTab = store.workspace(a.id)!.tabs.first { $0.id == tab.id }
+        XCTAssertEqual(pinnedTab?.pinned, true)
+        XCTAssertEqual(pinnedTab?.rootPath, "/x/y")
+        XCTAssertTrue(store.workspace(a.id)!.ownTabs.isEmpty)
+        XCTAssertEqual(pinned(b.id).last, "/x/y")
+    }
+
+    func testReorderingKeepsPinnedFoldersFirst() {
+        var ws = Workspace(name: "A")
+        ws.tabs = [FolderTab(path: "/own1"), FolderTab(path: "/p", pinned: true), FolderTab(path: "/own2")]
+        ws.keepPinnedFirst()
+        XCTAssertEqual(ws.tabs.map(\.rootPath), ["/p", "/own1", "/own2"])
+    }
+
+    func testOldSettingsGetPinnedTabsOnLoad() throws {
+        var old = AppState()
+        old.favoriteFolders = ["/a"]
+        old.defaultFolders = [] // Otherwise decoding merges the built-in default folders into the favorites
+        var ws = Workspace(name: "Old")
+        ws.tabs = [FolderTab(path: "/own"), FolderTab(path: "/a")]
+        old.workspaces = [ws]
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let loadDir = dir.appendingPathComponent("load")
+        try FileManager.default.createDirectory(at: loadDir, withIntermediateDirectories: true)
+        try encoder.encode(old).write(to: loadDir.appendingPathComponent("state.json"))
+        let loaded = Store(stateDirectory: loadDir).state.workspaces[0]
+        XCTAssertEqual(loaded.tabs.map(\.rootPath), ["/a", "/own"], "Its own tab at the favorite becomes the pinned one, first")
+        XCTAssertEqual(loaded.tabs.map(\.pinned), [true, false])
     }
 }

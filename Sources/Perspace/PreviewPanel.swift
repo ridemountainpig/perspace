@@ -96,7 +96,7 @@ private struct PreviewSingleItem: View {
                     .foregroundStyle(.secondary)
             }
 
-            PreviewInfoSection(rows: rows)
+            PreviewInfoSection(rows: rows, copyPath: item.url.path)
         }
         .task(id: item.url) { await load() }
         .onDisappear { cancelPendingThumbnail() }
@@ -302,6 +302,8 @@ private struct PreviewImage: View {
 
 private struct PreviewInfoSection: View {
     let rows: [(String, String)]
+    /// The item's full path: the last row (位置, "Location") gets a button that copies it
+    var copyPath: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -309,19 +311,84 @@ private struct PreviewInfoSection: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Divider()
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.0)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                    Text(row.1)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index == rows.count - 1, let copyPath {
+                    CopyablePathRow(label: row.0, value: row.1, path: copyPath)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.0)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                        Text(row.1)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
                 }
             }
         }
+    }
+}
+
+/// The location row is itself the copy button: a quiet copy icon at its end, a light highlight on hover,
+/// and a click briefly swaps the path for a confirmation
+private struct CopyablePathRow: View {
+    let label: String
+    let value: String
+    let path: String
+    @State private var copied = false
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: copy) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    ZStack(alignment: .leading) {
+                        Text(value)
+                            .lineLimit(3)
+                            .truncationMode(.middle)
+                            .opacity(copied ? 0 : 1)
+                        Label(L("已拷貝路徑"), systemImage: "checkmark")
+                            .foregroundStyle(Color.accentColor)
+                            .opacity(copied ? 1 : 0)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    // Always shown, quietly; darker on hover. Hidden while the confirmation shows its own checkmark
+                    Image(systemName: "square.on.square")
+                        .font(.system(size: 10.5, weight: .regular))
+                        .foregroundStyle(hovering ? .secondary : .tertiary)
+                        .opacity(copied ? 0 : 1)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(Color.primary.opacity(hovering ? 0.06 : 0)))
+            // Line the text up with the rows above; the highlight reaches a little past them
+            .padding(.horizontal, -6)
+            .padding(.vertical, -4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.15), value: copied)
+        .help(L("拷貝完整路徑"))
+        .accessibilityLabel(L("拷貝完整路徑"))
+    }
+
+    private func copy() {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(path, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
     }
 }

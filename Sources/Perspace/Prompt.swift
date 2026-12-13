@@ -1,41 +1,80 @@
 import AppKit
 import SwiftUI
 
-/// Simple dialogs. A menu bar app must activate itself first for a dialog to appear in front.
+/// Simple dialogs. A menu bar app must activate itself first for a dialog to appear in front (see runModal).
 enum Prompt {
-    /// New workspace: enter a name and pick a color. The color defaults to the first swatch not used by another workspace.
-    static func newWorkspace(message: String) -> (name: String, colorHex: String)? {
+    /// Run an app-modal alert on the current desktop. Activating a menu bar app that has no window on this desktop makes macOS switch
+    /// to a desktop that still has one of its windows (e.g. a workspace window used last), leaving the dialog behind on this one.
+    /// Ordering the dialog front first isn't enough (modal panels don't count), so a transparent normal window is made key here
+    /// while the app activates (the same order the manager window uses), and closed once the dialog is done.
+    @discardableResult
+    static func runModal(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        alert.layout()
+        return runHere(alert.window) { alert.runModal() }
+    }
+
+    static func runModal(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
+        runHere(panel) { panel.runModal() }
+    }
+
+    private static func runHere(_ window: NSWindow, _ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.center()
+        window.orderFrontRegardless()
+        let anchor = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        anchor.alphaValue = 0
+        anchor.ignoresMouseEvents = true
+        anchor.isReleasedWhenClosed = false
+        anchor.isExcludedFromWindowsMenu = true
+        anchor.collectionBehavior = [.moveToActiveSpace, .ignoresCycle]
+        anchor.setFrameOrigin(NSPoint(x: window.frame.midX, y: window.frame.midY))
+        anchor.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
-        let (alert, field, choice) = makeNewWorkspaceAlert(message: message)
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? nil : (name, choice.hex)
+        anchor.makeKeyAndOrderFront(nil)
+        defer { anchor.close() }
+        return run()
+    }
+
+    /// New workspace: name (with one-click suggestions), color and icon in one small window, the same choices onboarding offers.
+    /// The color defaults to the first swatch not used by another workspace.
+    static func newWorkspace(message: String) -> NewWorkspaceInput? {
+        let form = NewWorkspaceForm.Model(message: message)
+        let panel = makeNewWorkspacePanel(form)
+        var result: NewWorkspaceInput?
+        form.onDone = { input in
+            result = input
+            NSApp.stopModal()
+        }
+        // Opened from the desktop picker the app usually isn't active (the picker doesn't activate it), and macOS may refuse
+        // to activate it now: a non-activating panel made key still gets the keyboard and clicks, so the form always works
+        _ = runHere(panel) {
+            panel.makeKeyAndOrderFront(nil)
+            return NSApp.runModal(for: panel)
+        }
+        panel.orderOut(nil)
+        return result
     }
 
     /// Split out so DebugSnapshot can capture it
-    static func makeNewWorkspaceAlert(message: String) -> (NSAlert, NSTextField, ColorChoice) {
-        let alert = NSAlert()
-        alert.messageText = L("新增工作區")
-        alert.informativeText = message
-        alert.addButton(withTitle: L("建立"))
-        alert.addButton(withTitle: L("取消"))
-        let width: CGFloat = 300
-        let choice = ColorChoice(hex: WorkspaceTheme.suggestedHex(for: Store.shared.state.workspaces))
-        let field = NSTextField(frame: NSRect(x: 0, y: 38, width: width, height: 24))
-        field.placeholderString = L("工作區名稱")
-        let swatches = NSHostingView(rootView: ColorChoiceRow(choice: choice))
-        swatches.sizingOptions = []
-        swatches.frame = NSRect(x: 0, y: 0, width: width, height: 28)
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 62))
-        box.addSubview(field)
-        box.addSubview(swatches)
-        alert.accessoryView = box
-        alert.window.initialFirstResponder = field
-        return (alert, field, choice)
+    static func makeNewWorkspacePanel(_ form: NewWorkspaceForm.Model) -> NSPanel {
+        let host = NSHostingController(rootView: NewWorkspaceForm(model: form))
+        // Content runs under the transparent titlebar; auto-sizing would count the titlebar twice (see SpacePickerPanel)
+        host.sizingOptions = []
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: NewWorkspaceForm.width, height: 300),
+                            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.contentViewController = host
+        panel.setContentSize(host.sizeThatFits(in: NSSize(width: NewWorkspaceForm.width, height: 2000)))
+        panel.title = L("新增工作區")
+        return panel
     }
 
     static func text(_ title: String, message: String = "", initial: String = "", ok: String = L("確定")) -> String? {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -45,19 +84,18 @@ enum Prompt {
         field.stringValue = initial
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard runModal(alert) == .alertFirstButtonReturn else { return nil }
         let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
     }
 
     static func confirm(_ title: String, message: String = "", ok: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: ok)
         alert.addButton(withTitle: L("取消"))
-        return alert.runModal() == .alertFirstButtonReturn
+        return runModal(alert) == .alertFirstButtonReturn
     }
 
     static func info(_ title: String, message: String = "") {
@@ -65,21 +103,19 @@ enum Prompt {
             print("  [dialog] \(title) \(message)")
             return
         }
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.runModal()
+        runModal(alert)
     }
 
     static func chooseFolders(multiple: Bool = true) -> [URL] {
-        NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = multiple
         panel.prompt = L("加入")
-        return panel.runModal() == .OK ? panel.urls : []
+        return runModal(panel) == .OK ? panel.urls : []
     }
 
     /// Input sheet attached to a window (new folder, rename). With selectBaseName, only the part before the extension is selected.
@@ -111,7 +147,6 @@ enum Prompt {
 
     /// Enter a folder path (supports ~ and Tab completion). Asks whether to create the folder if it doesn't exist; 「瀏覽…」 ("Browse…") is also available.
     static func folderPath(initial: String = "~/") -> URL? {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = L("加入資料夾")
         alert.informativeText = L("輸入資料夾路徑，按 Tab 可以自動補完。資料夾不存在時可以直接建立。")
@@ -127,7 +162,7 @@ enum Prompt {
         alert.window.initialFirstResponder = field
         DispatchQueue.main.async { field.currentEditor()?.selectedRange = NSRange(location: (initial as NSString).length, length: 0) }
 
-        switch alert.runModal() {
+        switch runModal(alert) {
         case .alertFirstButtonReturn:
             let raw = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !raw.isEmpty else { return nil }
@@ -158,27 +193,100 @@ enum Prompt {
     }
 }
 
-/// The color chosen in the new workspace dialog
-final class ColorChoice: ObservableObject {
-    @Published var hex: String
-    init(hex: String) { self.hex = hex }
+struct NewWorkspaceInput {
+    let name: String
+    let colorHex: String
+    let symbol: String
 }
 
-/// Row of swatches in the new workspace dialog (custom colors can be set later under 「外觀」 ("Appearance") in the manager window)
-struct ColorChoiceRow: View {
-    @ObservedObject var choice: ColorChoice
+/// The new workspace window: a live badge, the name with suggestion chips, then color and icon. Return creates, Esc cancels.
+struct NewWorkspaceForm: View {
+    static let width: CGFloat = 440
+
+    final class Model: ObservableObject {
+        let message: String
+        @Published var name = ""
+        @Published var colorHex = WorkspaceTheme.suggestedHex(for: Store.shared.state.workspaces)
+        @Published var symbol = WorkspaceTheme.symbols[0]
+        var onDone: (NewWorkspaceInput?) -> Void = { _ in }
+
+        init(message: String) { self.message = message }
+
+        var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    @ObservedObject var model: Model
+    @FocusState private var nameFocused: Bool
+
+    private var tint: Color { Color(nsColor: NSColor(hex: model.colorHex) ?? .systemBlue) }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(WorkspaceTheme.presets, id: \.hex) { preset in
-                ColorSwatch(hex: preset.hex, selected: choice.hex.caseInsensitiveCompare(preset.hex) == .orderedSame) {
-                    choice.hex = preset.hex
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                WorkspaceBadge(theme: WorkspaceTheme(hex: model.colorHex, strength: 0.5, symbol: model.symbol), size: 40)
+                    .animation(.easeOut(duration: 0.15), value: model.colorHex)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("新增工作區")).font(.system(size: 15, weight: .semibold))
+                    Text(model.message).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .help(WorkspaceTheme.displayName(ofPreset: preset.name))
             }
-            Spacer(minLength: 0)
+
+            VStack(alignment: .leading, spacing: 8) {
+                TextField(L("工作區名稱"), text: $model.name)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .textBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(tint.opacity(nameFocused ? 0.7 : 0.3), lineWidth: 1))
+                    .focused($nameFocused)
+                FlowLayout(spacing: 5) {
+                    ForEach(OnboardingModel.suggestions, id: \.name) { s in
+                        SuggestionChip(suggestion: s, selected: model.name == s.name, tint: tint) {
+                            model.name = s.name
+                            model.symbol = s.symbol
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 4) {
+                    ForEach(WorkspaceTheme.presets, id: \.hex) { preset in
+                        ColorSwatch(hex: preset.hex, selected: model.colorHex.caseInsensitiveCompare(preset.hex) == .orderedSame) {
+                            model.colorHex = preset.hex
+                        }
+                        .help(WorkspaceTheme.displayName(ofPreset: preset.name))
+                    }
+                }
+                HStack(spacing: 4) {
+                    ForEach(WorkspaceTheme.symbols.prefix(12), id: \.self) { name in
+                        SymbolSwatch(name: name, selected: model.symbol == name, tint: tint, width: nil) { model.symbol = name }
+                    }
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button(L("取消")) { model.onDone(nil) }
+                    .keyboardShortcut(.cancelAction)
+                Button(L("建立")) {
+                    model.onDone(NewWorkspaceInput(name: model.trimmedName, colorHex: model.colorHex, symbol: model.symbol))
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.trimmedName.isEmpty)
+            }
+            .controlSize(.large)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(20)
+        .padding(.top, 8)
+        .frame(width: Self.width)
+        .background(VisualEffectBackground(material: .popover))
+        .ignoresSafeArea()
+        .onAppear { DispatchQueue.main.async { nameFocused = true } }
     }
 }
 

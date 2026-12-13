@@ -17,6 +17,8 @@ final class FileContentViewController: NSViewController {
     /// Preview column on the right (can be turned off in Settings; collapses automatically when the file area is too narrow)
     private lazy var previewHost = NSHostingView(rootView: PreviewPanelContainer(model: model))
     private lazy var previewWidth = previewHost.widthAnchor.constraint(equalToConstant: 0)
+    /// Where previewWidth is heading (its constant is mid-way while it animates)
+    private var previewTargetWidth: CGFloat = -1
     private var previewObserver: NSObjectProtocol?
     private var cardFrameObserver: NSObjectProtocol?
     private let dropOverlay = DropZoneOverlay()
@@ -239,14 +241,52 @@ final class FileContentViewController: NSViewController {
     /// Below this the name column starts hiding other columns (names would otherwise be cut to a few characters)
     private static let comfortableNameWidth: CGFloat = 150
 
+    private var pendingPreviewUpdate: DispatchWorkItem?
+
+    /// After a click, the preview column waits out the double-click interval and any held mouse button: sliding in right away
+    /// reflows the files, so the second click of a double-click (or a drag, or a rubber-band selection) would land on another item
+    private func schedulePreviewVisibility() {
+        pendingPreviewUpdate?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if NSEvent.pressedMouseButtons != 0 { self.schedulePreviewVisibility() } else { self.updatePreviewVisibility() }
+        }
+        pendingPreviewUpdate = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+    }
+
+    /// The preview column slides in only while something is selected: with nothing selected it just said "select an item"
+    /// and took a quarter of the window from the files.
     private func updatePreviewVisibility() {
         let visible = PreviewPanelPreference.isEnabled && cardView.bounds.width >= PreviewPanelPreference.minimumCardWidth
+            && !model.selection.isEmpty
         let width = visible ? PreviewPanelPreference.width : 0
-        guard previewWidth.constant != width || previewHost.isHidden == visible else { return }
-        previewWidth.constant = width
-        previewHost.isHidden = !visible
-        // While hidden, don't let the preview keep recomputing on every selection or size update (expensive with 20,000 files selected)
-        previewHost.rootView = PreviewPanelContainer(model: visible ? model : nil)
+        guard previewTargetWidth != width else { return }
+        let firstTime = previewTargetWidth < 0
+        previewTargetWidth = width
+        let animate = !firstTime && view.window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if visible {
+            previewHost.isHidden = false
+            previewHost.rootView = PreviewPanelContainer(model: model)
+        }
+        let finish = { [weak self] in
+            guard let self, self.previewTargetWidth == 0 else { return }
+            self.previewHost.isHidden = true
+            // While hidden, don't let the preview keep recomputing on every selection or size update (expensive with 20,000 files selected)
+            self.previewHost.rootView = PreviewPanelContainer(model: nil)
+        }
+        guard animate else {
+            previewWidth.constant = width
+            if !visible { finish() }
+            return
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = true
+            previewWidth.animator().constant = width
+            view.layoutSubtreeIfNeeded()
+        }, completionHandler: { if !visible { finish() } })
     }
 
     func setTransparency(_ value: Double) {
@@ -465,7 +505,20 @@ final class FileContentViewController: NSViewController {
 
     private var shownSelectionVersion = -1
 
+    /// Rows whose contents changed while the list itself stayed the same items in the same order; nil if items were added, removed or reordered
+    static func changedRows(from old: [FileItem], to new: [FileItem]) -> IndexSet? {
+        guard old.count == new.count else { return nil }
+        var changed = IndexSet()
+        for i in old.indices {
+            guard old[i].url == new[i].url else { return nil }
+            if old[i] != new[i] { changed.insert(i) }
+        }
+        return changed
+    }
+
     private func refresh() {
+        // A selection made with the keyboard shows the preview right away; one made with the mouse waits (see schedulePreviewVisibility)
+        if NSApp.currentEvent?.type == .keyDown { updatePreviewVisibility() } else { schedulePreviewVisibility() }
         // Don't reload the list while renaming, or the field being edited would be replaced
         if renaming != nil {
             refreshDeferred = true
@@ -487,10 +540,14 @@ final class FileContentViewController: NSViewController {
         shownPath = model.displayedPath
         // Decide by version number, instead of comparing the whole list item by item every time (e.g. on every selection click)
         let rowsChanged = model.displayVersion != shownDisplayVersion
+        // Same items in the same order, only some contents changed (a file being written): redraw just those rows
+        var changedRows: IndexSet?
         if rowsChanged {
             shownDisplayVersion = model.displayVersion
+            if !pathChanged { changedRows = Self.changedRows(from: rows, to: model.displayItems) }
             rows = model.displayItems
         }
+        let partial = changedRows.map { !modeChanged && $0.count <= 200 } ?? false
         let sizesChanged = model.sizesVersion != shownSizesVersion
         shownSizesVersion = model.sizesVersion
 
@@ -501,7 +558,9 @@ final class FileContentViewController: NSViewController {
         shownIconSize = model.iconSize
 
         if mode == .list {
-            if rowsChanged || modeChanged {
+            if partial, let changedRows {
+                tableView.reloadData(forRowIndexes: changedRows, columnIndexes: IndexSet(integersIn: 0..<tableView.numberOfColumns))
+            } else if rowsChanged || modeChanged {
                 // When a reload reduces the row count, the table drops out-of-range selections itself and notifies; that isn't a user change, so don't write it back
                 applyingSelection = true
                 tableView.reloadData()
@@ -515,10 +574,12 @@ final class FileContentViewController: NSViewController {
                                          columnIndexes: [col])
                 }
             }
-            if tagsChanged && !(rowsChanged || modeChanged) { updateVisibleTags() }
+            if tagsChanged && (partial || !(rowsChanged || modeChanged)) { updateVisibleTags() }
             syncSortIndicator()
         } else {
-            if rowsChanged || modeChanged {
+            if partial, let changedRows {
+                collectionView.reloadItems(at: Set(changedRows.map { IndexPath(item: $0, section: 0) }))
+            } else if rowsChanged || modeChanged {
                 updateGridLayout()
                 applyingSelection = true
                 collectionView.reloadData()
@@ -592,9 +653,15 @@ final class FileContentViewController: NSViewController {
             state = .noFolders
         } else if let missing = model.missingPath {
             state = .missing(missing)
+        } else if let slow = model.slowLoadPath {
+            state = .loading(slow)
         } else {
             state = nil
         }
+        // While a slow folder loads, the previous folder's files would look like its contents
+        let loading = model.slowLoadPath != nil && model.missingPath == nil
+        tableScroll.alphaValue = loading ? 0 : 1
+        gridScroll.alphaValue = loading ? 0 : 1
         if let state {
             let view = ContentPlaceholder(kind: state, model: model)
             if let host = placeholderHost {
@@ -685,7 +752,8 @@ final class FileContentViewController: NSViewController {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        // Caps Lock is one of the device-independent flags; with it on, Space and Return would stop matching
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
         if handleTypeSelect(event, flags: flags) { return true }
         switch event.keyCode {
         case 36, 76: // Return: rename (same as Finder)
@@ -922,7 +990,8 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
             field?.alignment = .right
             field?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             if let size = model.size(of: item) {
-                field?.stringValue = Self.formatSize(size)
+                // An empty folder reads better as a dash than "0 bytes"
+                field?.stringValue = size == 0 && item.needsComputedSize ? "—" : Self.formatSize(size)
             } else {
                 // Folder sizes aren't computed for search-in-subfolders results (could be thousands of folders, too expensive)
                 field?.stringValue = item.needsComputedSize && item.location == nil && !model.isSizeUnavailable(item)
@@ -1280,6 +1349,7 @@ struct ContentPlaceholder: View {
     enum Kind {
         case noFolders
         case missing(String)
+        case loading(String)
     }
 
     let kind: Kind
@@ -1307,8 +1377,20 @@ struct ContentPlaceholder: View {
                 Text(L("找不到這個資料夾")).font(.title3.weight(.semibold))
                 Text(path).foregroundStyle(.secondary).textSelection(.enabled)
                 HStack {
-                    Button(L("重新選擇…")) { model.relinkActiveTab() }
-                    Button(L("從工作區移除")) { if let id = model.activeTab?.id { model.closeTab(id) } }
+                    if let tab = model.activeTab, tab.pinned {
+                        // A pinned favorite is the same in every workspace: it can only be unpinned
+                        Button(L("從常用資料夾移除")) { Store.shared.removeFavorite(tab.rootPath) }
+                    } else {
+                        Button(L("重新選擇…")) { model.relinkActiveTab() }
+                        Button(L("從工作區移除")) { if let id = model.activeTab?.id { model.closeTab(id) } }
+                    }
+                }
+            case .loading(let path):
+                ProgressView().controlSize(.regular)
+                Text(L("正在讀取「%@」…", (path as NSString).lastPathComponent)).font(.title3.weight(.semibold))
+                Text(L("這個位置回應比較慢（例如網路磁碟），其他視窗不受影響。")).foregroundStyle(.secondary)
+                if model.canGoBack {
+                    Button(L("返回")) { model.goBack() }
                 }
             }
         }
@@ -1341,7 +1423,11 @@ struct ContentHeader: View {
             if !model.filter.isEmpty {
                 FilterChip(text: model.filter) { model.filter = "" }
             }
-            AirDropButton(enabled: !model.selection.isEmpty) { chrome.airDrop() }
+            // AirDrop only applies to a selection; a greyed-out AirDrop glyph read as a broken image, so it appears only when usable
+            if !model.selection.isEmpty {
+                AirDropButton(enabled: true) { chrome.airDrop() }
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
             ShareButton(enabled: model.currentURL != nil) { chrome.share($0) }
             ViewModeToggle(mode: $model.viewMode) { chrome.focusFiles() }
                 .padding(.horizontal, 4)

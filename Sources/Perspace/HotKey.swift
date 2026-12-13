@@ -1,14 +1,8 @@
 import Carbon
 import Foundation
 
-/// Whether registering the two built-in global hotkeys failed (usually taken by another app, e.g. Alfred or Raycast also use ⌥Space)
-enum BuiltInShortcuts {
-    static var toggleFailed = false
-    static var managerFailed = false
-}
-
 /// Global hotkeys via Carbon's RegisterEventHotKey; no Accessibility permission needed.
-/// Several can be registered at once, each identified by id (⌥Space shows the workspace, ⇧⌥Space opens the manager window).
+/// Several can be registered at once, each identified by id (see GlobalShortcut for the app's three).
 final class HotKey {
     private static var actions: [UInt32: () -> Void] = [:]
     private static var handlerRef: EventHandlerRef?

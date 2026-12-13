@@ -89,14 +89,16 @@ enum DebugSnapshot {
             }),
             (1.5, { controller.model.viewMode = originalMode; ManagerWindowController.shared.show(selecting: ws.id) }),
             (1.5, { if let mw = ManagerWindowController.shared.window { shoot(mw, "manager.png") } }),
-            (1.5, { ManagerWindowController.shared.state.selection = .settings }),
-            (1.5, { if let mw = ManagerWindowController.shared.window { shoot(mw, "settings.png") } }),
+            (1.5, { ManagerWindowController.shared.showSettings() }),
+            (2.0, { if let mw = ManagerWindowController.shared.window { shoot(mw, "settings.png") } }),
+            (1.0, { ManagerWindowController.shared.state.selection = .shortcuts }),
+            (2.0, { if let mw = ManagerWindowController.shared.window { shoot(mw, "shortcuts.png") } }),
             (1.5, {
                 let view = SpacePickerView(
                     spaceLabel: L("示範桌面"), options: Store.shared.state.workspaces.prefix(2).map {
-                        .init(id: $0.id, name: $0.name, folders: $0.tabs.map(\.title).joined(separator: L("、")), note: nil)
+                        .init(id: $0.id, name: $0.name, folders: $0.ownTabs.map(\.title).joined(separator: L("、")), note: nil)
                     }, canRemember: true, onPick: { _ in }, onNew: {}, onIgnore: {}, onSnooze: {},
-                    reopenShortcut: PickerShortcut.shared.combo?.display, onManage: {})
+                    reopenShortcut: GlobalShortcut.picker.combo?.display ?? GlobalShortcut.toggle.combo?.display, onManage: {})
                 let panel = SpacePickerPanel.make(view)
                 panel.setFrameOrigin(NSPoint(x: 200, y: 200))
                 panel.orderFrontRegardless()
@@ -105,11 +107,13 @@ enum DebugSnapshot {
             (1.5, { if let p = pickerPanel { shoot(p, "picker.png") } }),
             (0.5, {
                 pickerPanel?.close()
-                let (alert, _, _) = Prompt.makeNewWorkspaceAlert(message: L("會在目前的桌面使用，並帶入預設資料夾。"))
-                // Don't use runModal (it would block the capture flow); attach it as a sheet on the workspace window instead, which looks the same
-                window.makeKeyAndOrderFront(nil)
-                alert.beginSheetModal(for: window) { _ in }
-                newAlertWindow = alert.window
+                let form = NewWorkspaceForm.Model(message: L("會在目前的桌面使用，常用資料夾會固定在最上面。"))
+                form.name = OnboardingModel.suggestions[0].name
+                form.symbol = OnboardingModel.suggestions[0].symbol
+                let panel = Prompt.makeNewWorkspacePanel(form)
+                panel.center()
+                panel.orderFrontRegardless()
+                newAlertWindow = panel
             }),
             (1.5, {
                 guard let w = newAlertWindow else { return }

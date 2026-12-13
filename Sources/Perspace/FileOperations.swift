@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import SwiftUI
 
 /// A file job running in the background (copy, move, compress…). The status capsule shows its progress, and it can be cancelled.
 final class FileJob: ObservableObject, Identifiable {
@@ -243,7 +244,15 @@ final class FileOperationCenter: ObservableObject {
                     try copyWithProgress(src, to: dst, job: job) { bytes in
                         progress.report(base + min(bytes, sizes[i]))
                     }
-                    if !copy { try fm.removeItem(at: src) }
+                    if !copy {
+                        // Cancelled (e.g. ⌘Z) after the data was copied but before the source is deleted: drop the copy instead,
+                        // so nothing has moved, rather than starting a long delete that can't stop halfway without leaving the item in two places
+                        if job.isCancelled {
+                            try? fm.removeItem(at: dst)
+                            throw CocoaError(.userCancelled)
+                        }
+                        try fm.removeItem(at: src)
+                    }
                 } else {
                     try fm.moveItem(at: src, to: dst)
                 }
@@ -387,7 +396,6 @@ final class FileOperationCenter: ObservableObject {
     enum ConflictChoice { case replace, keepBoth, skip, stop }
 
     private static func askConflict(name: String, copy: Bool, remaining: Int) -> (ConflictChoice, Bool) {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = L("這個位置已經有名為「%@」的項目", name)
         alert.informativeText = copy
@@ -402,7 +410,7 @@ final class FileOperationCenter: ObservableObject {
             alert.showsSuppressionButton = true
             alert.suppressionButton?.title = L("其他 %ld 個同名項目也這樣處理", remaining - 1)
         }
-        let response = alert.runModal()
+        let response = Prompt.runModal(alert)
         let all = alert.suppressionButton?.state == .on
         switch response {
         case .alertFirstButtonReturn: return (.keepBoth, all)
@@ -550,8 +558,33 @@ final class FileOperationCenter: ObservableObject {
         if let outcome = box.get() { return (outcome, false) }
         box.job?.cancel()
         if box.abandonIfQueued() { return (Outcome(), true) }
-        box.wait()
+        // A cancelled job usually stops within moments; if it doesn't (a big file mid-copy, a slow volume),
+        // say so instead of leaving the window frozen
+        if !box.wait(timeout: 0.3) { Self.waitShowingProgress(box) }
         return (box.get() ?? Outcome(), false)
+    }
+
+    /// Undo has to finish before it returns (its own undo is registered as part of it), so this waits, but in a small modal panel:
+    /// windows keep drawing, and nothing else (another ⌘Z, a new drop) can start meanwhile
+    private static func waitShowingProgress(_ box: OutcomeBox) {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 64),
+                            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
+        panel.contentView = NSHostingView(rootView: HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(L("正在停止並還原…"))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea())
+        panel.center()
+        let session = NSApp.beginModalSession(for: panel)
+        while !box.wait(timeout: 0.05) { _ = NSApp.runModalSession(session) }
+        NSApp.endModalSession(session)
+        panel.orderOut(nil)
     }
 
     private func registerTrashUndo(_ restored: [Restored]) {
@@ -858,21 +891,42 @@ final class FileOperationCenter: ObservableObject {
 
     /// Toggles a tag: remove it if every item has it, otherwise add it to all
     func toggleTag(_ tag: String, on urls: [URL]) {
-        let before = urls.map { ($0, Self.tags(of: $0)) }
         let same = FinderTags.equivalentNames(of: tag)
-        let allHave = before.allSatisfy { $0.1.contains(where: same.contains) }
-        for (url, tags) in before {
-            var next = tags.filter { !same.contains($0) }
-            if !allHave { next.append(tag) }
-            Self.setTags(next, on: url)
+        Self.writeTags(count: urls.count, {
+            let before = urls.map { ($0, Self.tags(of: $0)) }
+            let allHave = before.allSatisfy { $0.1.contains(where: same.contains) }
+            for (url, tags) in before {
+                var next = tags.filter { !same.contains($0) }
+                if !allHave { next.append(tag) }
+                Self.setTags(next, on: url)
+            }
+            return (before, urls.map { ($0, Self.tags(of: $0)) })
+        }) { [weak self] before, after in
+            NotificationCenter.default.post(name: Self.tagsDidChange, object: urls)
+            self?.registerReversible(L("標籤"),
+                undo: { Self.writeTags(count: urls.count, { before.forEach { Self.setTags($0.1, on: $0.0) }; return ([], []) }) { _, _ in
+                    NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) } },
+                redo: { Self.writeTags(count: urls.count, { after.forEach { Self.setTags($0.1, on: $0.0) }; return ([], []) }) { _, _ in
+                    NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) } })
         }
-        let after = urls.map { ($0, Self.tags(of: $0)) }
-        NotificationCenter.default.post(name: Self.tagsDidChange, object: urls)
-        registerReversible(L("標籤"),
-                           undo: { before.forEach { Self.setTags($0.1, on: $0.0) }
-                                   NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) },
-                           redo: { after.forEach { Self.setTags($0.1, on: $0.0) }
-                                   NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) })
+    }
+
+    private typealias TagState = [(URL, [String])]
+    /// Tags are written one file at a time (extended attributes): instant for a few files, but seconds for 20,000.
+    /// Large selections are written in the background, in order, so the window doesn't freeze.
+    private static let tagQueue = DispatchQueue(label: "Perspace.tags", qos: .userInitiated)
+
+    private static func writeTags(count: Int, _ work: @escaping () -> (TagState, TagState),
+                                  then done: @escaping (TagState, TagState) -> Void) {
+        guard count > 200 else {
+            let (before, after) = work()
+            done(before, after)
+            return
+        }
+        tagQueue.async {
+            let (before, after) = work()
+            DispatchQueue.main.async { done(before, after) }
+        }
     }
 
     /// object is the [URL] whose tags changed
@@ -998,10 +1052,11 @@ private final class OutcomeBox: @unchecked Sendable {
 
     func get() -> FileOperationCenter.Outcome? { lock.lock(); defer { lock.unlock() }; return value }
 
-    /// Waits until set is called
-    func wait() {
-        finished.wait()
+    /// Waits until set is called, or until the timeout; returns whether it was set
+    func wait(timeout: TimeInterval) -> Bool {
+        guard finished.wait(timeout: .now() + timeout) == .success else { return false }
         finished.signal() // Stays "finished", so later waits never block
+        return true
     }
 }
 

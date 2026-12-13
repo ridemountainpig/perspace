@@ -135,6 +135,22 @@ final class OnboardingModelTests: XCTestCase {
         XCTAssertNil(store.binding(for: existing.id), "…but no longer bound to desktop 2")
     }
 
+    func testTwoTabsStartedAtTheSameFolderStayTwoTabs() throws {
+        let existing = store.addWorkspace(named: "Main")
+        let root = dir.appendingPathComponent("Projects").path
+        var moved = FolderTab(path: root)
+        moved.currentPath = dir.appendingPathComponent("Other").path
+        let still = FolderTab(path: root)
+        store.updateWorkspace(existing.id) { $0.tabs += [still, moved] }
+        let m = model()
+        m.step = .setup
+        m.setMode(.existing(existing.id))
+        XCTAssertEqual(m.folders, [root, moved.currentPath], "Listed where each tab is now, so no folder shows twice")
+        goToShortcuts(m)
+        let own = try XCTUnwrap(store.workspace(existing.id)?.ownTabs)
+        XCTAssertEqual(own.map(\.id), [still.id, moved.id], "Both tabs kept, each once")
+    }
+
     func testUseExistingOnCurrentDesktop() {
         let existing = store.addWorkspace(named: "Writing")
         let m = model()
@@ -147,12 +163,24 @@ final class OnboardingModelTests: XCTestCase {
         XCTAssertEqual(store.resolveWorkspace(for: space(1), in: snapshot(), refresh: false), existing.id)
     }
 
-    func testExistingWorkspaceTakenByOneDesktopIsNotOfferedToAnother() {
+    func testExistingWorkspaceCanBeChosenForTwoDesktops() {
         let existing = store.addWorkspace(named: "Writing")
         let m = model()
         m.setMode(.existing(existing.id))
         m.select(2)
-        XCTAssertTrue(m.availableWorkspaces.isEmpty)
+        XCTAssertEqual(m.availableWorkspaces.map(\.id), [existing.id], "A workspace can be on several desktops")
+    }
+
+    func testWorkspaceTheTourCreatesForOneDesktopIsNotOfferedToAnother() throws {
+        let m = model()
+        m.step = .setup
+        m.select(2)
+        m.setMode(.create)
+        goToShortcuts(m)
+        let created = try XCTUnwrap(m.plans.first { !$0.isCurrent }?.createdID)
+        m.back()
+        m.select(1)
+        XCTAssertFalse(m.availableWorkspaces.contains { $0.id == created })
     }
 
     func testDraftRestoredAfterTryingExisting() {

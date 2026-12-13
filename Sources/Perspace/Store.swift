@@ -7,6 +7,8 @@ final class Store: ObservableObject {
     static let shared = Store()
 
     @Published private(set) var state: AppState
+    /// Views of the workspace windows open now (kept up to date by WindowCoordinator); they survive their desktop being unbound
+    var openViewIDs: Set<UUID> = []
     let fileURL: URL
     private var pendingSave: DispatchWorkItem?
 
@@ -31,7 +33,9 @@ final class Store: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         lossyDecodeSkipped = 0
-        if let data = try? Data(contentsOf: fileURL), let decoded = try? decoder.decode(AppState.self, from: data) {
+        if let data = try? Data(contentsOf: fileURL), var decoded = try? decoder.decode(AppState.self, from: data) {
+            // Settings from before favorites were pinned: give every workspace its pinned tabs (reusing its own tab at the same folder)
+            decoded.syncPinnedTabs()
             state = decoded
             // Settings file written by a newer app version: fields this version doesn't know would be dropped on save, so keep a copy of the original too
             let fromNewerVersion = decoded.schemaVersion > AppState.currentSchemaVersion
@@ -82,11 +86,9 @@ final class Store: ObservableObject {
         scheduleSave()
     }
 
-    func updateWorkspace(_ id: UUID, _ body: (inout Workspace) -> Void) {
-        update { s in
-            guard let i = s.workspaces.firstIndex(where: { $0.id == id }) else { return }
-            body(&s.workspaces[i])
-        }
+    /// With a view, changes the workspace as that window sees it (see AppState.updateWorkspace)
+    func updateWorkspace(_ id: UUID, view: UUID? = nil, _ body: (inout Workspace) -> Void) {
+        update { $0.updateWorkspace(id, view: view, body) }
     }
 
     private func scheduleSave() {
@@ -127,8 +129,8 @@ final class Store: ObservableObject {
 
     // MARK: - Workspaces
 
-    func workspace(_ id: UUID) -> Workspace? {
-        state.workspaces.first { $0.id == id }
+    func workspace(_ id: UUID, view: UUID? = nil) -> Workspace? {
+        state.workspace(id, view: view)
     }
 
     /// Appends a number when the name is taken, e.g. "DEV 2"
@@ -150,10 +152,8 @@ final class Store: ObservableObject {
         var ws = Workspace(name: uniqueName(name))
         // Store the color at creation time, so it doesn't change when other workspaces are deleted or reordered
         ws.colorHex = colorHex ?? WorkspaceTheme.suggestedHex(for: state.workspaces)
-        var isDir: ObjCBool = false
-        for path in state.defaultFolders where FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue {
-            ws.tabs.append(FolderTab(path: path))
-        }
+        // Starts with the favorite folders pinned at the top; folders of its own are added later (⌘T)
+        ws.syncPinned(state.favoriteFolders)
         ws.activeTabID = ws.tabs.first?.id
         update { $0.workspaces.append(ws) }
         return ws
@@ -163,6 +163,7 @@ final class Store: ObservableObject {
         update { s in
             s.workspaces.removeAll { $0.id == id }
             s.bindings.removeAll { $0.workspaceID == id }
+            s.pruneViews(keeping: openViewIDs)
         }
     }
 
@@ -172,23 +173,46 @@ final class Store: ObservableObject {
         let paths = urls.map { $0.standardizedFileURL.path }
         update { s in
             for p in paths where !s.favoriteFolders.contains(p) { s.favoriteFolders.append(p) }
+            s.syncPinnedTabs()
         }
     }
 
+    /// Unpins a favorite folder: it leaves the top of the sidebar in every workspace
     func removeFavorite(_ path: String) {
         update { s in
             s.favoriteFolders.removeAll { $0 == path }
             s.defaultFolders.removeAll { $0 == path }
+            s.favoriteSymbols[path] = nil
+            s.syncPinnedTabs()
         }
     }
 
     func isFavorite(_ path: String) -> Bool { state.favoriteFolders.contains(path) }
 
-    func setDefault(_ path: String, _ on: Bool) {
+    /// A window closed: drop its view if no desktop uses it either
+    func pruneUnusedViews() {
+        update { $0.pruneViews(keeping: openViewIDs) }
+    }
+
+    /// Picks the icon a favorite folder shows in the sidebar; nil goes back to the standard one
+    func setFavoriteSymbol(_ symbol: String?, for path: String) {
+        update { $0.favoriteSymbols[path] = symbol }
+    }
+
+    /// Pins one of a workspace's own folders where it is now: it moves up into the favorites (with its browsing history)
+    /// and appears at the top of every other workspace too
+    func pinTab(_ tabID: UUID, in workspaceID: UUID, view: UUID? = nil) {
         update { s in
-            s.defaultFolders.removeAll { $0 == path }
-            // Ordered by the favorites order
-            if on { s.defaultFolders = s.favoriteFolders.filter { $0 == path || s.defaultFolders.contains($0) } }
+            // Already a favorite: syncPinned would keep the existing pinned tab and drop this one with its history
+            guard let path = s.workspace(workspaceID, view: view)?.tabs.first(where: { $0.id == tabID })?.currentPath,
+                  !s.favoriteFolders.contains(path) else { return }
+            s.updateWorkspace(workspaceID, view: view) { ws in
+                guard let t = ws.tabs.firstIndex(where: { $0.id == tabID }) else { return }
+                ws.tabs[t].rootPath = path
+                ws.tabs[t].pinned = true
+            }
+            if !s.favoriteFolders.contains(path) { s.favoriteFolders.append(path) }
+            s.syncPinnedTabs()
         }
     }
 
@@ -196,6 +220,7 @@ final class Store: ObservableObject {
         update { s in
             s.favoriteFolders.move(fromOffsets: source, toOffset: destination)
             s.defaultFolders = s.favoriteFolders.filter { s.defaultFolders.contains($0) }
+            s.syncPinnedTabs()
         }
     }
 
@@ -241,6 +266,11 @@ final class Store: ObservableObject {
     /// Finds the workspace bound to this desktop. With refresh, also updates the binding's clues to the latest values;
     /// pass false for display-only uses (menu bar, tour): opening a menu shouldn't rewrite bindings.
     func resolveWorkspace(for space: SpaceInfo, in snapshot: SpaceSnapshot, refresh: Bool = true) -> UUID? {
+        resolveBinding(for: space, in: snapshot, refresh: refresh)?.workspaceID
+    }
+
+    /// Like resolveWorkspace, plus which view that desktop's window uses
+    func resolveBinding(for space: SpaceInfo, in snapshot: SpaceSnapshot, refresh: Bool = true) -> SpaceBinding? {
         if refresh { adoptRegeneratedUUIDs(in: snapshot) }
         let live = snapshot.liveSpaceUUIDs
         let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
@@ -250,35 +280,89 @@ final class Store: ObservableObject {
         }) else {
             return nil
         }
-        let wid = state.bindings[i].workspaceID
-        guard workspace(wid) != nil else { return nil }
+        guard workspace(state.bindings[i].workspaceID) != nil else { return nil }
         if refresh, state.bindings[i].key != space.key {
             update { $0.bindings[i].key = space.key; $0.bindings[i].lastSeen = Date() }
         }
-        return wid
+        return state.bindings[i]
     }
 
+    /// The workspace's first desktop (a workspace can be bound to several)
     func binding(for workspaceID: UUID) -> SpaceBinding? {
         state.bindings.first { $0.workspaceID == workspaceID }
     }
 
-    /// A desktop is bound to at most one workspace, and a workspace to only one desktop.
-    func bind(_ workspaceID: UUID, to space: SpaceInfo, in snapshot: SpaceSnapshot) {
+    func bindings(for workspaceID: UUID) -> [SpaceBinding] {
+        state.bindings.filter { $0.workspaceID == workspaceID }
+    }
+
+    /// Uses the workspace on this desktop too. A desktop has at most one workspace, but a workspace can be on several desktops:
+    /// the first one browses the workspace itself, each further one gets its own view, starting where the workspace is now.
+    /// `reusing`: the view of the workspace's window already on this desktop, so that window stays as it is.
+    /// `ownStateInUse`: a window elsewhere already browses the workspace itself, so this desktop needs a view even if no desktop is bound to it.
+    /// Returns the view this desktop's window uses (nil: the workspace itself).
+    @discardableResult
+    func bind(_ workspaceID: UUID, to space: SpaceInfo, in snapshot: SpaceSnapshot,
+              reusing view: UUID? = nil, ownStateInUse: Bool = false) -> UUID? {
         // Before a fresh UUID is stored: otherwise it would switch off the index fallback for the other desktops on this display
         adoptRegeneratedUUIDs(in: snapshot)
         let live = snapshot.liveSpaceUUIDs
         let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        func here(_ key: SpaceKey) -> Bool { Store.matches(key, space.key, liveUUIDs: live, allowIndexFallback: fallback) }
+        if let existing = state.bindings.first(where: { $0.workspaceID == workspaceID && here($0.key) }) {
+            return existing.viewID
+        }
+        var viewID: UUID?
         update { s in
-            s.bindings.removeAll {
-                $0.workspaceID == workspaceID || Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
+            s.bindings.removeAll { here($0.key) }
+            s.ignoredSpaces.removeAll { here($0) }
+            if let view, s.views.contains(where: { $0.id == view && $0.workspaceID == workspaceID }) {
+                viewID = view
+                s.bindings.removeAll { $0.viewID == view }
+            } else if ownStateInUse || s.bindings.contains(where: { $0.workspaceID == workspaceID && $0.viewID == nil }),
+                      let ws = s.workspaces.first(where: { $0.id == workspaceID }) {
+                let view = WorkspaceView(copying: ws)
+                s.views.append(view)
+                viewID = view.id
             }
-            s.ignoredSpaces.removeAll { Store.matches($0, space.key, liveUUIDs: live, allowIndexFallback: fallback) }
-            s.bindings.append(SpaceBinding(workspaceID: workspaceID, key: space.key, lastSeen: Date()))
+            s.bindings.append(SpaceBinding(workspaceID: workspaceID, key: space.key, lastSeen: Date(), viewID: viewID))
+            s.pruneViews(keeping: openViewIDs)
+        }
+        return viewID
+    }
+
+    /// A window was dragged to another desktop (Mission Control): its binding follows it, keeping its view
+    func moveBinding(of workspaceID: UUID, view: UUID?, to space: SpaceInfo, in snapshot: SpaceSnapshot) {
+        adoptRegeneratedUUIDs(in: snapshot)
+        let live = snapshot.liveSpaceUUIDs
+        let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        func here(_ key: SpaceKey) -> Bool { Store.matches(key, space.key, liveUUIDs: live, allowIndexFallback: fallback) }
+        update { s in
+            s.bindings.removeAll { ($0.workspaceID == workspaceID && $0.viewID == view) || here($0.key) }
+            s.ignoredSpaces.removeAll { here($0) }
+            s.bindings.append(SpaceBinding(workspaceID: workspaceID, key: space.key, lastSeen: Date(), viewID: view))
+            s.pruneViews(keeping: openViewIDs)
         }
     }
 
+    /// Unbinds the workspace from every desktop
     func unbind(_ workspaceID: UUID) {
-        update { $0.bindings.removeAll { $0.workspaceID == workspaceID } }
+        update { s in
+            s.bindings.removeAll { $0.workspaceID == workspaceID }
+            s.pruneViews(keeping: openViewIDs)
+        }
+    }
+
+    /// Unbinds the workspace from this one desktop only
+    func unbind(_ workspaceID: UUID, from space: SpaceInfo, in snapshot: SpaceSnapshot) {
+        let live = snapshot.liveSpaceUUIDs
+        let fallback = indexFallbackAllowed(live, display: space.key.displayUUID)
+        update { s in
+            s.bindings.removeAll {
+                $0.workspaceID == workspaceID && Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
+            }
+            s.pruneViews(keeping: openViewIDs)
+        }
     }
 
     func isIgnored(_ space: SpaceInfo, in snapshot: SpaceSnapshot) -> Bool {
@@ -298,6 +382,7 @@ final class Store: ObservableObject {
                 $0.key == space.key || Store.matches($0.key, space.key, liveUUIDs: live, allowIndexFallback: fallback)
             }
             if !state.ignoredSpaces.contains(space.key) { state.ignoredSpaces.append(space.key) }
+            state.pruneViews(keeping: openViewIDs)
         }
     }
 }

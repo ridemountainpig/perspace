@@ -4,8 +4,6 @@ import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: StatusMenuController?
-    private var hotKey: HotKey?
-    private var managerHotKey: HotKey?
     private var jobsWait: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -33,13 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        hotKey = HotKey { WindowCoordinator.shared.toggleForActiveSpace() }
-        // ⇧⌥Space: open the manager window from anywhere
-        managerHotKey = HotKey(modifiers: UInt32(optionKey | shiftKey)) { ManagerWindowController.shared.show() }
-        BuiltInShortcuts.toggleFailed = hotKey == nil
-        BuiltInShortcuts.managerFailed = managerHotKey == nil
-        // Show 「這個桌面要用哪個工作區？」 ("Which workspace for this desktop?") (default ⌃⌥Space, configurable in Settings)
-        PickerShortcut.shared.register()
+        // ⌥Space (workspace), ⇧⌥Space (manager), ⌃⌥Space (picker); all configurable in Settings
+        GlobalShortcut.registerAll()
         DockPreference.apply()
         // The first use of sharing loads the system Share framework (~30 ms); do it when idle after launch so the first right-click doesn't stutter
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { _ = Sharing.airDropIcon(size: 18) }
@@ -53,20 +46,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let center = FileOperationCenter.shared
         guard !center.jobs.isEmpty, !SelfTest.isRunning else { return .terminateNow }
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = L("還有檔案動作正在進行")
         alert.informativeText = L("現在結束可能會留下拷貝到一半的檔案。")
         alert.addButton(withTitle: L("完成後再結束"))
         alert.addButton(withTitle: L("取消動作並結束"))
         alert.addButton(withTitle: L("不要結束"))
-        switch alert.runModal() {
+        switch Prompt.runModal(alert) {
         case .alertFirstButtonReturn:
             break
         case .alertSecondButtonReturn:
             center.jobs.forEach { $0.cancel() }
         default:
             AppLanguage.relaunchPending = false
+            // Was quitting to switch language during the tour: stay in the tour instead of leaving it stuck in "finishing"
+            if Onboarding.resumeAfterRelaunch {
+                Onboarding.resumeAfterRelaunch = false
+                OnboardingController.shared.cancelRelaunch()
+            }
             return .terminateCancel
         }
         // Wait for background work to wrap up (cancelling deletes half-copied files and puts replaced items back) before actually quitting
@@ -181,7 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(m, L("隱藏狀態列"), #selector(W.sfToggleStatusBar(_:)), "/")
             add(m, L("顯示／隱藏側邊欄"), #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control])
             m.addItem(.separator())
-            add(m, L("切換到另一欄"), #selector(W.sfOtherPane(_:)), "\t", [.control])
+            // ⌃⇥ belongs to "next folder"
+            add(m, L("切換到另一欄"), #selector(W.sfOtherPane(_:)), "\u{F703}", [.command, .option])
             add(m, L("關閉這一欄"), #selector(W.sfCloseSplitPane(_:)), "w", [.command, .shift])
             m.addItem(.separator())
             add(m, L("顯示隱藏檔案"), #selector(W.sfToggleHidden(_:)), ".", [.command, .shift])
@@ -215,10 +213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             m.addItem(.separator())
             add(m, L("回到資料夾起點"), #selector(W.sfResetFolder(_:)), "\u{F700}", [.command, .option])
-            add(m, L("加入資料夾…"), #selector(W.sfAddFolderTab(_:)), "t")
+            add(m, L("新增資料夾分頁"), #selector(W.sfAddFolderTab(_:)), "t")
             add(m, L("把所選資料夾加入工作區"), #selector(W.sfAddAsFolder(_:)), "t", [.command, .control])
             m.addItem(.separator())
-            add(m, L("管理工作區與設定…"), #selector(showManager(_:)), " ", [.option, .shift], target: self)
+            // No key shown: the global hotkey can be changed or turned off (⌘, in the Perspace menu always works)
+            add(m, L("管理工作區與設定…"), #selector(showManager(_:)), "", [], target: self)
         }
         menu(L("視窗")) { m in
             add(m, L("縮到 Dock"), #selector(NSWindow.performMiniaturize(_:)), "m")

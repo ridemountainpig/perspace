@@ -227,3 +227,37 @@ struct ChromeIconButton: View {
         .help(help)
     }
 }
+
+/// Icons of favorite folders in the sidebar tiles
+enum FolderSymbol {
+    /// The user's pick, else a standard folder's instantly recognizable symbol; nil means the folder's own icon
+    static func symbol(for path: String, custom: [String: String]) -> String? {
+        custom[path] ?? standard(for: path)
+    }
+
+    static func standard(for path: String) -> String? {
+        let home = NSHomeDirectory()
+        switch path {
+        case home: return "house"
+        case home + "/Downloads": return "arrow.down.circle"
+        case home + "/Documents": return "doc"
+        case home + "/Desktop": return "menubar.dock.rectangle"
+        case home + "/Pictures": return "photo"
+        case home + "/Movies": return "film"
+        case home + "/Music": return "music.note"
+        case home + "/Library/Mobile Documents/com~apple~CloudDocs": return "icloud"
+        case "/Applications": return "square.grid.2x2"
+        default: return nil
+        }
+    }
+
+    /// Choices in settings: outlines, to match the standard ones
+    static let choices: [String] = [
+        "folder", "doc", "doc.text", "tray", "archivebox", "shippingbox",
+        "chevron.left.forwardslash.chevron.right", "terminal", "hammer", "cube", "server.rack", "externaldrive",
+        "paintbrush", "photo", "camera", "film", "music.note", "book",
+        "briefcase", "graduationcap", "building.2", "person", "cart", "gamecontroller",
+        "airplane", "globe", "icloud", "star", "heart", "bolt",
+        "leaf", "flag", "bookmark", "tag", "lightbulb", "sparkles",
+    ]
+}
