@@ -466,3 +466,11 @@
 "已拷貝路徑" = "Path Copied";
 "拷貝完整路徑" = "Copy Full Path";
 "也開在 %d 個桌面" = "Also open on %d desktops";
+"安裝新版本 %@…" = "Install Version %@…";
+"檢查更新…" = "Check for Updates…";
+"軟體更新" = "Software Update";
+"每天到 GitHub 檢查一次新版本。更新檔都經過簽章驗證，安裝後 Perspace 會自動重新啟動。" = "Perspace checks GitHub for a new version once a day. Every update is signature-checked, and Perspace relaunches itself after installing it.";
+"自動檢查更新" = "Automatically Check for Updates";
+"自動下載並安裝更新" = "Automatically Download and Install Updates";
+"檢查更新" = "Check for Updates";
+"立即檢查" = "Check Now";

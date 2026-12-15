@@ -841,6 +841,10 @@ struct SettingsDetail: View {
                 }
             }
 
+            if AppUpdater.shared.isRunning {
+                UpdateSettingsSection()
+            }
+
             SettingsSection(title: L("開場動畫"), note: L("開場動畫播放時按 Esc 或點一下就能略過。重看導覽時，這個桌面已有的工作區會直接拿來編輯，不會重複建立。")) {
                 SettingsToggleRow(title: L("開場動畫音效"), isOn: Binding(
                     get: { introSoundOn },
@@ -916,6 +920,38 @@ struct SettingsDetail: View {
         guard let snapshot = SpaceReader.snapshotForLabels() else { return L("無法辨識桌面") }
         if snapshot.current.isFullscreen { return L("全螢幕 App") }
         return SpaceReader.label(for: snapshot.current.key, in: snapshot)
+    }
+}
+
+/// Software Update: Sparkle's own preferences (stored by Sparkle in user defaults) plus a manual check
+private struct UpdateSettingsSection: View {
+    @State private var autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+    @State private var autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+
+    var body: some View {
+        SettingsSection(title: L("軟體更新"), note: L("每天到 GitHub 檢查一次新版本。更新檔都經過簽章驗證，安裝後 Perspace 會自動重新啟動。")) {
+            SettingsToggleRow(title: L("自動檢查更新"), isOn: Binding(
+                get: { autoCheck },
+                set: { value in
+                    AppUpdater.shared.automaticallyChecksForUpdates = value
+                    autoCheck = value
+                }))
+            SettingsToggleRow(title: L("自動下載並安裝更新"), isOn: Binding(
+                get: { autoDownload },
+                set: { value in
+                    AppUpdater.shared.automaticallyDownloadsUpdates = value
+                    autoDownload = value
+                }))
+                .disabled(!autoCheck)
+            SettingsRow(title: L("檢查更新")) {
+                Button(L("立即檢查")) { AppUpdater.shared.checkForUpdates() }
+                    .buttonStyle(.settings)
+            }
+        }
+        .onAppear {
+            autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+            autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+        }
     }
 }
 

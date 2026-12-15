@@ -18,10 +18,7 @@ rm -f "$ZIP" "$ZIP.sha256"
 
 if [[ -n "${DEVELOPER_ID:-}" ]]; then
     echo "Signing with: $DEVELOPER_ID"
-    codesign --force --deep --options runtime --timestamp \
-        --entitlements Resources/Perspace.entitlements \
-        --sign "$DEVELOPER_ID" "$APP"
-    codesign --verify --strict --verbose=2 "$APP"
+    ./scripts/sign-app.sh "$DEVELOPER_ID" "$APP"
 
     if [[ -n "${NOTARY_PROFILE:-}" ]]; then
         echo "Notarizing…"
