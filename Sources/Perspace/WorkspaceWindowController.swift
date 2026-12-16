@@ -628,6 +628,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfAddFolderTab(_ sender: Any?) {
         (chrome.focusedModel ?? model).newTab()
     }
+    /// ⇧⌘T, or a folder picked from 「最近關閉的資料夾」
+    @objc func sfReopenClosedFolder(_ sender: Any?) {
+        let id = (sender as? NSMenuItem)?.representedObject as? UUID
+        (chrome.focusedModel ?? model).reopenClosedTab(id)
+    }
     @objc func sfOpenInFinder(_ sender: Any?) { model.openCurrentInFinder() }
     @objc func sfOpenInTerminal(_ sender: Any?) { model.openInTerminal() }
     @objc func sfIconMode(_ sender: Any?) { model.viewMode = .icons; content.focusFileView() }
@@ -719,6 +724,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfToggleHidden(_:)):
             item.state = model.showHidden ? .on : .off
             return true
+        case #selector(sfReopenClosedFolder(_:)):
+            return item.representedObject != nil || !model.recentlyClosed.isEmpty
         case #selector(sfNextFolder(_:)), #selector(sfPreviousFolder(_:)):
             return model.tabs.count > (secondaryModel == nil ? 1 : 2)
         case #selector(sfCloseSplitPane(_:)), #selector(sfOtherPane(_:)):

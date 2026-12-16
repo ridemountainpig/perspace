@@ -981,6 +981,7 @@ final class BrowserModel: ObservableObject {
             let tid = Self.tabID(in: ws, pane: pane)
             guard let i = ws.tabs.firstIndex(where: { $0.id == tid }) else { return }
             body(&ws.tabs[i])
+            ws.markUsed(tid)
         }
     }
 
@@ -1074,7 +1075,12 @@ final class BrowserModel: ObservableObject {
         guard id != activeTab?.id, id != otherPaneTabID else { return }
         flushSelectionSave()
         let key = tabKey
-        store.updateWorkspace(workspaceID, view: viewID) { $0[keyPath: key] = id }
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            // The folder being left was in use until now, however long it was looked at without browsing
+            ws.markUsed(ws[keyPath: key])
+            ws[keyPath: key] = id
+            ws.markUsed(id)
+        }
         filter = ""
         reload()
     }
@@ -1120,6 +1126,7 @@ final class BrowserModel: ObservableObject {
         let key = tabKey
         store.updateWorkspace(workspaceID, view: viewID) { ws in
             ws[keyPath: key] = id
+            ws.markUsed(id)
             guard let i = ws.tabs.firstIndex(where: { $0.id == id }) else { return }
             let t = ws.tabs[i]
             guard t.currentPath != t.rootPath else { return }
@@ -1141,7 +1148,8 @@ final class BrowserModel: ObservableObject {
             let pinnedCount = ws.tabs.prefix { $0.pinned }.count
             var insertAt = max(pinnedCount, min(index ?? ws.tabs.count, ws.tabs.count))
             for url in dirs {
-                let tab = FolderTab(path: url.standardizedFileURL.path)
+                var tab = FolderTab(path: url.standardizedFileURL.path)
+                tab.lastUsed = FolderTab.stamp(Date())
                 ws.tabs.insert(tab, at: insertAt)
                 insertAt += 1
                 ws[keyPath: key] = tab.id
@@ -1169,8 +1177,29 @@ final class BrowserModel: ObservableObject {
     /// Pinned favorites can't be removed from just one workspace (they'd come straight back); unpin them instead
     func closeTab(_ id: UUID) {
         guard tabs.first(where: { $0.id == id })?.pinned != true else { return }
-        store.updateWorkspace(workspaceID, view: viewID) { $0.removeTab(id) }
+        let workspaceID = self.workspaceID, viewID = self.viewID
+        store.update { $0.closeTab(id, in: workspaceID, view: viewID) }
         reloadIfTabChanged()
+    }
+
+    /// This workspace's recently closed folders, newest first
+    var recentlyClosed: [ClosedFolder] {
+        store.state.recentlyClosed.filter { $0.workspaceID == workspaceID }
+    }
+
+    /// ⇧⌘T: brings back a closed folder (the most recent one, or the one picked from 「最近關閉的資料夾」) and shows it
+    func reopenClosedTab(_ id: UUID? = nil) {
+        flushSelectionSave()
+        let workspaceID = self.workspaceID, viewID = self.viewID, key = tabKey
+        store.update { s in
+            guard let tab = s.takeClosedFolder(id, for: workspaceID) else { return }
+            s.updateWorkspace(workspaceID, view: viewID) { ws in
+                ws.tabs.append(tab)
+                ws[keyPath: key] = tab.id
+            }
+        }
+        filter = ""
+        reload()
     }
 
     func moveTabs(from source: IndexSet, to destination: Int) {

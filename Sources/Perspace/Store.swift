@@ -216,6 +216,33 @@ final class Store: ObservableObject {
         }
     }
 
+    // MARK: - Closing unused folders
+
+    /// Closes folders that haven't been used for the chosen time (see AppState.closeStaleTabs)
+    func closeStaleTabs(now: Date = Date()) {
+        update { $0.closeStaleTabs(now: now) }
+    }
+
+    /// Settings: how long a workspace's own folder may go unused before it closes (0: never). Applies right away.
+    func setAutoCloseHours(_ hours: Int) {
+        update { s in
+            s.autoCloseHours = hours > 0 ? hours : nil
+            s.closeStaleTabs()
+        }
+    }
+
+    private var staleCheck: Timer?
+
+    /// Checks now and then every hour while the app runs (it can stay open for weeks)
+    func startClosingStaleTabs() {
+        closeStaleTabs()
+        staleCheck?.invalidate()
+        let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.closeStaleTabs() }
+        timer.tolerance = 300
+        RunLoop.main.add(timer, forMode: .common)
+        staleCheck = timer
+    }
+
     func moveFavorites(from source: IndexSet, to destination: Int) {
         update { s in
             s.favoriteFolders.move(fromOffsets: source, toOffset: destination)

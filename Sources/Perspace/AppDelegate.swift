@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import Combine
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusMenu: StatusMenuController?
     private var jobsWait: AnyCancellable?
 
@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if IntroController.runSnapshotIfRequested() { return }
         statusMenu = StatusMenuController()
         Store.shared.reportLoadProblemIfNeeded()
+        Store.shared.startClosingStaleTabs()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile
         let showOnboarding = Onboarding.shouldShowOnLaunch
         WindowCoordinator.shared.isPaused = showOnboarding
@@ -103,6 +104,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showShortcuts(_ sender: Any?) {
         ManagerWindowController.shared.state.selection = .shortcuts
         ManagerWindowController.shared.show()
+    }
+
+    /// Fills 「最近關閉的資料夾」 with the front workspace window's closed folders when it opens
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let controller = (NSApp.keyWindow ?? NSApp.mainWindow)?.windowController as? WorkspaceWindowController
+        let closed = controller?.model.recentlyClosed ?? []
+        guard !closed.isEmpty else {
+            let empty = NSMenuItem(title: L("沒有最近關閉的資料夾"), action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+            return
+        }
+        for folder in closed.prefix(15) {
+            let item = NSMenuItem(title: FolderPicker.displayName(folder.tab.currentPath),
+                                  action: #selector(WorkspaceWindowController.sfReopenClosedFolder(_:)), keyEquivalent: "")
+            item.representedObject = folder.id
+            // A copy: the cached icon is shared, and resizing it would shrink it everywhere
+            let icon = IconCache.icon(for: URL(fileURLWithPath: folder.tab.currentPath)).copy() as? NSImage
+            icon?.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            item.toolTip = (folder.tab.currentPath as NSString).abbreviatingWithTildeInPath
+            menu.addItem(item)
+        }
     }
 
     /// A menu bar app has no fixed main menu, but workspace windows need one for keyboard shortcuts when frontmost.
@@ -215,6 +240,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(m, L("回到資料夾起點"), #selector(W.sfResetFolder(_:)), "\u{F700}", [.command, .option])
             add(m, L("新增資料夾分頁"), #selector(W.sfAddFolderTab(_:)), "t")
             add(m, L("把所選資料夾加入工作區"), #selector(W.sfAddAsFolder(_:)), "t", [.command, .control])
+            add(m, L("重新打開關閉的資料夾"), #selector(W.sfReopenClosedFolder(_:)), "t", [.command, .shift])
+            let recent = NSMenuItem(title: L("最近關閉的資料夾"), action: nil, keyEquivalent: "")
+            recent.submenu = NSMenu(title: L("最近關閉的資料夾"))
+            recent.submenu?.delegate = self
+            m.addItem(recent)
             m.addItem(.separator())
             // No key shown: the global hotkey can be changed or turned off (⌘, in the Perspace menu always works)
             add(m, L("管理工作區與設定…"), #selector(showManager(_:)), "", [], target: self)
