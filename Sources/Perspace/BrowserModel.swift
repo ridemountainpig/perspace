@@ -1173,6 +1173,13 @@ final class BrowserModel: ObservableObject {
         reloadIfTabChanged()
     }
 
+    /// Moves one of this workspace's own folders to another workspace; pinned favorites stay, since every workspace has them
+    func moveTab(_ id: UUID, toWorkspace target: UUID) {
+        guard tabs.first(where: { $0.id == id })?.pinned == false else { return }
+        store.moveTab(id, from: workspaceID, view: viewID, to: target)
+        reloadIfTabChanged()
+    }
+
     func moveTabs(from source: IndexSet, to destination: Int) {
         store.updateWorkspace(workspaceID, view: viewID) {
             $0.tabs.move(fromOffsets: source, toOffset: destination)
