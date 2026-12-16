@@ -509,8 +509,15 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         for (slot, window) in windows where !window.styleMask.contains(.fullScreen) && !window.isMiniaturized {
             guard let screen = window.screen, let display = SpaceReader.displayUUID(of: screen),
                   let saved = defaults.string(forKey: frameKey(slot, display: display)) else { continue }
-            let frame = NSRectFromString(saved)
-            guard frame.width > 100, frame.height > 100, screen.visibleFrame.intersects(frame), frame != window.frame else { continue }
+            var frame = NSRectFromString(saved)
+            guard frame.width > 100, frame.height > 100 else { continue }
+            let visible = screen.visibleFrame
+            if !visible.intersects(frame) {
+                // The display moved in the arrangement, so the saved position is off it: keep the size, centered on the display (like place)
+                frame.size = NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height))
+                frame.origin = NSPoint(x: visible.midX - frame.width / 2, y: visible.midY - frame.height / 2)
+            }
+            guard frame != window.frame else { continue }
             window.setFrame(frame, display: true)
         }
     }
