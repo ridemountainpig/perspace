@@ -1013,7 +1013,7 @@ final class BrowserModel: ObservableObject {
     }
 
     /// Before changing folders, save any pending selection immediately (so it's still there when coming back with ⌘[)
-    private func flushSelectionSave() {
+    func flushSelectionSave() {
         pendingSelectionSave?.perform()
         pendingSelectionSave?.cancel()
         pendingSelectionSave = nil
@@ -1176,6 +1176,7 @@ final class BrowserModel: ObservableObject {
     /// Moves one of this workspace's own folders to another workspace; pinned favorites stay, since every workspace has them
     func moveTab(_ id: UUID, toWorkspace target: UUID) {
         guard tabs.first(where: { $0.id == id })?.pinned == false else { return }
+        flushSelectionSave()
         store.moveTab(id, from: workspaceID, view: viewID, to: target)
         reloadIfTabChanged()
     }

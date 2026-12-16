@@ -251,9 +251,14 @@ extension AppState {
               let tab = workspace(sourceID, view: viewID)?.tabs.first(where: { $0.id == tabID }),
               !tab.pinned else { return false }
         updateWorkspace(sourceID, view: viewID) { $0.removeTab(tabID) }
-        // The source's other windows no longer need their place in it
-        for v in views.indices where views[v].workspaceID == sourceID {
-            views[v].positions.removeAll { $0.tabID == tabID }
+        // The source's other windows forget the folder: their place in it, and showing it in either pane
+        // (stored, so they don't jump back to it should it return later)
+        if let source = workspaces.first(where: { $0.id == sourceID }) {
+            for v in views.indices where views[v].workspaceID == sourceID {
+                var seen = source
+                views[v].apply(to: &seen)
+                views[v].take(from: seen)
+            }
         }
         workspaces[t].tabs.append(tab)
         workspaces[t].fixActiveTabs()

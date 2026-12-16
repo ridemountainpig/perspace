@@ -25,6 +25,8 @@ final class ChromeState: ObservableObject {
     var focusPane: (BrowserModel.Pane) -> Void = { _ in }
     /// Select a folder from the sidebar or ⌘1…⌘9 (switches to the other pane if it's already open there)
     var selectTab: (UUID, Bool) -> Void = { _, _ in }
+    /// Move a folder to another workspace (folder id, workspace id)
+    var moveTab: (UUID, UUID) -> Void = { _, _ in }
     var showActionMenu: () -> Void = {}
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
@@ -164,6 +166,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.closePane = { [weak self] in self?.closePane($0) }
         chrome.focusPane = { [weak self] in self?.focus($0, makeFirstResponder: true) }
         chrome.selectTab = { [weak self] id, reset in self?.selectTabFromUI(id, resetIfActive: reset) }
+        chrome.moveTab = { [weak self] id, workspaceID in self?.moveTab(id, toWorkspace: workspaceID) }
 
         // Store's $state fires before the value changes, so read the new value on the next run loop pass
         splitSubscription = Store.shared.$state
@@ -418,7 +421,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         switch target {
         case .pane(let pane, let zone): performDrop(on: pane, tabID: id, zone: zone)
         case .reorder(let index): moveSlot(containing: id, toSlot: index)
-        case .workspace(let workspaceID): primaryModel.moveTab(id, toWorkspace: workspaceID)
+        case .workspace(let workspaceID): moveTab(id, toWorkspace: workspaceID)
         case nil: break
         }
     }
@@ -429,6 +432,12 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         primaryContent.showDropZone(nil)
         secondaryContent?.showDropZone(nil)
         insertionLine.removeFromSuperview()
+    }
+
+    /// The folder may be open in the right pane, whose selection waits to be saved by that pane's model: save it first
+    private func moveTab(_ id: UUID, toWorkspace workspaceID: UUID) {
+        secondaryModel?.flushSelectionSave()
+        primaryModel.moveTab(id, toWorkspace: workspaceID)
     }
 
     /// Cursor over another workspace's button at the bottom of the sidebar, dragging one of this workspace's own folders
@@ -1236,7 +1245,7 @@ struct WorkspaceSidebar: View {
             let others = store.state.workspaces.filter { $0.id != workspaceID }
             if !others.isEmpty {
                 items.append(.submenu(L("移到工作區"), others.map { ws -> SidebarMenuEntry in
-                    .item(ws.name) { model.moveTab(tab.id, toWorkspace: ws.id) }
+                    .item(ws.name) { chrome.moveTab(tab.id, ws.id) }
                 }))
             }
             items.append(.item(L("從工作區移除")) { model.closeTab(tab.id) })

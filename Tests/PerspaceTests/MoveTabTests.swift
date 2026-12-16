@@ -75,4 +75,22 @@ final class MoveTabTests: XCTestCase {
         XCTAssertFalse(s.views.first { $0.id == viewA.id }!.positions.contains { $0.tabID == tab.id })
         XCTAssertFalse(s.workspace(a.id, view: viewA.id)!.tabs.contains { $0.id == tab.id })
     }
+
+    func testOtherWindowsShowingTheFolderMoveOffItForGood() throws {
+        var (s, a, b) = state()
+        var view = WorkspaceView(copying: a)
+        view.activeTabID = a.tabs[1].id
+        view.splitTabID = a.tabs[2].id
+        s.views = [view]
+
+        XCTAssertTrue(s.moveTab(a.tabs[1].id, from: a.id, to: b.id))
+        let stored = try XCTUnwrap(s.views.first)
+        XCTAssertEqual(stored.activeTabID, a.tabs[2].id, "The right pane's folder moves to the left")
+        XCTAssertNil(stored.splitTabID)
+
+        // Moved back later, it doesn't take over that window again
+        XCTAssertTrue(s.moveTab(a.tabs[1].id, from: b.id, to: a.id))
+        XCTAssertEqual(s.workspace(a.id, view: view.id)?.activeTabID, a.tabs[2].id)
+        XCTAssertNil(s.workspace(a.id, view: view.id)?.splitTabID)
+    }
 }
