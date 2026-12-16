@@ -372,7 +372,12 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         guard let visible = screen?.visibleFrame else { return }
         // A further desktop's window starts at the size of the workspace's own window
         let defaults = UserDefaults.standard
-        if let saved = defaults.string(forKey: frameKey(slot)) ?? defaults.string(forKey: frameKey(Slot(workspaceID: slot.workspaceID))) {
+        // Prefer the frame the window last had on this display
+        let onDisplay = screen.flatMap(SpaceReader.displayUUID(of:)).flatMap { display in
+            defaults.string(forKey: frameKey(slot, display: display))
+                ?? defaults.string(forKey: frameKey(Slot(workspaceID: slot.workspaceID), display: display))
+        }
+        if let saved = onDisplay ?? defaults.string(forKey: frameKey(slot)) ?? defaults.string(forKey: frameKey(Slot(workspaceID: slot.workspaceID))) {
             let frame = NSRectFromString(saved)
             if frame.width > 100, frame.height > 100, visible.intersects(frame) {
                 window.setFrame(frame, display: false)
@@ -437,13 +442,78 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     @objc private func screenParametersDidChange() {
+        noteScreenChange()
         // After connecting a display, the desktop list takes a moment to update
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            self?.refreshSpaceLabels(SpaceReader.snapshot())
+            guard let self else { return }
+            self.refreshSpaceLabels(SpaceReader.snapshot())
+            // Desktops of an unplugged display move to another one, and come back when it is plugged in again, often without
+            // a desktop switch: check the current desktop again, so its workspace opens (or its binding follows) as on a switch
+            self.scheduleSpaceCheck(after: 0)
+            self.restoreFramesForCurrentScreens()
+        }
+        // macOS may still be moving windows back onto a display that was just plugged in: put them in place once more after that
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Self.screenSettleTime - 0.5)) { [weak self] in
+            self?.restoreFramesForCurrentScreens()
         }
     }
 
+    // MARK: - Window frames
+
     private func frameKey(_ slot: Slot) -> String { "frame.\((slot.viewID ?? slot.workspaceID).uuidString)" }
+    /// The frame the user last gave the window on this display. Kept per display, so the size squeezed onto the laptop screen
+    /// after unplugging a monitor doesn't replace the size it had on the monitor.
+    private func frameKey(_ slot: Slot, display: String) -> String { "\(frameKey(slot)).\(display.uppercased())" }
+
+    /// The displays connected now, and when that last changed
+    private var screenSignature = WindowCoordinator.currentScreenSignature()
+    private var lastScreenChange: CFAbsoluteTime = 0
+    /// How long after a display change a moved or resized window is taken as macOS rearranging it, not the user
+    private static let screenSettleTime: CFAbsoluteTime = 3
+
+    private static func currentScreenSignature() -> [String] {
+        NSScreen.screens.map { screen in
+            (SpaceReader.displayUUID(of: screen) ?? "?") + "@" + NSStringFromRect(screen.frame)
+        }
+    }
+
+    /// Notes a change in the connected displays. macOS may move windows before didChangeScreenParameters arrives,
+    /// so saveFrame also checks the displays itself.
+    private func noteScreenChange() {
+        let signature = Self.currentScreenSignature()
+        if signature != screenSignature {
+            screenSignature = signature
+            lastScreenChange = CFAbsoluteTimeGetCurrent()
+        }
+    }
+
+    private var screensSettling: Bool {
+        noteScreenChange()
+        return CFAbsoluteTimeGetCurrent() - lastScreenChange < Self.screenSettleTime
+    }
+
+    private func saveFrame(of window: NSWindow) {
+        guard let slot = slot(of: window), !window.styleMask.contains(.fullScreen), !screensSettling else { return }
+        let frame = NSStringFromRect(window.frame)
+        let defaults = UserDefaults.standard
+        defaults.set(frame, forKey: frameKey(slot))
+        if let display = window.screen.flatMap(SpaceReader.displayUUID(of:)) {
+            defaults.set(frame, forKey: frameKey(slot, display: display))
+        }
+    }
+
+    /// After displays change, put each window back at the frame the user gave it on the display it is on now (if any),
+    /// instead of the size macOS squeezed it to while its display was unplugged
+    private func restoreFramesForCurrentScreens() {
+        let defaults = UserDefaults.standard
+        for (slot, window) in windows where !window.styleMask.contains(.fullScreen) && !window.isMiniaturized {
+            guard let screen = window.screen, let display = SpaceReader.displayUUID(of: screen),
+                  let saved = defaults.string(forKey: frameKey(slot, display: display)) else { continue }
+            let frame = NSRectFromString(saved)
+            guard frame.width > 100, frame.height > 100, screen.visibleFrame.intersects(frame), frame != window.frame else { continue }
+            window.setFrame(frame, display: true)
+        }
+    }
 
     private func slot(of window: NSWindow) -> Slot? {
         windows.first { $0.value === window }?.key
@@ -460,9 +530,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
         guard let slot = slot(of: window) else { return }
         // The full-screen size isn't the window size the user wants; don't save it
-        if !window.styleMask.contains(.fullScreen) {
-            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(slot))
-        }
+        saveFrame(of: window)
         if !closingProgrammatically {
             // Closed by the user: don't auto-reopen on this desktop during this run; ⌥Space brings it back.
             if let snap = SpaceReader.snapshot(), Self.isOnCurrentSpace(window, snap) { dismissedSpaceIDs.insert(snap.current.id) }
@@ -481,9 +549,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     func windowDidEndLiveResize(_ notification: Notification) { saveFrame(notification) }
 
     private func saveFrame(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, let slot = slot(of: window),
-              !window.styleMask.contains(.fullScreen) else { return }
-        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey(slot))
+        guard let window = notification.object as? NSWindow else { return }
+        saveFrame(of: window)
     }
 
     // MARK: - Desktop picker
