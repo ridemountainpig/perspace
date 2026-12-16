@@ -46,20 +46,19 @@ final class AutoCloseTests: XCTestCase {
 
     func testRightPaneAndOtherDesktopsWindowsAreKept() throws {
         var (s, a) = state()
-        let old = a.tabs[2], recent = a.tabs[3]
-        s.updateWorkspace(a.id) { $0.splitTabID = old.id }
+        s.updateWorkspace(a.id) { $0.splitTabID = $0.tabs[2].id }
         XCTAssertEqual(s.closeStaleTabs(now: now), 0)
 
         (s, a) = state()
         var view = WorkspaceView(copying: a)
-        view.activeTabID = old.id
+        view.activeTabID = a.tabs[2].id // /old, shown in another desktop's window
         s.views = [view]
         XCTAssertEqual(s.closeStaleTabs(now: now), 0)
         XCTAssertTrue(paths(s, a.id).contains("/old"))
 
         (s, a) = state()
         XCTAssertEqual(s.closeStaleTabs(now: now.addingTimeInterval(48 * 3600)), 2, "Later, more folders go stale")
-        XCTAssertFalse(paths(s, a.id).contains(recent.rootPath))
+        XCTAssertFalse(paths(s, a.id).contains("/recent"))
     }
 
     func testNeverByDefault() {
