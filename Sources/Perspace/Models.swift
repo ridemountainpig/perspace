@@ -339,6 +339,35 @@ extension AppState {
         return closed
     }
 
+    /// Moves one of a workspace's own folders to another workspace, like moving a browser tab to another space.
+    /// The folder keeps the place the moving window browsed to, with its history and selection, and goes to the end of
+    /// the target's own folders. Pinned favorites are in every workspace already, so they don't move. Returns whether it moved.
+    @discardableResult
+    mutating func moveTab(_ tabID: UUID, from sourceID: UUID, view viewID: UUID? = nil, to targetID: UUID) -> Bool {
+        guard sourceID != targetID,
+              let t = workspaces.firstIndex(where: { $0.id == targetID }),
+              let tab = workspace(sourceID, view: viewID)?.tabs.first(where: { $0.id == tabID }),
+              !tab.pinned else { return false }
+        updateWorkspace(sourceID, view: viewID) { $0.removeTab(tabID) }
+        // The source's other windows forget the folder: their place in it, and showing it in either pane
+        // (stored, so they don't jump back to it should it return later)
+        if let source = workspaces.first(where: { $0.id == sourceID }) {
+            for v in views.indices where views[v].workspaceID == sourceID {
+                var seen = source
+                views[v].apply(to: &seen)
+                views[v].take(from: seen)
+            }
+        }
+        workspaces[t].tabs.append(tab)
+        workspaces[t].fixActiveTabs()
+        // The target's further windows start where the folder was too, rather than back at its own folder
+        for v in views.indices where views[v].workspaceID == targetID {
+            views[v].positions.append(TabPosition(tabID: tab.id, currentPath: tab.currentPath, backStack: tab.backStack,
+                                                  forwardStack: tab.forwardStack, selection: tab.selection))
+        }
+        return true
+    }
+
     /// Drops views no desktop uses any more (their desktop was unbound, or their workspace deleted).
     /// Views of windows still open are kept: the window would otherwise fall back to the workspace's own place and mirror another desktop's window.
     mutating func pruneViews(keeping open: Set<UUID> = []) {

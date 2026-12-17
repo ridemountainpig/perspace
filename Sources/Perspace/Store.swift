@@ -243,6 +243,11 @@ final class Store: ObservableObject {
         staleCheck = timer
     }
 
+    /// Moves one of a workspace's own folders to another workspace (see AppState.moveTab)
+    func moveTab(_ tabID: UUID, from sourceID: UUID, view: UUID? = nil, to targetID: UUID) {
+        update { $0.moveTab(tabID, from: sourceID, view: view, to: targetID) }
+    }
+
     func moveFavorites(from source: IndexSet, to destination: Int) {
         update { s in
             s.favoriteFolders.move(fromOffsets: source, toOffset: destination)
