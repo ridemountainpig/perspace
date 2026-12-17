@@ -1065,28 +1065,60 @@ struct WorkspaceSidebar: View {
 
             folderList
 
-            HStack(spacing: 2) {
-                ForEach(Array(store.state.workspaces.prefix(6).enumerated()), id: \.element.id) { index, ws in
-                    WorkspaceSwitchButton(
-                        workspaceID: ws.id,
-                        name: ws.name,
-                        theme: WorkspaceTheme.of(ws, index: index),
-                        isCurrent: ws.id == model.workspaceID,
-                        isDropTarget: chrome.tabDropWorkspaceID == ws.id,
-                        help: ws.id == model.workspaceID ? L("%@ (current workspace)", ws.name) : L("Go to “%@”", ws.name)) {
-                            if ws.id != model.workspaceID { WindowCoordinator.shared.goTo(ws.id) }
-                        }
-                }
-                Spacer(minLength: 0)
-                ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("Edit workspaces and settings (%@)", $0.display) } ?? L("Manage workspaces and settings [toolbar]")) {
-                    ManagerWindowController.shared.show(selecting: model.workspaceID)
-                }
+            GeometryReader { proxy in
+                workspaceSwitcher(width: proxy.size.width)
             }
             .frame(height: 40)
         }
         .padding(.leading, 8)
         .background(WindowDragArea())
         .ignoresSafeArea()
+    }
+
+    /// Which workspaces (by index) get a button in a switcher row `width` wide, and which go into the "…" menu.
+    /// Each button is 28pt plus 2pt spacing; the gear takes 28pt plus the spacing before it, the "…" menu 22pt plus spacing.
+    static func switcherSlots(count: Int, current: Int?, width: CGFloat) -> (shown: [Int], hidden: [Int]) {
+        let all = Array(0..<count)
+        guard count > max(1, Int((width - 30) / 30)) else { return (all, []) }
+        var shown = Array(all.prefix(max(1, Int((width - 30 - 24) / 30))))
+        if let current, !shown.contains(current) { shown[shown.count - 1] = current }
+        return (shown, all.filter { !shown.contains($0) })
+    }
+
+    /// Workspace switcher at the bottom: a button per workspace while they fit, the rest in a "…" menu.
+    /// Buttons keep their size; the current workspace always gets one, taking the last slot if it's further down the list.
+    private func workspaceSwitcher(width: CGFloat) -> some View {
+        let all = store.state.workspaces
+        let split = Self.switcherSlots(count: all.count, current: all.firstIndex { $0.id == model.workspaceID }, width: width)
+        let shown = split.shown.map { (offset: $0, element: all[$0]) }
+        let hidden = split.hidden.map { (offset: $0, element: all[$0]) }
+        return HStack(spacing: 2) {
+            ForEach(shown, id: \.element.id) { index, ws in
+                WorkspaceSwitchButton(
+                    workspaceID: ws.id,
+                    name: ws.name,
+                    theme: WorkspaceTheme.of(ws, index: index),
+                    isCurrent: ws.id == model.workspaceID,
+                    isDropTarget: chrome.tabDropWorkspaceID == ws.id,
+                    help: ws.id == model.workspaceID ? L("%@ (current workspace)", ws.name) : L("Go to “%@”", ws.name)) {
+                        if ws.id != model.workspaceID { WindowCoordinator.shared.goTo(ws.id) }
+                    }
+            }
+            if !hidden.isEmpty {
+                // The same kind of menu as "Move to Workspace": each workspace with its own icon in its color
+                ChromeIconButton(symbol: "ellipsis", help: L("More Workspaces"), width: 22) {
+                    SidebarMenuEntry.menu(hidden.map { index, ws in
+                        .item(ws.name, image: WorkspaceTheme.of(ws, index: index).menuIcon) { WindowCoordinator.shared.goTo(ws.id) }
+                    }).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
+            }
+            Spacer(minLength: 0)
+            ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("Edit workspaces and settings (%@)", $0.display) } ?? L("Manage workspaces and settings [toolbar]")) {
+                ManagerWindowController.shared.show(selecting: model.workspaceID)
+            }
+        }
+        .frame(width: width, height: 40)
+        .overlayPreferenceValue(WorkspaceSwitchHint.Key.self) { WorkspaceSwitchHint.Overlay(hint: $0).padding(.trailing, 6) }
     }
 
     /// One folder, or the two folders of a split sharing a card
@@ -1252,12 +1284,8 @@ struct WorkspaceSidebar: View {
             // Like moving a browser tab to another space: it leaves this workspace and joins that one, where it is now
             let others = store.state.workspaces.filter { $0.id != workspaceID }
             if !others.isEmpty {
-                items.append(.submenu(L("Move to Workspace"), others.map { ws -> SidebarMenuEntry in
-                    // Each workspace's own icon in its color, as on the buttons at the bottom of the sidebar
-                    let theme = WorkspaceTheme.of(id: ws.id)
-                    let icon = NSImage(systemSymbolName: theme.symbol, accessibilityDescription: nil)?
-                        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [theme.nsColor]))
-                    return .item(ws.name, image: icon) { chrome.moveTab(tab.id, ws.id) }
+                items.append(.submenu(L("Move to Workspace"), others.map { ws in
+                    .item(ws.name, image: WorkspaceTheme.of(id: ws.id).menuIcon) { chrome.moveTab(tab.id, ws.id) }
                 }))
             }
             items.append(.item(L("Remove from Workspace")) { model.closeTab(tab.id) })
@@ -1645,24 +1673,57 @@ struct WorkspaceSwitchButton: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .animation(.easeOut(duration: 0.12), value: isDropTarget)
-        // Left-aligned with the button so a long name runs into the sidebar instead of past the window's left edge
-        .overlay(alignment: .topLeading) {
-            if hovering || isDropTarget {
-                Text(isDropTarget ? L("Move to “%@”", name) : help)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
-                    .background(Capsule().fill(.regularMaterial))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
-                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                    .offset(y: -28)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
+        // The name itself is drawn by the switcher row (WorkspaceSwitchHint), which keeps it inside the sidebar
+        .anchorPreference(key: WorkspaceSwitchHint.Key.self, value: .bounds) { bounds in
+            hovering || isDropTarget ? WorkspaceSwitchHint(text: isDropTarget ? L("Move to “%@”", name) : help, anchor: bounds) : nil
         }
         .accessibilityLabel(help)
+    }
+}
+
+/// The name of the hovered workspace button, drawn over the whole switcher row instead of on the button:
+/// it starts at the button's left edge but slides left when it would run past the sidebar's right edge
+/// (where the file area covers it), and truncates if it's wider than the sidebar.
+struct WorkspaceSwitchHint {
+    let text: String
+    let anchor: Anchor<CGRect>
+
+    struct Key: PreferenceKey {
+        static var defaultValue: WorkspaceSwitchHint?
+        static func reduce(value: inout WorkspaceSwitchHint?, nextValue: () -> WorkspaceSwitchHint?) {
+            value = value ?? nextValue()
+        }
+    }
+
+    struct Overlay: View {
+        let hint: WorkspaceSwitchHint?
+
+        var body: some View {
+            GeometryReader { proxy in
+                if let hint {
+                    // The spacer is at most the button's x, and the label takes its width first: the label sits at the button
+                    // unless that would push it past the row's end
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0).frame(maxWidth: max(0, proxy[hint.anchor].minX))
+                        Text(hint.text)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Capsule().fill(.regularMaterial))
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+                            .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                            .layoutPriority(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: proxy.size.width, alignment: .leading)
+                    .offset(y: -21)
+                    .transition(.opacity)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 

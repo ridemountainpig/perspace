@@ -470,6 +470,7 @@
 "Hide Sidebar (⌃⌘S)",
 "%@ (current workspace)",
 "Go to “%@”",
+"More Workspaces",
 "Edit workspaces and settings (%@)",
 "Manage workspaces and settings [toolbar]",
 "Split view: top is the left pane, bottom is the right pane",

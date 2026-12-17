@@ -309,6 +309,7 @@
 "Hide Sidebar (⌃⌘S)" = "隐藏边栏（⌃⌘S）";
 "%@ (current workspace)" = "%@（当前工作区）";
 "Go to “%@”" = "前往“%@”";
+"More Workspaces" = "更多工作区";
 "Remove from Favorite Folders" = "从常用文件夹移除";
 "Eject “%@”" = "推出“%@”";
 "Search this folder" = "搜索这个文件夹";

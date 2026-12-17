@@ -72,6 +72,12 @@ struct WorkspaceTheme: Equatable {
     var nsColor: NSColor { NSColor(hex: hex) ?? .systemGray }
     var color: Color { Color(nsColor: nsColor) }
 
+    /// The workspace's icon in its color, for menu items that list workspaces (as on the buttons at the bottom of the sidebar)
+    var menuIcon: NSImage? {
+        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [nsColor]))
+    }
+
     /// Tint layer over the window's frosted-glass background (strength tuned separately for light and dark mode)
     var frameTint: NSColor {
         let base = nsColor
@@ -207,6 +213,7 @@ struct ChromeIconButton: View {
     var help: String = ""
     var enabled = true
     var size: CGFloat = 13
+    var width: CGFloat = 28
     let action: () -> Void
     @State private var hovering = false
 
@@ -215,7 +222,7 @@ struct ChromeIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(enabled ? .secondary : .quaternary)
-                .frame(width: 28, height: 26)
+                .frame(width: width, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.primary.opacity(hovering && enabled ? 0.09 : 0)))
                 .contentShape(Rectangle())
