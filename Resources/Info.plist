@@ -40,7 +40,7 @@
     <key>SUFeedURL</key>
     <string>https://github.com/ridemountainpig/perspace/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>
-    <string>REPLACE_WITH_SPARKLE_PUBLIC_ED_KEY</string>
+    <string>RrLKIyM9DF7MY7At10b/ezHP63Hcr7AqfKMwzBJLUAM=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
