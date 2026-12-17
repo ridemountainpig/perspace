@@ -31,7 +31,7 @@ To package the app, run `./scripts/make-app.sh` (output: `build/Perspace.app`).
 
 ## Localization
 
-UI strings are written in Traditional Chinese and wrapped in `L("…")`; that text is the key. Translations live in `Resources/Localization/<lang>.lproj/Localizable.strings` (`en`, `zh-Hans`, `ja`, plus `zh-Hant` for the source language).
+UI strings are written in English and wrapped in `L("…")`; that text is the key. Translations live in `Resources/Localization/<lang>.lproj/Localizable.strings` (`zh-Hant`, `zh-Hans`, `ja`). English is the development language, so `en.lproj` only holds keys that carry a context suffix: when the same English text needs different translations (for example "Open" as a button and "Open" as a status), write `L("Open [status]")` and map it back to `"Open"` in `en.lproj`.
 
 When you add or change a UI string, add it to every `.lproj` and run:
 

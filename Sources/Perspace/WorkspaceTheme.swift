@@ -14,23 +14,23 @@ struct WorkspaceTheme: Equatable {
     static let defaultSymbol = "folder.fill"
 
     static let presets: [(name: String, hex: String)] = [
-        ("薰衣草", "#8E7CF0"), ("海洋", "#3B8FE8"), ("薄荷", "#2FB89A"), ("青草", "#6DB33F"),
-        ("向日葵", "#E8B020"), ("柑橘", "#F08A3C"), ("珊瑚", "#EC5F67"), ("櫻花", "#E86AA6"),
-        ("石墨", "#8A8F98"),
+        ("Lavender", "#8E7CF0"), ("Ocean", "#3B8FE8"), ("Mint", "#2FB89A"), ("Grass", "#6DB33F"),
+        ("Sunflower", "#E8B020"), ("Citrus", "#F08A3C"), ("Coral", "#EC5F67"), ("Sakura", "#E86AA6"),
+        ("Graphite", "#8A8F98"),
     ]
 
     /// Swatch names are only shown in the UI (tooltip when hovering a swatch), so they're translated at display time
     static func displayName(ofPreset name: String) -> String {
         switch name {
-        case "薰衣草": return L("薰衣草")
-        case "海洋": return L("海洋")
-        case "薄荷": return L("薄荷")
-        case "青草": return L("青草")
-        case "向日葵": return L("向日葵")
-        case "柑橘": return L("柑橘")
-        case "珊瑚": return L("珊瑚")
-        case "櫻花": return L("櫻花")
-        case "石墨": return L("石墨")
+        case "Lavender": return L("Lavender")
+        case "Ocean": return L("Ocean")
+        case "Mint": return L("Mint")
+        case "Grass": return L("Grass")
+        case "Sunflower": return L("Sunflower")
+        case "Citrus": return L("Citrus")
+        case "Coral": return L("Coral")
+        case "Sakura": return L("Sakura")
+        case "Graphite": return L("Graphite")
         default: return name
         }
     }

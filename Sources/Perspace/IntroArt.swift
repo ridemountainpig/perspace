@@ -21,13 +21,13 @@ struct IntroDesk {
 
     static var all: [IntroDesk] {
         [
-            IntroDesk(name: L("開發"), hex: WorkspaceTheme.presets[1].hex,
+            IntroDesk(name: L("Development"), hex: WorkspaceTheme.presets[1].hex,
                       symbol: "chevron.left.forwardslash.chevron.right", folders: ["Projects", "Downloads", "Notes"],
                       wallpaper: [Color(red: 0.16, green: 0.30, blue: 0.62), Color(red: 0.36, green: 0.22, blue: 0.58)]),
-            IntroDesk(name: L("設計"), hex: WorkspaceTheme.presets[7].hex,
+            IntroDesk(name: L("Design"), hex: WorkspaceTheme.presets[7].hex,
                       symbol: "paintbrush.fill", folders: ["Mockups", "Desktop", "Fonts"],
                       wallpaper: [Color(red: 0.62, green: 0.24, blue: 0.42), Color(red: 0.86, green: 0.50, blue: 0.36)]),
-            IntroDesk(name: L("個人"), hex: WorkspaceTheme.presets[2].hex,
+            IntroDesk(name: L("Personal"), hex: WorkspaceTheme.presets[2].hex,
                       symbol: "house.fill", folders: ["Documents", "Photos", "Taxes"],
                       wallpaper: [Color(red: 0.12, green: 0.46, blue: 0.44), Color(red: 0.30, green: 0.58, blue: 0.30)]),
         ]
@@ -46,9 +46,9 @@ struct MenuBarMock: View {
         HStack(spacing: h * 0.7) {
             Image(systemName: "apple.logo")
             Text("Finder").fontWeight(.bold)
-            Text(L("檔案"))
-            Text(L("編輯"))
-            Text(L("顯示方式"))
+            Text(L("File"))
+            Text(L("Edit"))
+            Text(L("View"))
             Spacer()
             Image(nsImage: StatusMenuController.icon)
                 .renderingMode(.template)

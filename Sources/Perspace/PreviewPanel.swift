@@ -109,7 +109,7 @@ private struct PreviewSingleItem: View {
     }
 
     private var subtitle: String {
-        let kind = item.isDirectory ? L("檔案夾") : item.kind
+        let kind = item.isDirectory ? L("Folder") : item.kind
         guard let size else { return kind }
         return kind.isEmpty ? FileContentViewController.formatSize(size) : "\(kind) · \(FileContentViewController.formatSize(size))"
     }
@@ -117,13 +117,13 @@ private struct PreviewSingleItem: View {
     private var rows: [(String, String)] {
         var rows: [(String, String)] = []
         if let d = details {
-            if let pixels = d.pixelSize { rows.append((L("尺寸"), pixels)) }
-            if let duration = d.duration { rows.append((L("長度"), duration)) }
-            if let count = d.itemCount { rows.append((L("項目"), L("%ld 個", count))) }
-            if let created = d.created { rows.append((L("建立日期"), Self.dateFormatter.string(from: created))) }
+            if let pixels = d.pixelSize { rows.append((L("Dimensions"), pixels)) }
+            if let duration = d.duration { rows.append((L("Duration"), duration)) }
+            if let count = d.itemCount { rows.append((L("Items"), L("%ld", count))) }
+            if let created = d.created { rows.append((L("Created"), Self.dateFormatter.string(from: created))) }
         }
-        if let modified = item.modified { rows.append((L("修改日期"), Self.dateFormatter.string(from: modified))) }
-        rows.append((L("位置"), (item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath))
+        if let modified = item.modified { rows.append((L("Date Modified"), Self.dateFormatter.string(from: modified))) }
+        rows.append((L("Locations"), (item.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath))
         return rows
     }
 
@@ -245,7 +245,7 @@ private struct PreviewMultiple: View {
             .frame(height: 140)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(L("已選取 %ld 個項目", items.count))
+                Text(L("%ld items selected", items.count))
                     .font(.system(size: 13, weight: .semibold))
                 if let total {
                     Text(FileContentViewController.formatSize(total))
@@ -269,11 +269,11 @@ private struct PreviewFolder: View {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(3)
-                Text(L("%ld 個項目", count))
+                Text(L("%ld items", count))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            Text(L("選取一個項目來查看預覽"))
+            Text(L("Select an item to see a preview"))
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
         }
@@ -307,7 +307,7 @@ private struct PreviewInfoSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("資訊"))
+            Text(L("Information"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Divider()
@@ -353,7 +353,7 @@ private struct CopyablePathRow: View {
                             .lineLimit(3)
                             .truncationMode(.middle)
                             .opacity(copied ? 0 : 1)
-                        Label(L("已拷貝路徑"), systemImage: "checkmark")
+                        Label(L("Path Copied"), systemImage: "checkmark")
                             .foregroundStyle(Color.accentColor)
                             .opacity(copied ? 1 : 0)
                     }
@@ -380,8 +380,8 @@ private struct CopyablePathRow: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.15), value: copied)
-        .help(L("拷貝完整路徑"))
-        .accessibilityLabel(L("拷貝完整路徑"))
+        .help(L("Copy Full Path"))
+        .accessibilityLabel(L("Copy Full Path"))
     }
 
     private func copy() {

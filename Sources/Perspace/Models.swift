@@ -533,7 +533,7 @@ extension Workspace {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id) // Bindings are matched by id; a workspace without an id is unusable
-        name = c.lenient(String.self, forKey: .name) ?? L("工作區")
+        name = c.lenient(String.self, forKey: .name) ?? L("Workspace")
         tabs = c.lenient(LossyArray<FolderTab>.self, forKey: .tabs)?.elements ?? []
         let tabIDs = Set(tabs.map(\.id))
         let active = c.lenient(UUID.self, forKey: .activeTabID)

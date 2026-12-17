@@ -82,14 +82,14 @@ struct OnboardingView: View {
 
             HStack {
                 if model.step == .welcome {
-                    Button(L("略過導覽"), action: onSkip)
-                        .help(L("之後可以從選單列重新觀看"))
+                    Button(L("Skip Tour"), action: onSkip)
+                        .help(L("You can watch it again from the menu bar"))
                         .padding(.leading, -8)
                 } else {
                     Button {
                         withAnimation(animation) { model.back() }
                     } label: {
-                        Label(L("上一步"), systemImage: "chevron.left")
+                        Label(L("Back [onboarding step]"), systemImage: "chevron.left")
                     }
                     .keyboardShortcut("[", modifiers: .command)
                     .padding(.leading, -8)
@@ -101,7 +101,7 @@ struct OnboardingView: View {
                     if finished { onFinish() }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(model.isLastStep ? L("開始使用") : L("繼續"))
+                        Text(model.isLastStep ? L("Get Started") : L("Continue"))
                         Image(systemName: model.isLastStep ? "checkmark" : "arrow.right")
                             .font(.system(size: 11, weight: .bold))
                     }
@@ -159,7 +159,7 @@ private struct LanguageMenu: View {
         .frame(height: 26)
         .background(Capsule().fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
         .onHover { hovering = $0 }
-        .help(L("切換後 Perspace 會重新開啟，並回到這個導覽"))
+        .help(L("Perspace will reopen in the new language and return to this tour"))
     }
 }
 
@@ -184,10 +184,10 @@ private struct WelcomeStep: View {
                 .opacity(appeared ? 1 : 0)
                 .padding(.bottom, 14)
 
-            Text(L("每個桌面，一個工作區。"))
+            Text(L("One workspace for every desktop."))
                 .font(.system(size: 30, weight: .bold, design: .rounded))
                 .padding(.bottom, 8)
-            Text(L("不用開一堆 Finder，也不用搬視窗。每個桌面記得自己的資料夾。"))
+            Text(L("No pile of Finder windows, no moving windows around. Each desktop remembers its own folders."))
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -201,16 +201,16 @@ private struct WelcomeStep: View {
 
             // The notice is only needed when desktops can't be identified
             if model.snapshot == nil {
-                Label(L("目前無法辨識桌面，會改用手動模式：按 %@ 叫出工作區。", GlobalShortcut.toggle.display),
+                Label(L("Desktops can't be detected right now, so manual mode is used: press %@ to bring up a workspace.", GlobalShortcut.toggle.display),
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.system(size: 12))
                     .padding(.top, 18)
             } else {
                 HStack(spacing: 22) {
-                    benefit("rectangle.stack.fill", L("不會再被拉到別的桌面"))
-                    benefit("arrow.clockwise", L("重開機不用重新整理"))
-                    benefit("square.on.square.fill", L("同一個資料夾，各開各的"))
+                    benefit("rectangle.stack.fill", L("No more jumping to another desktop"))
+                    benefit("arrow.clockwise", L("Nothing to redo after a restart"))
+                    benefit("square.on.square.fill", L("Open the same folder on every desktop"))
                 }
                 .padding(.top, 24)
                 .opacity(appeared ? 1 : 0)
@@ -264,7 +264,7 @@ private struct ConceptDemo: View {
                                     folders: desks[i].folders, ring: selected ? color : nil, width: thumbWidth)
                             .scaleEffect(selected ? 1.04 : 1)
                             .opacity(selected ? 1 : 0.75)
-                        Text(L("桌面 %ld", i + 1))
+                        Text(L("Desktop %ld", i + 1))
                             .font(.system(size: 11, weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Color.primary : Color.secondary)
                     }
@@ -464,9 +464,9 @@ private struct WorkspaceEditor: View {
             HStack(alignment: .top, spacing: 22) {
                 // Left: grouped cards like System Settings, labels on the left and content on the right
                 VStack(spacing: 0) {
-                    SettingRow(title: L("名稱")) {
+                    SettingRow(title: L("Name")) {
                         VStack(alignment: .leading, spacing: 9) {
-                            TextField(L("例如：工作"), text: $model.name)
+                            TextField(L("e.g. Work"), text: $model.name)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14, weight: .semibold))
                                 .padding(.horizontal, 10)
@@ -487,7 +487,7 @@ private struct WorkspaceEditor: View {
                     RowDivider()
                     // Color and icon start from sensible picks (a color no other workspace uses, the suggestion's icon),
                     // so they stay folded away until asked for
-                    SettingRow(title: L("外觀")) {
+                    SettingRow(title: L("Style")) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 10) {
                                 WorkspaceBadge(theme: WorkspaceTheme(hex: model.colorHex, strength: 0.5, symbol: model.symbol), size: 28)
@@ -495,7 +495,7 @@ private struct WorkspaceEditor: View {
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { customizing.toggle() }
                                 } label: {
                                     HStack(spacing: 4) {
-                                        Text(L("自訂顏色和圖示"))
+                                        Text(L("Customize color and icon"))
                                         Image(systemName: "chevron.down")
                                             .font(.system(size: 9, weight: .bold))
                                             .rotationEffect(.degrees(customizing ? 180 : 0))
@@ -526,7 +526,7 @@ private struct WorkspaceEditor: View {
                         }
                     }
                     RowDivider()
-                    SettingRow(title: L("資料夾")) {
+                    SettingRow(title: L("Folders")) {
                         folderList
                     }
                 }
@@ -546,7 +546,7 @@ private struct WorkspaceEditor: View {
                         .frame(width: 232, height: 196)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.bottom, 26)
-                    Label(model.selected.label.isEmpty ? L("預覽") : model.selected.label, systemImage: "menubar.dock.rectangle")
+                    Label(model.selected.label.isEmpty ? L("Preview") : model.selected.label, systemImage: "menubar.dock.rectangle")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -698,7 +698,7 @@ private struct FolderTile: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 30, height: 30)
-            Text(path == NSHomeDirectory() ? L("個人專屬") : FolderPicker.displayName(path))
+            Text(path == NSHomeDirectory() ? L("Home") : FolderPicker.displayName(path))
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -725,11 +725,11 @@ private struct FolderTile: View {
                 }
                 .buttonStyle(.plain)
                 .padding(4)
-                .help(L("移除（不會刪除資料夾本身）"))
+                .help(L("Remove (doesn't delete the folder itself)"))
                 .transition(.opacity)
             }
         }
-        .help(onRemove == nil ? L("%@\n常用資料夾：每個工作區都會固定有，可以在設定裡調整", (path as NSString).abbreviatingWithTildeInPath)
+        .help(onRemove == nil ? L("%@\nFavorite folder: pinned in every workspace; change it in Settings", (path as NSString).abbreviatingWithTildeInPath)
                               : (path as NSString).abbreviatingWithTildeInPath)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
@@ -749,7 +749,7 @@ private struct AddFolderTile: View {
                 Image(systemName: highlighted ? "tray.and.arrow.down.fill" : "plus")
                     .font(.system(size: 16, weight: .medium))
                     .frame(height: 28)
-                Text(highlighted ? L("放開以加入") : L("加入資料夾"))
+                Text(highlighted ? L("Drop to Add") : L("Add Folder"))
                     .font(.system(size: 11))
                     .lineLimit(1)
             }
@@ -764,7 +764,7 @@ private struct AddFolderTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("可以直接把資料夾從 Finder 拖進來"))
+        .help(L("You can drag folders in from Finder"))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.15), value: highlighted)
@@ -845,7 +845,7 @@ struct CustomColorButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(L("自訂顏色"))
+        .help(L("Custom Color"))
     }
 }
 
@@ -888,11 +888,11 @@ private struct SetupStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepHeader(eyebrow: L("設定你的桌面"),
-                       title: L("替每個桌面安排工作區"),
+            StepHeader(eyebrow: L("Set up your desktops"),
+                       title: L("Give each desktop a workspace"),
                        subtitle: model.snapshot == nil
-                           ? L("目前無法辨識桌面，按 %@ 就能叫出這個工作區。", GlobalShortcut.toggle.display)
-                           : L("先設定你現在所在的桌面。點上面其他桌面，也可以現在一起設定；沒設定的桌面，切過去時再問。"))
+                           ? L("Desktops can't be detected right now. Press %@ to bring up this workspace.", GlobalShortcut.toggle.display)
+                           : L("Start with the desktop you're on. Click other desktops above to set them up too; any you skip will ask when you switch to them."))
             if model.plans.count > 1 {
                 DesktopStrip(model: model)
             }
@@ -991,13 +991,13 @@ private struct StripItem: View {
                             folders: plan.draft.folders.isEmpty ? MiniDesktop.sampleFolders
                                 : plan.draft.folders.map(FolderPicker.displayName),
                             ring: selected ? Brand.pink : nil, hovering: hovering, width: width, showsCreateHint: false)
-                Text(L("桌面 %ld", plan.index))
+                Text(L("Desktop %ld", plan.index))
                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
                     .padding(.top, 2)
                 Group {
                     if plan.isCurrent {
-                        Label(L("你在這裡"), systemImage: "location.fill")
+                        Label(L("You are here"), systemImage: "location.fill")
                             .foregroundStyle(Brand.pink)
                     } else if plan.hasWorkspace {
                         HStack(spacing: 4) {
@@ -1006,7 +1006,7 @@ private struct StripItem: View {
                         }
                         .foregroundStyle(.secondary)
                     } else {
-                        Text(L("切過去時再問")).foregroundStyle(.tertiary)
+                        Text(L("Ask Later")).foregroundStyle(.tertiary)
                     }
                 }
                 .font(.system(size: 10.5, weight: .medium))
@@ -1017,7 +1017,7 @@ private struct StripItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(L("按一下設定這個桌面"))
+        .help(L("Click to set up this desktop"))
     }
 }
 
@@ -1029,11 +1029,11 @@ private struct ModeBar: View {
         let plan = model.selected
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(plan.label.isEmpty ? L("這個桌面") : plan.label)
+                Text(plan.label.isEmpty ? L("This desktop") : plan.label)
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                 if plan.isCurrent {
-                    Text(L("你現在所在的桌面")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L("The desktop you're on now")).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 12)
@@ -1041,11 +1041,11 @@ private struct ModeBar: View {
             if !plan.isCurrent || !model.availableWorkspaces.isEmpty {
             HStack(spacing: 2) {
                 if !plan.isCurrent {
-                    ModeButton(title: L("切過去時再問"), symbol: "clock", selected: plan.mode == .later) {
+                    ModeButton(title: L("Ask Later"), symbol: "clock", selected: plan.mode == .later) {
                         model.setMode(.later)
                     }
                 }
-                ModeButton(title: L("建立新的工作區"), symbol: "plus", selected: plan.mode == .create) {
+                ModeButton(title: L("New Workspace [create option]"), symbol: "plus", selected: plan.mode == .create) {
                     model.setMode(.create)
                 }
                 if !model.availableWorkspaces.isEmpty {
@@ -1064,7 +1064,7 @@ private struct ModeBar: View {
         if case .existing(let id) = plan.mode { current = Store.shared.workspace(id) }
         // Not using SwiftUI's Menu: on macOS the borderlessButton style drops the custom padding, capsule background, and chevron,
         // so it doesn't line up with the neighboring buttons. Use the same button style instead and pop up the menu manually on press.
-        return ModeButton(title: current.map { L("使用「%@」", $0.name) } ?? L("使用現有的"),
+        return ModeButton(title: current.map { L("Use “%@”", $0.name) } ?? L("Use Existing"),
                           symbol: "square.stack", selected: current != nil, showsChevron: true) {
             let menu = NSMenu()
             for ws in model.availableWorkspaces {
@@ -1118,9 +1118,9 @@ private struct LaterPlaceholder: View {
             Image(systemName: "rectangle.dashed")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.secondary)
-            Text(L("這個桌面先不設定"))
+            Text(L("Leave this desktop for now"))
                 .font(.system(size: 16, weight: .semibold))
-            Text(L("切到這個桌面時，Perspace 會問你要用哪個工作區。也可以現在就替它建立一個。"))
+            Text(L("When you switch to this desktop, Perspace will ask which workspace to use. You can also create one now."))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1131,7 +1131,7 @@ private struct LaterPlaceholder: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                    Text(L("建立新的工作區"))
+                    Text(L("New Workspace [create option]"))
                 }
             }
             .buttonStyle(OnboardingPrimaryButtonStyle(colors: Brand.button))
@@ -1271,7 +1271,7 @@ private struct MiniDesktop: View {
             } else if showsCreateHint {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                    Text(L("建立工作區")).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(L("New Workspace [create button]")).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
@@ -1320,9 +1320,9 @@ private struct ShortcutsStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(eyebrow: L("最後一步"),
-                       title: L("記住一個快捷鍵就夠了"),
-                       subtitle: L("在任何桌面按 %@，叫出或收起這個桌面的工作區。", toggle.display),
+            StepHeader(eyebrow: L("Last step"),
+                       title: L("Just remember one shortcut"),
+                       subtitle: L("On any desktop, press %@ to show or hide that desktop's workspace.", toggle.display),
                        centered: true)
                 .padding(.bottom, 24)
 
@@ -1345,8 +1345,8 @@ private struct ShortcutsStep: View {
             .scaleEffect(model.hotKeyTried ? 1.03 : 1)
             .animation(.spring(response: 0.35, dampingFraction: 0.6), value: model.hotKeyTried)
 
-            Text(model.hotKeyTried ? L("就是這樣！之後在任何桌面都能這樣叫出工作區。")
-                 : (toggle.registrationFailed ? L("%@ 已被其他 App 使用，換一組你順手的吧。", toggle.display) : L("現在按一下試試看")))
+            Text(model.hotKeyTried ? L("That's it! Do this on any desktop to bring up its workspace.")
+                 : (toggle.registrationFailed ? L("%@ is taken by another app. Pick a combination that works for you.", toggle.display) : L("Try pressing it now")))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(model.hotKeyTried ? Color.green : (toggle.registrationFailed ? Color.orange : Color.secondary))
                 .padding(.top, 14)
@@ -1354,7 +1354,7 @@ private struct ShortcutsStep: View {
 
             // Changing it right here matters most when it clashes with another app that also uses it
             HStack(spacing: 6) {
-                Text(toggle.registrationFailed ? L("點這裡錄製新的組合：") : L("想換別的組合？"))
+                Text(toggle.registrationFailed ? L("Click to record a new one:") : L("Prefer a different shortcut?"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
                 ShortcutRecorder(shortcut: toggle)
@@ -1365,11 +1365,11 @@ private struct ShortcutsStep: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 if manager.combo != nil {
-                    ShortcutLine(keys: manager.display, text: L("管理工作區與設定"))
+                    ShortcutLine(keys: manager.display, text: L("Manage workspaces and settings"))
                     Divider().padding(.vertical, 8)
                 }
                 if picker.combo != nil {
-                    ShortcutLine(keys: picker.display, text: L("選擇這個桌面要用的工作區"))
+                    ShortcutLine(keys: picker.display, text: L("Choose the workspace for this desktop"))
                     Divider().padding(.vertical, 8)
                 }
                 HStack(spacing: 14) {
@@ -1378,7 +1378,7 @@ private struct ShortcutsStep: View {
                         .frame(width: 30, height: 22)
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.15)))
                         .frame(width: ShortcutLine.slot, alignment: .leading)
-                    Text(L("選單列的 Perspace 圖示：所有工作區都在這裡"))
+                    Text(L("The Perspace icon in the menu bar: all your workspaces live there"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1395,9 +1395,9 @@ private struct ShortcutsStep: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("登入時自動啟動")).font(.system(size: 12.5, weight: .medium))
+                        Text(L("Open at Login")).font(.system(size: 12.5, weight: .medium))
                         if !model.canUseLoginItem {
-                            Text(L("要先把 Perspace 放到「應用程式」資料夾，這個選項才會生效。"))
+                            Text(L("Move Perspace to the Applications folder first for this option to work."))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.tertiary)
                         }
@@ -1413,8 +1413,8 @@ private struct ShortcutsStep: View {
                 Divider().padding(.vertical, 8)
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("切到還沒設定的桌面時，詢問要用哪個工作區")).font(.system(size: 12.5, weight: .medium))
-                        Text(L("關掉的話，那些桌面就保持空白，按 %@ 時再選。", toggle.display))
+                        Text(L("Ask which workspace to use on desktops that aren't set up")).font(.system(size: 12.5, weight: .medium))
+                        Text(L("If off, those desktops stay empty until you press %@.", toggle.display))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.tertiary)
                     }

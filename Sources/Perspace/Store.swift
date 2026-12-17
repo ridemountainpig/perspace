@@ -70,9 +70,9 @@ final class Store: ObservableObject {
     func reportLoadProblemIfNeeded() {
         guard loadFailed else { return }
         loadFailed = false
-        let message = loadProblemBackup.map { L("原本的設定已備份到：\n%@", $0.path) }
-            ?? L("無法建立備份。為了不覆蓋原本的設定，這次執行期間的變更不會存檔。")
-        Prompt.info(L("無法讀取先前的工作區設定，已從空白開始"), message: message)
+        let message = loadProblemBackup.map { L("Your previous settings were backed up to:\n%@", $0.path) }
+            ?? L("A backup couldn't be created. To avoid overwriting your previous settings, changes won't be saved this session.")
+        Prompt.info(L("Couldn't read your previous workspace settings, so Perspace started fresh"), message: message)
     }
 
     // MARK: - Writing
@@ -117,8 +117,8 @@ final class Store: ObservableObject {
             saveFailureReported = true
             let path = fileURL.path
             DispatchQueue.main.async {
-                Prompt.info(L("無法儲存工作區設定"),
-                            message: L("這次的變更可能在重新開啟後不見。請確認磁碟還有空間，以及可以寫入：\n%@\n\n%@",
+                Prompt.info(L("Couldn't save workspace settings"),
+                            message: L("Changes made now may be lost after reopening. Make sure the disk has free space and this location is writable:\n%@\n\n%@",
                                        path, error.localizedDescription))
             }
         }

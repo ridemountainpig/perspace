@@ -7,7 +7,7 @@ enum FolderPicker {
     /// How 「其他資料夾…」 ("Other Folder…") works: type a path, or open a file picker (switchable in Settings)
     enum OtherMode: String, CaseIterable {
         case panel, path
-        var title: String { self == .panel ? L("開啟選擇視窗") : L("輸入路徑") }
+        var title: String { self == .panel ? L("Show Open Dialog") : L("Enter Path") }
     }
 
     static var otherMode: OtherMode {
@@ -62,14 +62,14 @@ struct AddFolderMenu<LabelView: View>: View {
     var body: some View {
         Menu {
             if !store.state.favoriteFolders.isEmpty {
-                Section(L("常用資料夾")) {
+                Section(L("Favorite Folders")) {
                     ForEach(store.state.favoriteFolders, id: \.self) { path in
                         let added = existing.contains(path)
                         Button {
                             onAdd([URL(fileURLWithPath: path, isDirectory: true)])
                         } label: {
                             if added {
-                                Label(L("%@（已加入）", FolderPicker.displayName(path)), systemImage: "checkmark")
+                                Label(L("%@ (Added)", FolderPicker.displayName(path)), systemImage: "checkmark")
                             } else {
                                 Label(FolderPicker.displayName(path), systemImage: "folder")
                             }
@@ -79,11 +79,11 @@ struct AddFolderMenu<LabelView: View>: View {
                 }
                 Divider()
             }
-            Button(FolderPicker.otherMode == .path ? L("輸入路徑…") : L("其他資料夾…")) {
+            Button(FolderPicker.otherMode == .path ? L("Enter Path…") : L("Other Folder…")) {
                 let urls = FolderPicker.chooseOther()
                 if !urls.isEmpty { onAdd(urls) }
             }
-            Button(L("管理常用資料夾…")) { ManagerWindowController.shared.showSettings() }
+            Button(L("Manage Favorite Folders…")) { ManagerWindowController.shared.showSettings() }
         } label: {
             label()
         }

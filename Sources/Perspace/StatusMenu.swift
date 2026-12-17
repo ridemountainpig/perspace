@@ -47,27 +47,27 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         // Current desktop
         let header = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        let headerName = currentWID.flatMap { store.workspace($0)?.name } ?? L("這個桌面沒有工作區")
+        let headerName = currentWID.flatMap { store.workspace($0)?.name } ?? L("No workspace on this desktop")
         header.attributedTitle = NSAttributedString(string: headerName, attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
         header.isEnabled = false
         menu.addItem(header)
         let where_: String
         if let snapshot {
-            where_ = snapshot.current.isFullscreen ? L("目前在全螢幕 App") : L("目前在 %@", SpaceReader.label(for: snapshot.current.key, in: snapshot))
+            where_ = snapshot.current.isFullscreen ? L("Currently in a full-screen app") : L("Currently on %@", SpaceReader.label(for: snapshot.current.key, in: snapshot))
         } else {
-            where_ = L("無法辨識目前桌面（請手動選擇）")
+            where_ = L("Can't identify the current desktop (choose manually)")
         }
         menu.addItem(disabled(where_))
-        let manage = action(L("管理工作區與設定…"), #selector(manage), nil)
+        let manage = action(L("Manage Workspaces & Settings…"), #selector(manage), nil)
         Self.showShortcut(GlobalShortcut.manager, on: manage)
         manage.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
         menu.addItem(manage)
         menu.addItem(.separator())
 
         // All workspaces
-        menu.addItem(disabled(L("所有工作區")))
+        menu.addItem(disabled(L("All Workspaces")))
         if store.state.workspaces.isEmpty {
-            menu.addItem(disabled(L("還沒有工作區")))
+            menu.addItem(disabled(L("No Workspaces Yet")))
         }
         for (index, ws) in store.state.workspaces.enumerated() {
             let item = NSMenuItem(title: ws.name, action: nil, keyEquivalent: "")
@@ -77,10 +77,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             let status: String
             let bound = store.bindings(for: ws.id)
             if !bound.isEmpty {
-                let label = bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L("、"))
-                status = coordinator.isOpen(ws.id) ? label : L("%@ · 尚未開啟", label)
+                let label = bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L(", "))
+                status = coordinator.isOpen(ws.id) ? label : L("%@ · Not Open", label)
             } else {
-                status = coordinator.isOpen(ws.id) ? L("未綁定 · 已開啟") : L("未綁定")
+                status = coordinator.isOpen(ws.id) ? L("Not Assigned · Open") : L("Not Assigned")
             }
             let title = NSMutableAttributedString(string: ws.name + "    ")
             title.append(NSAttributedString(string: status, attributes: [
@@ -92,34 +92,34 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
             let sub = NSMenu()
             sub.autoenablesItems = false
-            sub.addItem(action(L("前往所在桌面"), #selector(goTo(_:)), ws.id))
-            sub.addItem(action(L("在目前桌面使用"), #selector(useHere(_:)), ws.id))
+            sub.addItem(action(L("Go to Its Desktop"), #selector(goTo(_:)), ws.id))
+            sub.addItem(action(L("Use on Current Desktop"), #selector(useHere(_:)), ws.id))
             let boundCount = store.bindings(for: ws.id).count
             if boundCount > 0 {
-                sub.addItem(action(boundCount > 1 ? L("解除所有桌面綁定") : L("解除桌面綁定"), #selector(unbindWorkspace(_:)), ws.id))
+                sub.addItem(action(boundCount > 1 ? L("Unassign All") : L("Unassign"), #selector(unbindWorkspace(_:)), ws.id))
             }
             sub.addItem(.separator())
-            sub.addItem(action(L("編輯…"), #selector(edit(_:)), ws.id))
+            sub.addItem(action(L("Edit…"), #selector(edit(_:)), ws.id))
             item.submenu = sub
             menu.addItem(item)
         }
         menu.addItem(.separator())
 
         // Actions
-        let show = action(L("顯示這個桌面的工作區"), #selector(showHere), nil)
+        let show = action(L("Show This Desktop's Workspace"), #selector(showHere), nil)
         Self.showShortcut(GlobalShortcut.toggle, on: show)
         show.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
         menu.addItem(show)
-        let pick = action(L("選擇這個桌面的工作區…"), #selector(pickHere), nil)
+        let pick = action(L("Choose Workspace for This Desktop…"), #selector(pickHere), nil)
         Self.showShortcut(GlobalShortcut.picker, on: pick)
         pick.image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: nil)
         menu.addItem(pick)
-        let add = action(L("新增工作區…"), #selector(newWorkspace), nil)
+        let add = action(L("New Workspace…"), #selector(newWorkspace), nil)
         add.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
         menu.addItem(add)
         menu.addItem(.separator())
-        menu.addItem(action(L("歡迎導覽…"), #selector(replayOnboarding), nil))
-        let quit = action(L("結束 Perspace"), #selector(quit), nil)
+        menu.addItem(action(L("Welcome Tour…"), #selector(replayOnboarding), nil))
+        let quit = action(L("Quit Perspace"), #selector(quit), nil)
         quit.keyEquivalent = "q"
         menu.addItem(quit)
     }
@@ -178,7 +178,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func newWorkspace() {
-        guard let input = Prompt.newWorkspace(message: L("會在目前的桌面使用，常用資料夾會固定在最上面。")) else { return }
+        guard let input = Prompt.newWorkspace(message: L("For the current desktop. Your favorite folders are pinned at the top.")) else { return }
         let ws = Store.shared.addWorkspace(named: input.name, colorHex: input.colorHex)
         Store.shared.updateWorkspace(ws.id) { $0.symbol = input.symbol }
         WindowCoordinator.shared.useWorkspaceHere(ws.id)
