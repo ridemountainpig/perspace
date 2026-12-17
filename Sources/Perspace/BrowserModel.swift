@@ -451,15 +451,23 @@ final class BrowserModel: ObservableObject {
     // MARK: - Loading
 
     /// Reloads the current folder. Reading happens in the background and the view updates when done; completion is called after the result is applied.
+    /// The pane is going away (the right pane of a split closed): the folder it showed was in use until now
+    func markShownFolderUsed() {
+        if let loadedTabID { markUsedSoon(loadedTabID) }
+    }
+
+    /// Records a folder as used, on the next pass: this can run while Store is publishing a change
+    private func markUsedSoon(_ id: UUID) {
+        let workspaceID = self.workspaceID
+        DispatchQueue.main.async { [store] in store.updateWorkspace(workspaceID) { $0.markUsed(id) } }
+    }
+
     func reload(then completion: (() -> Void)? = nil) {
         let departing = loadedTabID
         loadedTabID = activeTab?.id
         // The folder this pane leaves (another folder selected, opened, reopened, a split changed…) was in use until now,
-        // however long it was looked at without browsing. Later: this can run while Store is publishing a change.
-        if let departing, departing != loadedTabID {
-            let workspaceID = self.workspaceID
-            DispatchQueue.main.async { [store] in store.updateWorkspace(workspaceID) { $0.markUsed(departing) } }
-        }
+        // however long it was looked at without browsing
+        if let departing, departing != loadedTabID { markUsedSoon(departing) }
         // When superseded by a newer load, completion is deferred until that one is applied (e.g. select and rename a newly created folder)
         if let completion { pendingCompletions.append(completion) }
         guard let tab = activeTab else {

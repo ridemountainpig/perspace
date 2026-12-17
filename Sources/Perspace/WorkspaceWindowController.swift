@@ -248,6 +248,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func closeSecondaryPane() {
         let hadFocus = secondaryContent.map { c in (window?.firstResponder as? NSView)?.isDescendant(of: c.view) ?? false } ?? false
         if let c = secondaryContent, let item = split.splitViewItem(for: c) { split.removeSplitViewItem(item) }
+        secondaryModel?.markShownFolderUsed() // It never reloads again, so it wouldn't record leaving its folder
         secondaryModel = nil
         secondaryContent = nil
         secondaryCancellable = nil
