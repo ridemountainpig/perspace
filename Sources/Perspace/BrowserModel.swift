@@ -33,10 +33,10 @@ enum SortKey: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return L("名稱")
-        case .modified: return L("修改日期")
-        case .size: return L("大小")
-        case .kind: return L("種類")
+        case .name: return L("Name")
+        case .modified: return L("Date Modified")
+        case .size: return L("Size")
+        case .kind: return L("Kind")
         }
     }
 }
@@ -451,8 +451,23 @@ final class BrowserModel: ObservableObject {
     // MARK: - Loading
 
     /// Reloads the current folder. Reading happens in the background and the view updates when done; completion is called after the result is applied.
+    /// The pane is going away (the right pane of a split closed): the folder it showed was in use until now
+    func markShownFolderUsed() {
+        if let loadedTabID { markUsedSoon(loadedTabID) }
+    }
+
+    /// Records a folder as used, on the next pass: this can run while Store is publishing a change
+    private func markUsedSoon(_ id: UUID) {
+        let workspaceID = self.workspaceID
+        DispatchQueue.main.async { [store] in store.updateWorkspace(workspaceID) { $0.markUsed(id) } }
+    }
+
     func reload(then completion: (() -> Void)? = nil) {
+        let departing = loadedTabID
         loadedTabID = activeTab?.id
+        // The folder this pane leaves (another folder selected, opened, reopened, a split changed…) was in use until now,
+        // however long it was looked at without browsing
+        if let departing, departing != loadedTabID { markUsedSoon(departing) }
         // When superseded by a newer load, completion is deferred until that one is applied (e.g. select and rename a newly created folder)
         if let completion { pendingCompletions.append(completion) }
         guard let tab = activeTab else {
@@ -882,7 +897,7 @@ final class BrowserModel: ObservableObject {
         // There are few distinct kinds: rank the distinct kinds first, then comparisons only compare integers
         var kindRanks: [String: Int] = [:]
         // Folders display the kind 「檔案夾」 ("Folder"), so sorting must use the same word, or folders end up in odd positions
-        let folderKind = L("檔案夾")
+        let folderKind = L("Folder")
         func kindOf(_ item: FileItem) -> String { item.location ?? (item.isDirectory ? folderKind : item.kind) }
         if key == .kind {
             let kinds = Set(items.map(kindOf)).map { $0 as NSString }
@@ -981,6 +996,7 @@ final class BrowserModel: ObservableObject {
             let tid = Self.tabID(in: ws, pane: pane)
             guard let i = ws.tabs.firstIndex(where: { $0.id == tid }) else { return }
             body(&ws.tabs[i])
+            ws.markUsed(tid)
         }
     }
 
@@ -1013,7 +1029,7 @@ final class BrowserModel: ObservableObject {
     }
 
     /// Before changing folders, save any pending selection immediately (so it's still there when coming back with ⌘[)
-    private func flushSelectionSave() {
+    func flushSelectionSave() {
         pendingSelectionSave?.perform()
         pendingSelectionSave?.cancel()
         pendingSelectionSave = nil
@@ -1074,7 +1090,12 @@ final class BrowserModel: ObservableObject {
         guard id != activeTab?.id, id != otherPaneTabID else { return }
         flushSelectionSave()
         let key = tabKey
-        store.updateWorkspace(workspaceID, view: viewID) { $0[keyPath: key] = id }
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            // The folder being left was in use until now, however long it was looked at without browsing
+            ws.markUsed(ws[keyPath: key])
+            ws[keyPath: key] = id
+            ws.markUsed(id)
+        }
         filter = ""
         reload()
     }
@@ -1120,6 +1141,7 @@ final class BrowserModel: ObservableObject {
         let key = tabKey
         store.updateWorkspace(workspaceID, view: viewID) { ws in
             ws[keyPath: key] = id
+            ws.markUsed(id)
             guard let i = ws.tabs.firstIndex(where: { $0.id == id }) else { return }
             let t = ws.tabs[i]
             guard t.currentPath != t.rootPath else { return }
@@ -1141,7 +1163,8 @@ final class BrowserModel: ObservableObject {
             let pinnedCount = ws.tabs.prefix { $0.pinned }.count
             var insertAt = max(pinnedCount, min(index ?? ws.tabs.count, ws.tabs.count))
             for url in dirs {
-                let tab = FolderTab(path: url.standardizedFileURL.path)
+                var tab = FolderTab(path: url.standardizedFileURL.path)
+                tab.lastUsed = FolderTab.stamp(Date())
                 ws.tabs.insert(tab, at: insertAt)
                 insertAt += 1
                 ws[keyPath: key] = tab.id
@@ -1169,7 +1192,31 @@ final class BrowserModel: ObservableObject {
     /// Pinned favorites can't be removed from just one workspace (they'd come straight back); unpin them instead
     func closeTab(_ id: UUID) {
         guard tabs.first(where: { $0.id == id })?.pinned != true else { return }
-        store.updateWorkspace(workspaceID, view: viewID) { $0.removeTab(id) }
+        flushSelectionSave() // A selection made just before closing goes with the folder
+        let workspaceID = self.workspaceID, viewID = self.viewID
+        store.update { $0.closeTab(id, in: workspaceID, view: viewID) }
+        reloadIfTabChanged()
+    }
+
+    /// This workspace's recently closed folders, newest first
+    var recentlyClosed: [ClosedFolder] {
+        store.state.recentlyClosed.filter { $0.workspaceID == workspaceID }
+    }
+
+    /// ⇧⌘T: brings back a closed folder (the most recent one, or the one picked from 「最近關閉的資料夾」) and shows it
+    func reopenClosedTab(_ id: UUID? = nil) {
+        flushSelectionSave()
+        let workspaceID = self.workspaceID, viewID = self.viewID, key = tabKey
+        store.update { $0.reopenClosedFolder(id, in: workspaceID, view: viewID, select: key) }
+        filter = ""
+        reload()
+    }
+
+    /// Moves one of this workspace's own folders to another workspace; pinned favorites stay, since every workspace has them
+    func moveTab(_ id: UUID, toWorkspace target: UUID) {
+        guard tabs.first(where: { $0.id == id })?.pinned == false else { return }
+        flushSelectionSave()
+        store.moveTab(id, from: workspaceID, view: viewID, to: target)
         reloadIfTabChanged()
     }
 
@@ -1303,7 +1350,7 @@ final class BrowserModel: ObservableObject {
                 completion?(url)
             }
         } catch {
-            Prompt.info(L("無法建立資料夾"), message: error.localizedDescription)
+            Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
         }
     }
 
@@ -1313,14 +1360,14 @@ final class BrowserModel: ObservableObject {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != url.lastPathComponent else { return false }
         guard !name.contains("/"), !name.hasPrefix(".") || showHidden else {
-            Prompt.info(name.contains("/") ? L("名稱不能包含「/」") : L("以「.」開頭的名稱會變成隱藏檔案"),
-                        message: name.contains("/") ? "" : L("如果要建立隱藏檔案，請先開啟「顯示隱藏檔案」（⇧⌘.）。"))
+            Prompt.info(name.contains("/") ? L("Names can't contain “/”") : L("Names that begin with “.” become hidden files"),
+                        message: name.contains("/") ? "" : L("To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first."))
             return false
         }
         let target = url.deletingLastPathComponent().appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: target.path),
            target.path.lowercased() != url.path.lowercased() {
-            Prompt.info(L("已經有名為「%@」的項目", name), message: L("請換一個名稱。"))
+            Prompt.info(L("An item named “%@” already exists", name), message: L("Please choose a different name."))
             return false
         }
         do {
@@ -1332,7 +1379,7 @@ final class BrowserModel: ObservableObject {
             }
             return true
         } catch {
-            Prompt.info(L("無法重新命名"), message: error.localizedDescription)
+            Prompt.info(L("Couldn't Rename"), message: error.localizedDescription)
             return false
         }
     }

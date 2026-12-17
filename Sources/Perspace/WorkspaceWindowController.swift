@@ -14,6 +14,8 @@ final class ChromeState: ObservableObject {
 
     /// The currently active pane (the left pane when there's no split). Sidebar search and folder selection act on it.
     @Published var focusedModel: BrowserModel?
+    /// The workspace button a sidebar folder is being dragged over: dropping moves the folder to that workspace
+    @Published var tabDropWorkspaceID: UUID?
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -23,6 +25,8 @@ final class ChromeState: ObservableObject {
     var focusPane: (BrowserModel.Pane) -> Void = { _ in }
     /// Select a folder from the sidebar or ⌘1…⌘9 (switches to the other pane if it's already open there)
     var selectTab: (UUID, Bool) -> Void = { _, _ in }
+    /// Move a folder to another workspace (folder id, workspace id)
+    var moveTab: (UUID, UUID) -> Void = { _, _ in }
     var showActionMenu: () -> Void = {}
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
@@ -162,6 +166,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.closePane = { [weak self] in self?.closePane($0) }
         chrome.focusPane = { [weak self] in self?.focus($0, makeFirstResponder: true) }
         chrome.selectTab = { [weak self] id, reset in self?.selectTabFromUI(id, resetIfActive: reset) }
+        chrome.moveTab = { [weak self] id, workspaceID in self?.moveTab(id, toWorkspace: workspaceID) }
 
         // Store's $state fires before the value changes, so read the new value on the next run loop pass
         splitSubscription = Store.shared.$state
@@ -243,6 +248,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func closeSecondaryPane() {
         let hadFocus = secondaryContent.map { c in (window?.firstResponder as? NSView)?.isDescendant(of: c.view) ?? false } ?? false
         if let c = secondaryContent, let item = split.splitViewItem(for: c) { split.removeSplitViewItem(item) }
+        secondaryModel?.markShownFolderUsed() // It never reloads again, so it wouldn't record leaving its folder
         secondaryModel = nil
         secondaryContent = nil
         secondaryCancellable = nil
@@ -375,6 +381,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case pane(BrowserModel.Pane, PaneDropZone)
         /// Reorder in the sidebar: drop before index
         case reorder(Int)
+        /// Onto another workspace's button at the bottom of the sidebar: move the folder there
+        case workspace(UUID)
     }
     private var tabDragTarget: TabDragTarget?
     private lazy var insertionLine: NSView = {
@@ -396,9 +404,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 target = .pane(pane, zone)
             }
         }
+        if target == nil, let workspaceID = workspaceDropTarget(for: id, at: point) { target = .workspace(workspaceID) }
         if target == nil, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
         guard target != tabDragTarget else { return }
         tabDragTarget = target
+        if case .workspace(let workspaceID) = target { chrome.tabDropWorkspaceID = workspaceID } else { chrome.tabDropWorkspaceID = nil }
         for (c, pane) in panes {
             if case .pane(pane, let zone) = target { c.showDropZone(zone) } else { c.showDropZone(nil) }
         }
@@ -412,15 +422,31 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         switch target {
         case .pane(let pane, let zone): performDrop(on: pane, tabID: id, zone: zone)
         case .reorder(let index): moveSlot(containing: id, toSlot: index)
+        case .workspace(let workspaceID): moveTab(id, toWorkspace: workspaceID)
         case nil: break
         }
     }
 
     func tabDragCancelled() {
         tabDragTarget = nil
+        chrome.tabDropWorkspaceID = nil
         primaryContent.showDropZone(nil)
         secondaryContent?.showDropZone(nil)
         insertionLine.removeFromSuperview()
+    }
+
+    /// The folder may be open in the right pane, whose selection waits to be saved by that pane's model: save it first
+    private func moveTab(_ id: UUID, toWorkspace workspaceID: UUID) {
+        secondaryModel?.flushSelectionSave()
+        primaryModel.moveTab(id, toWorkspace: workspaceID)
+    }
+
+    /// Cursor over another workspace's button at the bottom of the sidebar, dragging one of this workspace's own folders
+    private func workspaceDropTarget(for id: UUID, at point: NSPoint) -> UUID? {
+        guard primaryModel.tabs.first(where: { $0.id == id })?.pinned == false else { return nil }
+        return WorkspaceDropAnchorView.anchors(in: window).first {
+            $0.workspaceID != primaryModel.workspaceID && $0.convert($0.bounds, to: nil).contains(point)
+        }?.workspaceID
     }
 
     /// Sidebar display order: the two folders in a split are grouped together (left pane on top)
@@ -567,7 +593,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             label = SpaceReader.label(for: binding.key, in: snapshot)
         } else {
             // Short form: this sits next to the workspace name in a narrow sidebar
-            label = L("未綁定")
+            label = L("Not Assigned")
         }
         guard chrome.spaceLabel != label else { return false }
         chrome.spaceLabel = label
@@ -584,22 +610,22 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
             menu.addItem(item)
         }
-        add(L("新增資料夾"), #selector(sfNewFolder(_:)), "folder.badge.plus")
-        add(L("把其他資料夾加入工作區…"), #selector(sfAddFolderTab(_:)), "plus.rectangle.on.folder")
-        add(L("前往資料夾…"), #selector(sfGoToFolder(_:)), "arrow.turn.down.right")
+        add(L("New Folder"), #selector(sfNewFolder(_:)), "folder.badge.plus")
+        add(L("Add Other Folder to Workspace…"), #selector(sfAddFolderTab(_:)), "plus.rectangle.on.folder")
+        add(L("Go to Folder…"), #selector(sfGoToFolder(_:)), "arrow.turn.down.right")
         menu.addItem(.separator())
-        add(L("在 Finder 中開啟"), #selector(sfOpenInFinder(_:)), "macwindow")
-        add(L("在終端機中開啟"), #selector(sfOpenInTerminal(_:)), "terminal")
+        add(L("Open in Finder"), #selector(sfOpenInFinder(_:)), "macwindow")
+        add(L("Open in Terminal"), #selector(sfOpenInTerminal(_:)), "terminal")
         menu.addItem(.separator())
         menu.addItem(content.sortMenuItem())
-        let hidden = NSMenuItem(title: L("顯示隱藏檔案"), action: #selector(sfToggleHidden(_:)), keyEquivalent: "")
+        let hidden = NSMenuItem(title: L("Show Hidden Files"), action: #selector(sfToggleHidden(_:)), keyEquivalent: "")
         hidden.target = self
         menu.addItem(hidden)
-        let status = NSMenuItem(title: L("顯示狀態列"), action: #selector(sfToggleStatusBar(_:)), keyEquivalent: "")
+        let status = NSMenuItem(title: L("Show Status Bar"), action: #selector(sfToggleStatusBar(_:)), keyEquivalent: "")
         status.target = self
         menu.addItem(status)
         menu.addItem(.separator())
-        add(L("管理工作區…"), #selector(sfManage(_:)), "slider.horizontal.3")
+        add(L("Manage Workspaces…"), #selector(sfManage(_:)), "slider.horizontal.3")
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
@@ -627,6 +653,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     /// ⌘T: a new folder of this workspace's own, opened right away at Downloads (no menu to pick from first)
     @objc func sfAddFolderTab(_ sender: Any?) {
         (chrome.focusedModel ?? model).newTab()
+    }
+    /// ⇧⌘T, or a folder picked from 「最近關閉的資料夾」
+    @objc func sfReopenClosedFolder(_ sender: Any?) {
+        let id = (sender as? NSMenuItem)?.representedObject as? UUID
+        (chrome.focusedModel ?? model).reopenClosedTab(id)
     }
     @objc func sfOpenInFinder(_ sender: Any?) { model.openCurrentInFinder() }
     @objc func sfOpenInTerminal(_ sender: Any?) { model.openInTerminal() }
@@ -706,7 +737,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfPaste(_:)), #selector(sfPasteMove(_:)): return content.canPaste
         case #selector(sfGetInfo(_:)): return hasFolder
         case #selector(sfToggleStatusBar(_:)):
-            item.title = model.showStatusBar ? L("隱藏狀態列") : L("顯示狀態列")
+            item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")
             return true
         case #selector(sfGoUtilities(_:)): return !model.tabs.isEmpty
         case #selector(sfNewFolder(_:)), #selector(sfOpenInFinder(_:)), #selector(sfOpenInTerminal(_:)): return hasFolder
@@ -719,6 +750,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfToggleHidden(_:)):
             item.state = model.showHidden ? .on : .off
             return true
+        case #selector(sfReopenClosedFolder(_:)):
+            return item.representedObject != nil || !model.recentlyClosed.isEmpty
         case #selector(sfNextFolder(_:)), #selector(sfPreviousFolder(_:)):
             return model.tabs.count > (secondaryModel == nil ? 1 : 2)
         case #selector(sfCloseSplitPane(_:)), #selector(sfOtherPane(_:)):
@@ -734,7 +767,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             return true
         case #selector(sfResetFolder(_:)):
             guard let tab = model.activeTab else { return false }
-            item.title = L("回到「%@」", tab.title)
+            item.title = L("Back to “%@”", tab.title)
             return tab.currentPath != tab.rootPath
         case #selector(sfAddAsFolder(_:)), #selector(sfCopyPath(_:)), #selector(sfGoToFolder(_:)):
             return hasFolder
@@ -1011,7 +1044,7 @@ struct WorkspaceSidebar: View {
             // The top row matches the file area's top bar in height and alignment: traffic lights on the left, sidebar button on the right; empty space drags the window
             HStack(spacing: 0) {
                 WindowDragArea()
-                ChromeIconButton(symbol: "sidebar.left", help: L("隱藏側邊欄（⌃⌘S）")) { chrome.toggleSidebar() }
+                ChromeIconButton(symbol: "sidebar.left", help: L("Hide Sidebar (⌃⌘S)")) { chrome.toggleSidebar() }
             }
             .frame(height: ContentHeader.height)
             .padding(.top, 8)
@@ -1035,15 +1068,17 @@ struct WorkspaceSidebar: View {
             HStack(spacing: 2) {
                 ForEach(Array(store.state.workspaces.prefix(6).enumerated()), id: \.element.id) { index, ws in
                     WorkspaceSwitchButton(
+                        workspaceID: ws.id,
                         name: ws.name,
                         theme: WorkspaceTheme.of(ws, index: index),
                         isCurrent: ws.id == model.workspaceID,
-                        help: ws.id == model.workspaceID ? L("%@（目前的工作區）", ws.name) : L("前往「%@」", ws.name)) {
+                        isDropTarget: chrome.tabDropWorkspaceID == ws.id,
+                        help: ws.id == model.workspaceID ? L("%@ (current workspace)", ws.name) : L("Go to “%@”", ws.name)) {
                             if ws.id != model.workspaceID { WindowCoordinator.shared.goTo(ws.id) }
                         }
                 }
                 Spacer(minLength: 0)
-                ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("編輯工作區與設定（%@）", $0.display) } ?? L("編輯工作區與設定")) {
+                ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("Edit workspaces and settings (%@)", $0.display) } ?? L("Manage workspaces and settings [toolbar]")) {
                     ManagerWindowController.shared.show(selecting: model.workspaceID)
                 }
             }
@@ -1065,7 +1100,7 @@ struct WorkspaceSidebar: View {
                 .padding(3)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.primary.opacity(0.07)))
-                .help(L("分割畫面：上面是左欄，下面是右欄"))
+                .help(L("Split view: top is the left pane, bottom is the right pane"))
             } else {
                 folderRow(slot[0], grouped: false)
             }
@@ -1080,7 +1115,7 @@ struct WorkspaceSidebar: View {
             Image(systemName: chrome.theme.symbol)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Text(model.workspace?.name ?? L("工作區"))
+            Text(model.workspace?.name ?? L("Workspace"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -1130,7 +1165,7 @@ struct WorkspaceSidebar: View {
             .listRowBackground(Color.clear)
 
             if !places.places.isEmpty {
-                Text(L("位置"))
+                Text(L("Locations"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
@@ -1144,11 +1179,11 @@ struct WorkspaceSidebar: View {
                                     onSelect: { openPlace(place) }, onEject: { places.eject(place) },
                                     menu: {
                                         var items: [SidebarMenuEntry] = [
-                                            .item(L("加入為工作區資料夾")) { focused.addTabs([place.url]) },
-                                            .item(L("在 Finder 中開啟")) { FinderBridge.openFolderHere(place.url) },
+                                            .item(L("Add as Workspace Folder")) { focused.addTabs([place.url]) },
+                                            .item(L("Open in Finder")) { FinderBridge.openFolderHere(place.url) },
                                         ]
                                         if place.ejectable {
-                                            items += [.separator, .item(L("退出「%@」", place.name)) { places.eject(place) }]
+                                            items += [.separator, .item(L("Eject “%@”", place.name)) { places.eject(place) }]
                                         }
                                         return items
                                     })
@@ -1192,29 +1227,40 @@ struct WorkspaceSidebar: View {
         let focused = self.focused
         var items: [SidebarMenuEntry] = []
         if tab.pinned, tab.currentPath != tab.rootPath {
-            items += [.item(L("回到「%@」", tab.rootTitle)) { focused.resetTab(tab.id) }, .separator]
+            items += [.item(L("Back to “%@”", tab.rootTitle)) { focused.resetTab(tab.id) }, .separator]
         }
         if !splitOpen, tab.id != model.activeTab?.id {
-            items += [.item(L("在右側分割開啟")) { chrome.openSplit(tab.id, false) }, .separator]
+            items += [.item(L("Open in Split on the Right")) { chrome.openSplit(tab.id, false) }, .separator]
         } else if splitOpen {
-            items += [.item(L("關閉分割")) { chrome.closePane(.secondary) }, .separator]
+            items += [.item(L("Close Split View")) { chrome.closePane(.secondary) }, .separator]
         }
         items += [
-            .item(L("在 Finder 中開啟")) { model.openTabInFinder(tab) },
-            .item(L("在終端機中開啟")) { model.openInTerminal(URL(fileURLWithPath: tab.currentPath, isDirectory: true)) },
-            .item(L("拷貝路徑")) { model.copyPaths([URL(fileURLWithPath: tab.currentPath)]) },
+            .item(L("Open in Finder")) { model.openTabInFinder(tab) },
+            .item(L("Open in Terminal")) { model.openInTerminal(URL(fileURLWithPath: tab.currentPath, isDirectory: true)) },
+            .item(L("Copy Path")) { model.copyPaths([URL(fileURLWithPath: tab.currentPath)]) },
             .separator,
         ]
         if tab.pinned {
             // A pinned folder is the same in every workspace: unpinning is the only way to take it out
-            items.append(.item(L("從常用資料夾移除")) { store.removeFavorite(tab.rootPath) })
+            items.append(.item(L("Remove from Favorite Folders")) { store.removeFavorite(tab.rootPath) })
         } else {
             let workspaceID = model.workspaceID, viewID = model.viewID
             // Already one of the favorites (e.g. a new ⌘T tab still at Downloads): nothing to pin
             if !store.isFavorite(tab.currentPath) {
-                items.append(.item(L("釘選到常用資料夾")) { store.pinTab(tab.id, in: workspaceID, view: viewID) })
+                items.append(.item(L("Pin to Favorite Folders")) { store.pinTab(tab.id, in: workspaceID, view: viewID) })
             }
-            items.append(.item(L("從工作區移除")) { model.closeTab(tab.id) })
+            // Like moving a browser tab to another space: it leaves this workspace and joins that one, where it is now
+            let others = store.state.workspaces.filter { $0.id != workspaceID }
+            if !others.isEmpty {
+                items.append(.submenu(L("Move to Workspace"), others.map { ws -> SidebarMenuEntry in
+                    // Each workspace's own icon in its color, as on the buttons at the bottom of the sidebar
+                    let theme = WorkspaceTheme.of(id: ws.id)
+                    let icon = NSImage(systemSymbolName: theme.symbol, accessibilityDescription: nil)?
+                        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [theme.nsColor]))
+                    return .item(ws.name, image: icon) { chrome.moveTab(tab.id, ws.id) }
+                }))
+            }
+            items.append(.item(L("Remove from Workspace")) { model.closeTab(tab.id) })
         }
         return items
     }
@@ -1257,7 +1303,7 @@ struct SidebarSearchField: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
-                TextField(L("搜尋這個資料夾"), text: $text)
+                TextField(L("Search this folder"), text: $text)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($focused)
@@ -1278,15 +1324,15 @@ struct SidebarSearchField: View {
                             .foregroundStyle(.tertiary)
                     }
                     .buttonStyle(.plain)
-                    .help(L("清除"))
+                    .help(L("Clear"))
                 }
             }
             .frame(height: 30)
             // When there's text, the search scope sits in the same card (instead of the system segmented control)
             if !text.isEmpty {
                 HStack(spacing: 2) {
-                    scopeTab(L("這一層"), .folder)
-                    scopeTab(L("包含子資料夾"), .subfolders)
+                    scopeTab(L("This Folder"), .folder)
+                    scopeTab(L("Subfolders"), .subfolders)
                     if isSearching && scope == .subfolders {
                         ProgressView().controlSize(.mini).padding(.leading, 2)
                     }
@@ -1294,7 +1340,7 @@ struct SidebarSearchField: View {
                 }
                 .padding(.horizontal, -5)
                 .padding(.bottom, 4)
-                .help(L("「包含子資料夾」使用 Spotlight，沒有被 Spotlight 索引的位置（例如部分網路磁碟）會找不到"))
+                .help(L("“Subfolders” uses Spotlight. Locations not indexed by Spotlight (such as some network drives) won't be found."))
                 .transition(.opacity)
             }
         }
@@ -1334,7 +1380,7 @@ struct PinnedFolderTiles: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(L("常用資料夾"))
+            Text(L("Favorite Folders"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
@@ -1483,7 +1529,7 @@ struct SidebarFolderRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(L("從工作區移除（不會刪除資料夾本身）"))
+                .help(L("Remove from Workspace (doesn't delete the folder itself)"))
             }
         }
         .padding(.horizontal, grouped ? 5 : 8)
@@ -1512,7 +1558,7 @@ struct SidebarFolderRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("回到「%@」", FolderPicker.displayName(tab.rootPath)))
+        .help(L("Back to “%@”", FolderPicker.displayName(tab.rootPath)))
     }
 
     /// e.g. "› src › components"
@@ -1536,7 +1582,7 @@ struct SidebarAddRow: View {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 18, height: 18)
-            Text(L("新增資料夾分頁"))
+            Text(L("New Folder Tab"))
                 .font(.system(size: 13))
             Spacer(minLength: 0)
             if hovering {
@@ -1553,7 +1599,7 @@ struct SidebarAddRow: View {
         .onTapGesture(perform: action)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help(L("在「下載項目」開一個新的資料夾分頁，再從那裡點進去；也可以直接從 Finder 把資料夾拖進來"))
+        .help(L("Opens a new folder tab at Downloads to browse from; you can also drag folders in from Finder"))
     }
 }
 
@@ -1562,9 +1608,12 @@ struct SidebarAddRow: View {
 /// shows its initial instead, so several of them don't look identical. Hovering shows the name right away
 /// (the system tooltip takes about a second to appear).
 struct WorkspaceSwitchButton: View {
+    let workspaceID: UUID
     let name: String
     let theme: WorkspaceTheme
     let isCurrent: Bool
+    /// A sidebar folder is being dragged over this button: releasing moves it to this workspace
+    var isDropTarget = false
     let help: String
     let action: () -> Void
     @State private var hovering = false
@@ -1582,18 +1631,24 @@ struct WorkspaceSwitchButton: View {
                         .font(.system(size: 12, weight: .semibold))
                 }
             }
-            .foregroundStyle(theme.color.opacity(isCurrent || hovering ? 1 : 0.7))
+            .foregroundStyle(theme.color.opacity(isCurrent || hovering || isDropTarget ? 1 : 0.7))
             .frame(width: 28, height: 26)
-            .background(SidebarChip(active: isCurrent, hovering: hovering, radius: 7))
+            .background(SidebarChip(active: isCurrent || isDropTarget, hovering: hovering, radius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(theme.color, lineWidth: 1.5)
+                .opacity(isDropTarget ? 1 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Lets a folder dragged from the sidebar find this button (the drag is tracked by hand, not system drag-and-drop)
+        .background(WorkspaceDropAnchor(workspaceID: workspaceID))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.12), value: isDropTarget)
         // Left-aligned with the button so a long name runs into the sidebar instead of past the window's left edge
         .overlay(alignment: .topLeading) {
-            if hovering {
-                Text(help)
+            if hovering || isDropTarget {
+                Text(isDropTarget ? L("Move to “%@”", name) : help)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                     .fixedSize()
@@ -1641,7 +1696,7 @@ struct SidebarPlaceRow: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(hovering ? 1 : 0.55)
-                .help(L("退出「%@」", place.name))
+                .help(L("Eject “%@”", place.name))
             }
         }
         .padding(.horizontal, 8)
@@ -1683,8 +1738,55 @@ struct SidebarRowDragArea: NSViewRepresentable {
 }
 
 enum SidebarMenuEntry {
-    case item(String, () -> Void)
+    case item(String, image: NSImage? = nil, () -> Void)
+    case submenu(String, [SidebarMenuEntry])
     case separator
+
+    static func menu(_ entries: [SidebarMenuEntry]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in entries {
+            switch entry {
+            case .item(let title, let image, let action):
+                let item = ClosureMenuItem(title, handler: action)
+                item.image = image
+                menu.addItem(item)
+            case .submenu(let title, let children):
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.submenu = Self.menu(children)
+                menu.addItem(item)
+            case .separator: menu.addItem(.separator())
+            }
+        }
+        return menu
+    }
+}
+
+/// Marks a workspace button at the bottom of the sidebar, so a folder dragged from the sidebar can tell which one it's over
+struct WorkspaceDropAnchor: NSViewRepresentable {
+    let workspaceID: UUID
+    func makeNSView(context: Context) -> WorkspaceDropAnchorView { WorkspaceDropAnchorView() }
+    func updateNSView(_ view: WorkspaceDropAnchorView, context: Context) { view.workspaceID = workspaceID }
+}
+
+final class WorkspaceDropAnchorView: NSView {
+    var workspaceID: UUID?
+    private static let all = NSHashTable<WorkspaceDropAnchorView>.weakObjects()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        Self.all.add(self)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Only a marker: clicks go to the button
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// All workspace buttons in this window
+    static func anchors(in window: NSWindow?) -> [WorkspaceDropAnchorView] {
+        all.allObjects.filter { $0.window === window && window != nil && $0.workspaceID != nil && !$0.isHiddenOrHasHiddenAncestor }
+    }
 }
 
 /// Menu item whose action is a closure
@@ -1752,15 +1854,7 @@ final class SidebarRowHandle: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let entries = makeMenu()
         guard !entries.isEmpty else { return nil }
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for entry in entries {
-            switch entry {
-            case .item(let title, let action): menu.addItem(ClosureMenuItem(title, handler: action))
-            case .separator: menu.addItem(.separator())
-            }
-        }
-        return menu
+        return SidebarMenuEntry.menu(entries)
     }
 
     override func mouseDragged(with event: NSEvent) {

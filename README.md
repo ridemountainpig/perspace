@@ -130,7 +130,7 @@ SF_SELFTEST=/path/to/scratch/folder .build/debug/Perspace
 | `scripts/release.sh` | Cuts a release: signed, notarized DMG plus the Sparkle `appcast.xml`, as a draft GitHub release |
 | `Sources/Perspace/Updater.swift` | Auto-update through Sparkle 2 |
 
-UI strings are written in Traditional Chinese and used as localization keys (`L("…")`); English, Simplified Chinese, and Japanese translations live in `Resources/Localization`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+UI strings are written in English and used as localization keys (`L("…")`); Traditional Chinese, Simplified Chinese, and Japanese translations live in `Resources/Localization`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Contributing
 

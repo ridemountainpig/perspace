@@ -13,7 +13,7 @@ extension Store {
         let bound = bindings(for: workspaceID)
         guard !bound.isEmpty else { return nil }
         let snapshot = SpaceReader.snapshotForLabels()
-        return bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L("、"))
+        return bound.map { SpaceReader.label(for: $0.key, in: snapshot) }.joined(separator: L(", "))
     }
 }
 
@@ -320,8 +320,8 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         let name = Store.shared.workspace(wid)?.name ?? ""
         if let binding = Store.shared.binding(for: wid) {
             let label = SpaceReader.label(for: binding.key, in: SpaceReader.snapshot())
-            Prompt.info(L("「%@」綁定在%@", name, label), message: L("切換到那個桌面，工作區就會自動開啟。"))
-        } else if Prompt.confirm(L("「%@」還沒有綁定桌面", name), message: L("要在目前的桌面使用它嗎？"), ok: L("在這裡使用")) {
+            Prompt.info(L("“%@” is assigned to %@", name, label), message: L("Switch to that desktop and the workspace opens automatically."))
+        } else if Prompt.confirm(L("“%@” isn't assigned to a desktop yet", name), message: L("Do you want to use it on the current desktop?"), ok: L("Use Here")) {
             useWorkspaceHere(wid)
         }
     }
@@ -494,10 +494,10 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         let options: [SpacePickerView.Option] = store.state.workspaces
             .map { ws -> SpacePickerView.Option in
                 // Its own folders tell workspaces apart; the pinned favorites are the same in all of them
-                let folders = ws.ownTabs.isEmpty ? L("只有常用資料夾") : ws.ownTabs.map(\.title).joined(separator: L("、"))
+                let folders = ws.ownTabs.isEmpty ? L("Favorite folders only") : ws.ownTabs.map(\.title).joined(separator: L(", "))
                 let elsewhere = store.bindings(for: ws.id).map { SpaceReader.label(for: $0.key, in: snapshot) }
                 // Several desktops don't fit on one line: count them instead
-                let note = elsewhere.count > 1 ? L("也開在 %d 個桌面", elsewhere.count) : elsewhere.first.map { L("也開在%@", $0) }
+                let note = elsewhere.count > 1 ? L("Also open on %d desktops", elsewhere.count) : elsewhere.first.map { L("Also open on %@", $0) }
                 return .init(id: ws.id, name: ws.name, folders: folders, note: note)
             }
 
@@ -513,7 +513,7 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
                 DispatchQueue.main.async {
                     let picker = self?.picker
                     picker?.orderOut(nil)
-                    guard let input = Prompt.newWorkspace(message: L("常用資料夾會固定在最上面，自己的資料夾之後再加。")) else {
+                    guard let input = Prompt.newWorkspace(message: L("Your favorite folders are pinned at the top. You can add this workspace's own folders later.")) else {
                         // Cancelled: back to the picker
                         if let picker, self?.picker === picker { picker.orderFrontRegardless(); picker.makeKey() }
                         return

@@ -48,11 +48,11 @@ final class OnboardingModel: ObservableObject {
 
     static var suggestions: [Suggestion] {
         [
-            Suggestion(name: L("工作"), symbol: "briefcase.fill"),
-            Suggestion(name: L("學習"), symbol: "graduationcap.fill"),
-            Suggestion(name: L("個人"), symbol: "house.fill"),
-            Suggestion(name: L("開發"), symbol: "chevron.left.forwardslash.chevron.right"),
-            Suggestion(name: L("設計"), symbol: "paintbrush.fill"),
+            Suggestion(name: L("Work"), symbol: "briefcase.fill"),
+            Suggestion(name: L("Study"), symbol: "graduationcap.fill"),
+            Suggestion(name: L("Personal"), symbol: "house.fill"),
+            Suggestion(name: L("Development"), symbol: "chevron.left.forwardslash.chevron.right"),
+            Suggestion(name: L("Design"), symbol: "paintbrush.fill"),
         ]
     }
 
@@ -441,7 +441,7 @@ final class OnboardingController: NSObject, NSWindowDelegate {
             contentRect: NSRect(x: 0, y: 0, width: OnboardingView.size.width, height: OnboardingView.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered, defer: false)
-        window.title = L("歡迎使用 Perspace")
+        window.title = L("Welcome to Perspace")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true

@@ -70,9 +70,9 @@ final class Store: ObservableObject {
     func reportLoadProblemIfNeeded() {
         guard loadFailed else { return }
         loadFailed = false
-        let message = loadProblemBackup.map { L("原本的設定已備份到：\n%@", $0.path) }
-            ?? L("無法建立備份。為了不覆蓋原本的設定，這次執行期間的變更不會存檔。")
-        Prompt.info(L("無法讀取先前的工作區設定，已從空白開始"), message: message)
+        let message = loadProblemBackup.map { L("Your previous settings were backed up to:\n%@", $0.path) }
+            ?? L("A backup couldn't be created. To avoid overwriting your previous settings, changes won't be saved this session.")
+        Prompt.info(L("Couldn't read your previous workspace settings, so Perspace started fresh"), message: message)
     }
 
     // MARK: - Writing
@@ -117,8 +117,8 @@ final class Store: ObservableObject {
             saveFailureReported = true
             let path = fileURL.path
             DispatchQueue.main.async {
-                Prompt.info(L("無法儲存工作區設定"),
-                            message: L("這次的變更可能在重新開啟後不見。請確認磁碟還有空間，以及可以寫入：\n%@\n\n%@",
+                Prompt.info(L("Couldn't save workspace settings"),
+                            message: L("Changes made now may be lost after reopening. Make sure the disk has free space and this location is writable:\n%@\n\n%@",
                                        path, error.localizedDescription))
             }
         }
@@ -163,6 +163,7 @@ final class Store: ObservableObject {
         update { s in
             s.workspaces.removeAll { $0.id == id }
             s.bindings.removeAll { $0.workspaceID == id }
+            s.recentlyClosed.removeAll { $0.workspaceID == id }
             s.pruneViews(keeping: openViewIDs)
         }
     }
@@ -214,6 +215,38 @@ final class Store: ObservableObject {
             if !s.favoriteFolders.contains(path) { s.favoriteFolders.append(path) }
             s.syncPinnedTabs()
         }
+    }
+
+    // MARK: - Closing unused folders
+
+    /// Closes folders that haven't been used for the chosen time (see AppState.closeStaleTabs)
+    func closeStaleTabs(now: Date = Date()) {
+        update { $0.closeStaleTabs(now: now) }
+    }
+
+    /// Settings: how long a workspace's own folder may go unused before it closes (0: never). Applies right away.
+    func setAutoCloseHours(_ hours: Int) {
+        update { s in
+            s.autoCloseHours = hours > 0 ? hours : nil
+            s.closeStaleTabs()
+        }
+    }
+
+    private var staleCheck: Timer?
+
+    /// Checks now and then every hour while the app runs (it can stay open for weeks)
+    func startClosingStaleTabs() {
+        closeStaleTabs()
+        staleCheck?.invalidate()
+        let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.closeStaleTabs() }
+        timer.tolerance = 300
+        RunLoop.main.add(timer, forMode: .common)
+        staleCheck = timer
+    }
+
+    /// Moves one of a workspace's own folders to another workspace (see AppState.moveTab)
+    func moveTab(_ tabID: UUID, from sourceID: UUID, view: UUID? = nil, to targetID: UUID) {
+        update { $0.moveTab(tabID, from: sourceID, view: view, to: targetID) }
     }
 
     func moveFavorites(from source: IndexSet, to destination: Int) {

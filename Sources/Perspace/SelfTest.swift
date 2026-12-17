@@ -192,14 +192,14 @@ enum SelfTest {
         let one: [URL] = await withCheckedContinuation { cont in center.compress([movedDir.appendingPathComponent("sftest-sub")]) { cont.resume(returning: $0) } }
         check("Compress one item → sftest-sub.zip", one.first?.lastPathComponent == "sftest-sub.zip" && size(one[0]) > 0)
         let many: [URL] = await withCheckedContinuation { cont in center.compress([renamed, marker]) { cont.resume(returning: $0) } }
-        check("Compress several items → \(L("封存")).zip", many.first?.lastPathComponent == L("封存") + ".zip" && size(many[0]) > 0)
+        check("Compress several items → \(L("Archive")).zip", many.first?.lastPathComponent == L("Archive") + ".zip" && size(many[0]) > 0)
         try? fm.removeItem(at: movedDir.appendingPathComponent("sftest-sub"))
         let extracted: [URL] = await withCheckedContinuation { cont in center.extract(one[0]) { cont.resume(returning: $0) } }
         check("Extract a single item → sftest-sub directly", extracted.first?.lastPathComponent == "sftest-sub"
               && exists(movedDir.appendingPathComponent("sftest-sub/a.txt")))
         let extractedMany: [URL] = await withCheckedContinuation { cont in center.extract(many[0]) { cont.resume(returning: $0) } }
         await settle()
-        check("Extract several items → into a “\(L("封存"))” folder", extractedMany.first.map { exists($0.appendingPathComponent("sftest-renamed.bin")) } ?? false)
+        check("Extract several items → into a “\(L("Archive"))” folder", extractedMany.first.map { exists($0.appendingPathComponent("sftest-renamed.bin")) } ?? false)
         undo.undo(); await settle()
         check("Undo extract", !(extractedMany.first.map(exists) ?? true))
 

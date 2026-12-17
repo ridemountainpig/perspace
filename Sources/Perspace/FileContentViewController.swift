@@ -609,15 +609,15 @@ final class FileContentViewController: NSViewController {
         if pathChanged { scrollToTopUnlessSelected() }
 
         let kindColumn = tableView.tableColumn(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.kind.rawValue))
-        let kindTitle = model.isDeepSearch ? L("位置") : SortKey.kind.title
+        let kindTitle = model.isDeepSearch ? L("Locations") : SortKey.kind.title
         if kindColumn?.title != kindTitle { kindColumn?.title = kindTitle }
         if model.isDeepSearch {
-            emptyLabel.stringValue = model.isSearching ? L("搜尋中…")
-                : L("在「%@」和子資料夾裡找不到「%@」", model.currentTitle, model.filter)
+            emptyLabel.stringValue = model.isSearching ? L("Searching…")
+                : L("No results for “%2$@” in “%1$@” and its subfolders", model.currentTitle, model.filter)
         } else {
             emptyLabel.stringValue = model.accessDenied
-                ? L("沒有權限讀取這個資料夾。可以到「系統設定 › 隱私權與安全性」允許 Perspace 存取。")
-                : (model.filter.isEmpty ? L("這個資料夾是空的") : L("沒有符合「%@」的項目", model.filter))
+                ? L("You don't have permission to read this folder. You can allow Perspace access in System Settings › Privacy & Security.")
+                : (model.filter.isEmpty ? L("This folder is empty") : L("No items match “%@”", model.filter))
         }
         emptyLabel.isHidden = !rows.isEmpty || !model.hasLoaded || model.missingPath != nil || model.tabs.isEmpty
 
@@ -899,10 +899,10 @@ final class FileContentViewController: NSViewController {
     func goToFolderPrompt() {
         guard let window = view.window else { return }
         let initial = (model.currentURL?.path ?? NSHomeDirectory()) as NSString
-        Prompt.textSheet(on: window, title: L("前往資料夾"), initial: initial.abbreviatingWithTildeInPath, ok: L("前往")) { [weak self] path in
+        Prompt.textSheet(on: window, title: L("Go to Folder"), initial: initial.abbreviatingWithTildeInPath, ok: L("Go")) { [weak self] path in
             guard let self else { return }
             if !self.model.goTo(path: path) {
-                Prompt.info(L("找不到「%@」", path))
+                Prompt.info(L("Couldn't find “%@”", path))
             }
             self.focusFileView()
         }
@@ -915,7 +915,7 @@ final class FileContentViewController: NSViewController {
     /// Like Finder: immediately creates 「未命名資料夾」 ("untitled folder") and starts renaming
     func newFolder() {
         guard model.currentURL != nil else { return }
-        model.createFolder(named: L("未命名資料夾")) { [weak self] url in
+        model.createFolder(named: L("untitled folder")) { [weak self] url in
             DispatchQueue.main.async { self?.beginInlineRename(url) }
         }
     }
@@ -923,7 +923,7 @@ final class FileContentViewController: NSViewController {
     /// Dialog-based rename (fallback when in-place editing isn't available)
     func renameSelection(_ urls: [URL]? = nil) {
         guard let window = view.window, let url = (urls ?? targetURLs()).first else { return }
-        Prompt.textSheet(on: window, title: L("重新命名"), initial: url.lastPathComponent, ok: L("重新命名"),
+        Prompt.textSheet(on: window, title: L("Rename"), initial: url.lastPathComponent, ok: L("Rename"),
                          selectBaseName: true) { [weak self] name in
             self?.model.rename(url, to: name)
             self?.focusFileView()
@@ -995,15 +995,15 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
             } else {
                 // Folder sizes aren't computed for search-in-subfolders results (could be thousands of folders, too expensive)
                 field?.stringValue = item.needsComputedSize && item.location == nil && !model.isSizeUnavailable(item)
-                    ? L("計算中…") : "—"
+                    ? L("Calculating…") : "—"
             }
         case .kind:
             if let location = item.location {
                 // When searching subfolders, this column shows the containing folder
-                field?.stringValue = location.isEmpty ? L("（這一層）") : location
+                field?.stringValue = location.isEmpty ? L("(This Folder)") : location
                 field?.lineBreakMode = .byTruncatingHead
             } else {
-                field?.stringValue = item.isDirectory ? L("檔案夾") : item.kind
+                field?.stringValue = item.isDirectory ? L("Folder") : item.kind
                 field?.lineBreakMode = .byTruncatingTail
             }
         case .name:
@@ -1159,26 +1159,26 @@ extension FileContentViewController: NSMenuDelegate {
         menu.removeAllItems()
         let urls = targetURLs(forMenu: true)
         if urls.isEmpty {
-            menu.addItem(item(L("新增資料夾"), #selector(menuNewFolder), symbol: "folder.badge.plus"))
-            let paste = item(L("貼上項目"), #selector(menuPaste), symbol: "doc.on.clipboard")
+            menu.addItem(item(L("New Folder"), #selector(menuNewFolder), symbol: "folder.badge.plus"))
+            let paste = item(L("Paste Item"), #selector(menuPaste), symbol: "doc.on.clipboard")
             paste.isEnabled = canPaste
             menu.addItem(paste)
             menu.addItem(.separator())
-            menu.addItem(item(L("在 Finder 中開啟"), #selector(menuOpenInFinder), symbol: "macwindow"))
-            menu.addItem(item(L("在終端機中開啟"), #selector(menuOpenInTerminal), symbol: "terminal"))
+            menu.addItem(item(L("Open in Finder"), #selector(menuOpenInFinder), symbol: "macwindow"))
+            menu.addItem(item(L("Open in Terminal"), #selector(menuOpenInTerminal), symbol: "terminal"))
             menu.addItem(.separator())
-            let view = NSMenuItem(title: L("顯示方式"), action: nil, keyEquivalent: "")
+            let view = NSMenuItem(title: L("View"), action: nil, keyEquivalent: "")
             let viewMenu = NSMenu()
-            let icons = item(L("圖示"), #selector(menuIconMode), symbol: "square.grid.2x2")
+            let icons = item(L("Icons"), #selector(menuIconMode), symbol: "square.grid.2x2")
             icons.state = model.viewMode == .icons ? .on : .off
-            let list = item(L("列表"), #selector(menuListMode), symbol: "list.bullet")
+            let list = item(L("List"), #selector(menuListMode), symbol: "list.bullet")
             list.state = model.viewMode == .list ? .on : .off
             viewMenu.addItem(icons)
             viewMenu.addItem(list)
             view.submenu = viewMenu
             menu.addItem(view)
             menu.addItem(sortMenuItem())
-            let hidden = item(L("顯示隱藏檔案"), #selector(menuToggleHidden), symbol: nil)
+            let hidden = item(L("Show Hidden Files"), #selector(menuToggleHidden), symbol: nil)
             hidden.state = model.showHidden ? .on : .off
             menu.addItem(hidden)
             return
@@ -1186,14 +1186,14 @@ extension FileContentViewController: NSMenuDelegate {
 
         let single = urls.count == 1
         let firstItem = urls.first.flatMap { rowIndex[$0] }.map { rows[$0] }
-        menu.addItem(item(L("開啟"), #selector(menuOpen), symbol: nil, urls))
+        menu.addItem(item(L("Open [action]"), #selector(menuOpen), symbol: nil, urls))
         menu.addItem(OpenWith.menuItem(for: urls, directories: Set(urls.filter { rowIndex[$0].map { rows[$0].isDirectory } ?? false })))
         if single, let firstItem, firstItem.isDirectory {
-            menu.addItem(item(L("加入為工作區資料夾"), #selector(menuAddAsTab), symbol: "plus.rectangle.on.folder", urls))
+            menu.addItem(item(L("Add as Workspace Folder"), #selector(menuAddAsTab), symbol: "plus.rectangle.on.folder", urls))
             if let path = urls.first?.standardizedFileURL.path, !Store.shared.isFavorite(path) {
-                menu.addItem(item(L("加入常用資料夾"), #selector(menuAddFavorite), symbol: "star", urls))
+                menu.addItem(item(L("Add to Favorite Folders"), #selector(menuAddFavorite), symbol: "star", urls))
             }
-            menu.addItem(item(L("在終端機中開啟"), #selector(menuOpenInTerminal), symbol: "terminal", urls))
+            menu.addItem(item(L("Open in Terminal"), #selector(menuOpenInTerminal), symbol: "terminal", urls))
         }
         menu.addItem(.separator())
         // AirDrop goes at the top level: one click lists nearby devices
@@ -1205,22 +1205,22 @@ extension FileContentViewController: NSMenuDelegate {
         }
         menu.addItem(Sharing.shareMenuItem(for: urls, keeping: &sharePicker))
         menu.addItem(.separator())
-        menu.addItem(item(L("快速查看"), #selector(menuQuickLook), symbol: "eye", urls))
+        menu.addItem(item(L("Quick Look"), #selector(menuQuickLook), symbol: "eye", urls))
         if single, firstItem?.location != nil {
-            menu.addItem(item(L("顯示所在的資料夾"), #selector(menuShowEnclosing), symbol: "folder", urls))
+            menu.addItem(item(L("Show in Enclosing Folder"), #selector(menuShowEnclosing), symbol: "folder", urls))
         }
-        menu.addItem(item(L("在 Finder 中顯示"), #selector(menuReveal), symbol: "magnifyingglass", urls))
+        menu.addItem(item(L("Show in Finder"), #selector(menuReveal), symbol: "magnifyingglass", urls))
         menu.addItem(.separator())
         if single {
-            menu.addItem(item(L("重新命名"), #selector(menuRename), symbol: "pencil", urls))
-            menu.addItem(item(L("取得資訊"), #selector(menuInfo), symbol: "info.circle", urls))
+            menu.addItem(item(L("Rename"), #selector(menuRename), symbol: "pencil", urls))
+            menu.addItem(item(L("Get Info"), #selector(menuInfo), symbol: "info.circle", urls))
         }
-        menu.addItem(item(single ? L("拷貝") : L("拷貝 %ld 個項目", urls.count), #selector(menuCopy), symbol: "doc.on.doc", urls))
-        menu.addItem(item(L("拷貝路徑"), #selector(menuCopyPath), symbol: "link", urls))
-        let compressTitle = single ? L("壓縮「%@」", urls[0].lastPathComponent) : L("壓縮 %ld 個項目", urls.count)
+        menu.addItem(item(single ? L("Copy") : L("Copy %ld Items", urls.count), #selector(menuCopy), symbol: "doc.on.doc", urls))
+        menu.addItem(item(L("Copy Path"), #selector(menuCopyPath), symbol: "link", urls))
+        let compressTitle = single ? L("Compress “%@”", urls[0].lastPathComponent) : L("Compress %ld Items", urls.count)
         menu.addItem(item(compressTitle, #selector(menuCompress), symbol: "archivebox", urls))
         if urls.allSatisfy(FileOperationCenter.isArchive) {
-            menu.addItem(item(L("解壓縮"), #selector(menuExtract), symbol: "archivebox.fill", urls))
+            menu.addItem(item(L("Decompress"), #selector(menuExtract), symbol: "archivebox.fill", urls))
         }
         menu.addItem(.separator())
         // Tags: a row of colors, with tags that every item has checked
@@ -1228,14 +1228,14 @@ extension FileContentViewController: NSMenuDelegate {
                                              ready: model.tagsReady && !model.isDeepSearch)
         let tagItem = NSMenuItem()
         tagItem.view = TagMenuView(active: common) { [weak self] tag in self?.model.toggleTag(tag, on: urls) }
-        menu.addItem(item(L("標籤"), #selector(menuNoop), symbol: "tag", []).disabledHeader())
+        menu.addItem(item(L("Tags"), #selector(menuNoop), symbol: "tag", []).disabledHeader())
         menu.addItem(tagItem)
         menu.addItem(.separator())
-        menu.addItem(item(L("丟到垃圾桶"), #selector(menuTrash), symbol: "trash", urls))
+        menu.addItem(item(L("Move to Trash"), #selector(menuTrash), symbol: "trash", urls))
     }
 
     func sortMenuItem() -> NSMenuItem {
-        let sort = NSMenuItem(title: L("排序方式"), action: nil, keyEquivalent: "")
+        let sort = NSMenuItem(title: L("Sort By"), action: nil, keyEquivalent: "")
         let sortMenu = NSMenu()
         for key in SortKey.allCases {
             let i = NSMenuItem(title: key.title, action: #selector(menuSort(_:)), keyEquivalent: "")
@@ -1245,18 +1245,18 @@ extension FileContentViewController: NSMenuDelegate {
             sortMenu.addItem(i)
         }
         sortMenu.addItem(.separator())
-        let asc = NSMenuItem(title: L("遞增"), action: #selector(menuSortAscending(_:)), keyEquivalent: "")
+        let asc = NSMenuItem(title: L("Ascending"), action: #selector(menuSortAscending(_:)), keyEquivalent: "")
         asc.target = self
         asc.representedObject = true
         asc.state = model.sortAscending ? .on : .off
-        let desc = NSMenuItem(title: L("遞減"), action: #selector(menuSortAscending(_:)), keyEquivalent: "")
+        let desc = NSMenuItem(title: L("Descending"), action: #selector(menuSortAscending(_:)), keyEquivalent: "")
         desc.target = self
         desc.representedObject = false
         desc.state = model.sortAscending ? .off : .on
         sortMenu.addItem(asc)
         sortMenu.addItem(desc)
         sortMenu.addItem(.separator())
-        let folders = NSMenuItem(title: L("資料夾優先"), action: #selector(menuToggleFoldersFirst(_:)), keyEquivalent: "")
+        let folders = NSMenuItem(title: L("Folders First"), action: #selector(menuToggleFoldersFirst(_:)), keyEquivalent: "")
         folders.target = self
         folders.state = model.foldersFirst ? .on : .off
         sortMenu.addItem(folders)
@@ -1362,11 +1362,11 @@ struct ContentPlaceholder: View {
                 Image(systemName: "folder.badge.plus")
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(.secondary)
-                Text(L("這個工作區還沒有資料夾")).font(.title3.weight(.semibold))
-                Text(L("把資料夾從 Finder 拖到左邊的側邊欄，或按下方按鈕選擇。"))
+                Text(L("This workspace has no folders yet")).font(.title3.weight(.semibold))
+                Text(L("Drag folders from Finder to the sidebar on the left, or click the button below to choose one."))
                     .foregroundStyle(.secondary)
                 AddFolderMenu(existing: [], onAdd: { model.addTabs($0) }) {
-                    Text(L("加入資料夾…"))
+                    Text(L("Add Folder…"))
                 }
                 .menuStyle(.button)
                 .controlSize(.large)
@@ -1374,23 +1374,23 @@ struct ContentPlaceholder: View {
                 Image(systemName: "questionmark.folder")
                     .font(.system(size: 40, weight: .light))
                     .foregroundStyle(.secondary)
-                Text(L("找不到這個資料夾")).font(.title3.weight(.semibold))
+                Text(L("Couldn't find this folder")).font(.title3.weight(.semibold))
                 Text(path).foregroundStyle(.secondary).textSelection(.enabled)
                 HStack {
                     if let tab = model.activeTab, tab.pinned {
                         // A pinned favorite is the same in every workspace: it can only be unpinned
-                        Button(L("從常用資料夾移除")) { Store.shared.removeFavorite(tab.rootPath) }
+                        Button(L("Remove from Favorite Folders")) { Store.shared.removeFavorite(tab.rootPath) }
                     } else {
-                        Button(L("重新選擇…")) { model.relinkActiveTab() }
-                        Button(L("從工作區移除")) { if let id = model.activeTab?.id { model.closeTab(id) } }
+                        Button(L("Choose Again…")) { model.relinkActiveTab() }
+                        Button(L("Remove from Workspace")) { if let id = model.activeTab?.id { model.closeTab(id) } }
                     }
                 }
             case .loading(let path):
                 ProgressView().controlSize(.regular)
-                Text(L("正在讀取「%@」…", (path as NSString).lastPathComponent)).font(.title3.weight(.semibold))
-                Text(L("這個位置回應比較慢（例如網路磁碟），其他視窗不受影響。")).foregroundStyle(.secondary)
+                Text(L("Loading “%@”…", (path as NSString).lastPathComponent)).font(.title3.weight(.semibold))
+                Text(L("This location is slow to respond (a network volume, for example). Other windows aren't affected.")).foregroundStyle(.secondary)
                 if model.canGoBack {
-                    Button(L("返回")) { model.goBack() }
+                    Button(L("Go Back")) { model.goBack() }
                 }
             }
         }
@@ -1412,10 +1412,10 @@ struct ContentHeader: View {
             if chrome.sidebarCollapsed && model.pane == .primary {
                 // When the sidebar is collapsed, the traffic lights fall into this bar at the card's top-left; leave room for them
                 WindowDragArea().frame(width: 70)
-                ChromeIconButton(symbol: "sidebar.left", help: L("顯示側邊欄（⌃⌘S）")) { chrome.toggleSidebar() }
+                ChromeIconButton(symbol: "sidebar.left", help: L("Show Sidebar (⌃⌘S)")) { chrome.toggleSidebar() }
             }
-            ChromeIconButton(symbol: "chevron.left", help: L("上一頁（⌘[）"), enabled: model.canGoBack) { model.goBack() }
-            ChromeIconButton(symbol: "chevron.right", help: L("下一頁（⌘]）"), enabled: model.canGoForward) { model.goForward() }
+            ChromeIconButton(symbol: "chevron.left", help: L("Back (⌘[)"), enabled: model.canGoBack) { model.goBack() }
+            ChromeIconButton(symbol: "chevron.right", help: L("Forward (⌘])"), enabled: model.canGoForward) { model.goForward() }
             Breadcrumb(model: model)
                 .padding(.leading, 4)
                 .layoutPriority(1)
@@ -1431,9 +1431,9 @@ struct ContentHeader: View {
             ShareButton(enabled: model.currentURL != nil) { chrome.share($0) }
             ViewModeToggle(mode: $model.viewMode) { chrome.focusFiles() }
                 .padding(.horizontal, 4)
-            ChromeIconButton(symbol: "ellipsis", help: L("更多動作"), size: 14) { chrome.showActionMenu() }
+            ChromeIconButton(symbol: "ellipsis", help: L("More Actions"), size: 14) { chrome.showActionMenu() }
             if model.workspace?.splitTabID != nil {
-                ChromeIconButton(symbol: "xmark", help: L("關閉這一欄（⇧⌘W）"), size: 11) { chrome.closePane(model.pane) }
+                ChromeIconButton(symbol: "xmark", help: L("Close This Pane (⇧⌘W)"), size: 11) { chrome.closePane(model.pane) }
             }
         }
         .padding(.horizontal, 8)
@@ -1545,7 +1545,7 @@ struct FilterChip: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(L("清除篩選"))
+            .help(L("Clear Filter"))
         }
         .foregroundStyle(Color.accentColor)
         .padding(.leading, 8)
@@ -1562,8 +1562,8 @@ struct ViewModeToggle: View {
 
     var body: some View {
         HStack(spacing: 1) {
-            segment("square.grid.2x2", .icons, L("以圖示顯示（⌘1）"))
-            segment("list.bullet", .list, L("以列表顯示（⌘2）"))
+            segment("square.grid.2x2", .icons, L("View as Icons (⌘1)"))
+            segment("list.bullet", .list, L("View as List (⌘2)"))
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
@@ -1672,24 +1672,24 @@ struct StatusPill: View {
         let count = model.displayItems.count
         let selected = model.selectedItems
         if model.isDeepSearch {
-            if model.isSearching { parts.append(L("搜尋中…")) }
-            if model.deepSearchTruncated { parts.append(L("只顯示前 %ld 個，請輸入更精確的名稱", BrowserModel.deepSearchLimit)) }
+            if model.isSearching { parts.append(L("Searching…")) }
+            if model.deepSearchTruncated { parts.append(L("Showing only the first %ld. Type a more specific name.", BrowserModel.deepSearchLimit)) }
         }
         if level == 2 {
-            if model.isDeepSearch && model.isSearching { return L("搜尋中…") }
-            return selected.isEmpty ? L("%ld 個項目", count) : "\(selected.count)/\(count)"
+            if model.isDeepSearch && model.isSearching { return L("Searching…") }
+            return selected.isEmpty ? L("%ld items", count) : "\(selected.count)/\(count)"
         }
         if selected.isEmpty {
-            parts.append(model.isDeepSearch ? L("找到 %ld 個項目", count) : L("%ld 個項目", count))
+            parts.append(model.isDeepSearch ? L("%ld items found", count) : L("%ld items", count))
         } else {
-            var text = L("已選取 %ld 個（共 %ld 個）", selected.count, count)
+            var text = L("%ld of %ld selected", selected.count, count)
             if let total = model.selectedTotalSize {
-                text += L("，") + FileContentViewController.formatSize(total)
+                text += L(", [clause]") + FileContentViewController.formatSize(total)
             }
             parts.append(text)
         }
         if level == 0, let free = model.freeSpace {
-            parts.append(L("可用 %@", FileContentViewController.formatSize(free)))
+            parts.append(L("%@ available", FileContentViewController.formatSize(free)))
         }
         return parts.joined(separator: " · ")
     }
@@ -1743,7 +1743,7 @@ struct JobProgressView: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(more > 0 ? L("%@（還有 %ld 項等待中）", job.title, more) : job.title)
+                Text(more > 0 ? L("%@ (%ld more waiting)", job.title, more) : job.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1771,7 +1771,7 @@ struct JobProgressView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help(L("取消"))
+                .help(L("Cancel"))
             }
         }
     }
@@ -1802,7 +1802,7 @@ struct AirDropButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .onHover { hovering = $0 }
-        .help(enabled ? L("用 AirDrop 傳送所選項目（⇧⌘R）") : L("先選取要傳送的項目，再按這裡用 AirDrop 傳送"))
+        .help(enabled ? L("Send selected items with AirDrop (⇧⌘R)") : L("Select items first, then click here to send them with AirDrop"))
     }
 }
 
@@ -1814,7 +1814,7 @@ struct ShareButton: View {
     var body: some View {
         ShareAnchor(enabled: enabled, action: action)
             .frame(width: 28, height: 26)
-            .help(L("分享所選項目（沒有選取時分享目前的資料夾）"))
+            .help(L("Share selected items (or the current folder if nothing is selected)"))
     }
 }
 
@@ -1823,7 +1823,7 @@ private struct ShareAnchor: NSViewRepresentable {
     let action: (NSView) -> Void
 
     func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("分享"))!,
+        let button = NSButton(image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("Share"))!,
                               target: context.coordinator, action: #selector(Coordinator.click(_:)))
         button.isBordered = false
         button.bezelStyle = .regularSquare
@@ -1859,9 +1859,9 @@ enum PaneDropZone: Equatable {
 
     var title: String {
         switch self {
-        case .splitLeading: return L("在左側分割")
-        case .splitTrailing: return L("在右側分割")
-        case .replace: return L("在這一欄開啟")
+        case .splitLeading: return L("Split to the Left")
+        case .splitTrailing: return L("Split to the Right")
+        case .replace: return L("Open in This Pane")
         }
     }
 }

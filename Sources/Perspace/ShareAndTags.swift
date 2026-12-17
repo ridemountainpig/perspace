@@ -41,7 +41,7 @@ enum Sharing {
         let picker = NSSharingServicePicker(items: urls)
         holder = picker
         let item = picker.standardShareMenuItem
-        item.title = L("分享")
+        item.title = L("Share")
         item.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
         return item
     }
@@ -81,7 +81,7 @@ enum OpenWith {
         func launch(_ urls: [URL], with app: URL) {
             NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 if let error {
-                    DispatchQueue.main.async { Prompt.info(L("無法打開"), message: error.localizedDescription) }
+                    DispatchQueue.main.async { Prompt.info(L("Couldn't Open"), message: error.localizedDescription) }
                 }
             }
         }
@@ -91,10 +91,10 @@ enum OpenWith {
             panel.directoryURL = URL(fileURLWithPath: "/Applications")
             panel.allowedContentTypes = [.applicationBundle]
             panel.canChooseDirectories = false
-            panel.prompt = L("打開")
+            panel.prompt = L("Open")
             panel.message = urls.count == 1
-                ? L("選擇要用來打開「%@」的 App", urls[0].lastPathComponent)
-                : L("選擇要用來打開 %ld 個項目的 App", urls.count)
+                ? L("Choose an app to open “%@”", urls[0].lastPathComponent)
+                : L("Choose an app to open %ld items", urls.count)
             guard Prompt.runModal(panel) == .OK, let app = panel.url else { return }
             launch(urls, with: app)
         }
@@ -156,7 +156,7 @@ enum OpenWith {
                 menu.addItem(item)
             }
             if let defaultApp {
-                add(defaultApp, title: L("%@（預設）", OpenWith.info(defaultApp).name))
+                add(defaultApp, title: L("%@ (default)", OpenWith.info(defaultApp).name))
                 menu.addItem(.separator())
             }
             // List an app only once even if several copies are installed
@@ -167,7 +167,7 @@ enum OpenWith {
                 .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
             for (app, name) in rest.prefix(30) { add(app, title: name) }
             if !rest.isEmpty { menu.addItem(.separator()) }
-            let other = NSMenuItem(title: L("其他…"), action: #selector(Handler.open(_:)), keyEquivalent: "")
+            let other = NSMenuItem(title: L("Other…"), action: #selector(Handler.open(_:)), keyEquivalent: "")
             other.target = Handler.shared
             other.representedObject = Target(app: nil, urls: urls)
             menu.addItem(other)
@@ -176,11 +176,11 @@ enum OpenWith {
 
     /// The 「打開方式」 ("Open With") submenu: default app, other apps that can open the items, and 「其他…」 ("Other…"). Built only when the submenu expands.
     static func menuItem(for urls: [URL], directories: Set<URL> = []) -> NSMenuItem {
-        let parent = NSMenuItem(title: L("打開方式"), action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: L("Open With"), action: nil, keyEquivalent: "")
         parent.image = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: nil)
         let menu = NSMenu()
         // Add a placeholder item first so the submenu shows its arrow
-        menu.addItem(NSMenuItem(title: L("載入中…"), action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: L("Loading…"), action: nil, keyEquivalent: ""))
         let builder = Builder(urls: urls, directories: directories)
         menu.delegate = builder
         // delegate is weak; keep it alive via representedObject
@@ -266,7 +266,7 @@ final class TagMenuView: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
         setAccessibilityRole(.group)
-        setAccessibilityLabel(L("標籤"))
+        setAccessibilityLabel(L("Tags"))
     }
 
     required init?(coder: NSCoder) { fatalError() }

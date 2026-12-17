@@ -129,7 +129,7 @@ final class GlobalShortcut: ObservableObject {
     }
 
     /// The combination as shown in text, e.g. "⌥ Space"; 「未設定」 ("Not set") when disabled
-    var display: String { combo?.display ?? L("未設定") }
+    var display: String { combo?.display ?? L("Not Set") }
 
     /// Called at app launch
     func register() {
@@ -207,20 +207,20 @@ struct ShortcutRecorder: View {
             if let hint {
                 Text(hint).font(.caption).foregroundStyle(.orange)
             } else if shortcut.registrationFailed {
-                Text(L("無法使用，可能和其他 App 衝突")).font(.caption).foregroundStyle(.orange)
+                Text(L("Unavailable. It may conflict with another app.")).font(.caption).foregroundStyle(.orange)
             }
             Button(action: toggleRecording) {
-                Text(recording ? L("請按下快捷鍵…") : shortcut.display)
+                Text(recording ? L("Press a shortcut…") : shortcut.display)
                     .frame(minWidth: 110)
             }
-            .help(shortcut.canDisable ? L("點一下後按下新的組合（需要 ⌘、⌃ 或 ⌥）。Esc 取消，⌫ 關閉這個快捷鍵。")
-                                      : L("點一下後按下新的組合（需要 ⌘、⌃ 或 ⌥）。Esc 取消。"))
+            .help(shortcut.canDisable ? L("Click, then press a new combination (requires ⌘, ⌃, or ⌥). Esc to cancel, ⌫ to turn off this shortcut.")
+                                      : L("Click, then press a new combination (needs ⌘, ⌃, or ⌥). Esc cancels."))
             if shortcut.combo != shortcut.defaultCombo {
-                Button(L("預設")) {
+                Button(L("Default")) {
                     stop()
                     let combo = shortcut.defaultCombo
                     if GlobalShortcut.all.contains(where: { $0 !== shortcut && $0.combo == combo }) {
-                        hint = L("%@ 已被 Perspace 使用", combo.display)
+                        hint = L("%@ is already used by Perspace", combo.display)
                     } else {
                         shortcut.set(shortcut.defaultCombo)
                     }
@@ -255,14 +255,14 @@ struct ShortcutRecorder: View {
             } else if let combo = KeyCombo(event: event) {
                 if mods == .command {
                     // ⌘ plus a key (⌘C, ⌘V, ⌘Tab…) would take that shortcut away from every app
-                    hint = L("只有 ⌘ 會蓋掉其他 App 的快捷鍵，請再加一個修飾鍵")
+                    hint = L("⌘ alone would take that shortcut away from other apps. Add another modifier.")
                 } else if GlobalShortcut.all.contains(where: { $0 !== shortcut && $0.combo == combo }) {
-                    hint = L("%@ 已被 Perspace 使用", combo.display)
+                    hint = L("%@ is already used by Perspace", combo.display)
                 } else {
                     stop(apply: combo)
                 }
             } else {
-                hint = L("需要搭配 ⌘、⌃ 或 ⌥")
+                hint = L("Requires ⌘, ⌃, or ⌥")
             }
             return nil
         }
