@@ -42,4 +42,20 @@ final class WorkspaceSwitcherTests: XCTestCase {
             }
         }
     }
+
+    func testTheDropListShowsEveryWorkspaceWhenItFits() {
+        XCTAssertEqual(WorkspaceOverflowDropList.capacity(count: 3, maxHeight: 400), 3)
+    }
+
+    func testATallDropListScrollsWithinTheWindow() {
+        // The shortest window (340pt) minus the switcher row and the title bar area
+        let maxHeight: CGFloat = 340 - 40 - 52
+        for count in 2...40 {
+            let rows = WorkspaceOverflowDropList.capacity(count: count, maxHeight: maxHeight)
+            let scrolls = rows < count
+            XCTAssertLessThanOrEqual(WorkspaceOverflowDropList.height(rows: rows, arrows: scrolls), maxHeight, "\(count) workspaces")
+            XCTAssertGreaterThanOrEqual(rows, 1)
+        }
+        XCTAssertLessThan(WorkspaceOverflowDropList.capacity(count: 21, maxHeight: maxHeight), 21)
+    }
 }

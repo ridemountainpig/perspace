@@ -18,6 +18,10 @@ final class ChromeState: ObservableObject {
     @Published var tabDropWorkspaceID: UUID?
     /// A sidebar folder is being dragged over the switcher's "…": the workspaces it hides are listed above it as drop targets
     @Published var tabDragOverflowOpen = false
+    /// The list's tallest size: the window above the switcher (set when the list opens)
+    var tabDragOverflowMaxHeight: CGFloat = .infinity
+    /// The dragged folder is over the list's scroll arrow: -1 up, 1 down, 0 neither
+    @Published var tabDragOverflowScroll = 0
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -408,7 +412,13 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         }
         let movable = primaryModel.tabs.first(where: { $0.id == id })?.pinned == false
         let overOverflow = movable && WorkspaceDropAnchorView.overflowContains(point, in: window)
-        if chrome.tabDragOverflowOpen != overOverflow { chrome.tabDragOverflowOpen = overOverflow }
+        if chrome.tabDragOverflowOpen != overOverflow {
+            // Room above the switcher row (40pt) and below the title bar area
+            if overOverflow, let height = window?.contentView?.bounds.height { chrome.tabDragOverflowMaxHeight = height - 40 - 52 }
+            chrome.tabDragOverflowOpen = overOverflow
+        }
+        let scroll = overOverflow ? WorkspaceDropAnchorView.scrollStep(at: point, in: window) : 0
+        if chrome.tabDragOverflowScroll != scroll { chrome.tabDragOverflowScroll = scroll }
         if target == nil, let workspaceID = workspaceDropTarget(for: id, at: point) { target = .workspace(workspaceID) }
         // The overflow list covers the bottom of the folder list: don't reorder the rows underneath it
         if target == nil, !overOverflow, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
@@ -437,6 +447,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         tabDragTarget = nil
         chrome.tabDropWorkspaceID = nil
         chrome.tabDragOverflowOpen = false
+        chrome.tabDragOverflowScroll = 0
         primaryContent.showDropZone(nil)
         secondaryContent?.showDropZone(nil)
         insertionLine.removeFromSuperview()
@@ -1142,7 +1153,9 @@ struct WorkspaceSidebar: View {
                 .overlay(alignment: .bottomTrailing) {
                     if chrome.tabDragOverflowOpen {
                         WorkspaceOverflowDropList(workspaces: hidden.map { (WorkspaceTheme.of($1, index: $0), $1) },
-                                                  dropTargetID: chrome.tabDropWorkspaceID)
+                                                  dropTargetID: chrome.tabDropWorkspaceID,
+                                                  maxHeight: chrome.tabDragOverflowMaxHeight,
+                                                  scroll: chrome.tabDragOverflowScroll)
                             .frame(width: min(200, width - 30))
                             // Its bottom (a transparent strip that keeps the list open) overlaps the top of "…"
                             .alignmentGuide(.bottom) { $0.height + 22 }
@@ -1913,14 +1926,40 @@ enum SidebarMenuEntry {
 }
 
 /// Shown above the switcher's "…" while a sidebar folder is dragged onto it: the workspaces that didn't fit as buttons,
-/// each a drop target like the buttons (dropping moves the folder there)
+/// each a drop target like the buttons (dropping moves the folder there).
+/// When they don't all fit the window, it shows as many as fit between two arrows, and scrolls while the folder is held
+/// over an arrow (the mouse button is down, so a scroll view's wheel scrolling can't help).
 struct WorkspaceOverflowDropList: View {
     let workspaces: [(theme: WorkspaceTheme, workspace: Workspace)]
     let dropTargetID: UUID?
+    let maxHeight: CGFloat
+    /// -1 or 1 while the folder is over the up or down arrow
+    let scroll: Int
+    @State private var start = 0
+
+    static let rowHeight: CGFloat = 26
+    static let arrowHeight: CGFloat = 18
+    /// Row spacing 1pt, padding 4pt on each side
+    static func height(rows: Int, arrows: Bool) -> CGFloat {
+        let items = rows + (arrows ? 2 : 0)
+        return CGFloat(rows) * rowHeight + (arrows ? 2 * arrowHeight : 0) + CGFloat(max(0, items - 1)) + 8
+    }
+
+    /// How many rows are shown at once
+    static func capacity(count: Int, maxHeight: CGFloat) -> Int {
+        guard height(rows: count, arrows: false) > maxHeight else { return count }
+        var rows = count - 1
+        while rows > 1, height(rows: rows, arrows: true) > maxHeight { rows -= 1 }
+        return max(1, rows)
+    }
 
     var body: some View {
+        let capacity = Self.capacity(count: workspaces.count, maxHeight: maxHeight)
+        let first = min(start, workspaces.count - capacity)
+        let scrolls = capacity < workspaces.count
         VStack(alignment: .leading, spacing: 1) {
-            ForEach(workspaces, id: \.workspace.id) { theme, ws in
+            if scrolls { arrow("chevron.up", step: -1, enabled: first > 0) }
+            ForEach(workspaces[first ..< first + capacity], id: \.workspace.id) { theme, ws in
                 HStack(spacing: 7) {
                     Image(systemName: theme.symbol)
                         .font(.system(size: 11, weight: .semibold))
@@ -1933,13 +1972,14 @@ struct WorkspaceOverflowDropList: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 7)
-                .frame(height: 26)
+                .frame(height: Self.rowHeight)
                 .background(SidebarChip(active: dropTargetID == ws.id, hovering: false, radius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(theme.color, lineWidth: 1.5)
                     .opacity(dropTargetID == ws.id ? 1 : 0))
                 .background(WorkspaceDropAnchor(workspaceID: ws.id))
             }
+            if scrolls { arrow("chevron.down", step: 1, enabled: first + capacity < workspaces.count) }
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.regularMaterial))
@@ -1949,7 +1989,32 @@ struct WorkspaceOverflowDropList: View {
         .background(WorkspaceOverflowAnchor())
         .transition(.opacity)
         .animation(.easeOut(duration: 0.1), value: dropTargetID)
+        // One row at a time while the folder stays over an arrow
+        .task(id: scroll) {
+            while scroll != 0 {
+                start = min(max(0, min(start, workspaces.count - capacity) + scroll), workspaces.count - capacity)
+                do { try await Task.sleep(nanoseconds: 120_000_000) } catch { break }
+            }
+        }
     }
+
+    private func arrow(_ symbol: String, step: Int, enabled: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.secondary)
+            .opacity(enabled ? 1 : 0.3)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.arrowHeight)
+            .background(SidebarChip(active: false, hovering: enabled && scroll == step, radius: 6))
+            .background(WorkspaceScrollAnchor(step: step))
+    }
+}
+
+/// Marks a scroll arrow of the overflow drop list
+struct WorkspaceScrollAnchor: NSViewRepresentable {
+    let step: Int
+    func makeNSView(context: Context) -> WorkspaceDropAnchorView { WorkspaceDropAnchorView() }
+    func updateNSView(_ view: WorkspaceDropAnchorView, context: Context) { view.scrollStep = step }
 }
 
 /// Marks the switcher's "…" and the list above it: while a dragged folder is over either, the list stays open
@@ -1973,6 +2038,8 @@ final class WorkspaceDropAnchorView: NSView {
     var workspaceID: UUID?
     /// Marks the switcher's "…" or its drop list instead of a workspace (see WorkspaceOverflowAnchor)
     var isOverflow = false
+    /// Marks a scroll arrow of the drop list instead (see WorkspaceScrollAnchor)
+    var scrollStep = 0
     private static let all = NSHashTable<WorkspaceDropAnchorView>.weakObjects()
 
     override init(frame: NSRect) {
@@ -1988,6 +2055,14 @@ final class WorkspaceDropAnchorView: NSView {
     /// All workspace buttons in this window
     static func anchors(in window: NSWindow?) -> [WorkspaceDropAnchorView] {
         all.allObjects.filter { $0.window === window && window != nil && $0.workspaceID != nil && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The drop list's scroll arrow under point (window coordinates): -1 up, 1 down, 0 none
+    static func scrollStep(at point: NSPoint, in window: NSWindow?) -> Int {
+        all.allObjects.first {
+            $0.scrollStep != 0 && $0.window === window && window != nil && !$0.isHiddenOrHasHiddenAncestor
+                && $0.convert($0.bounds, to: nil).contains(point)
+        }?.scrollStep ?? 0
     }
 
     /// Whether point (window coordinates) is over the switcher's "…" or the list of workspaces above it
