@@ -95,8 +95,8 @@ enum DebugSnapshot {
             (2.0, { if let mw = ManagerWindowController.shared.window { shoot(mw, "shortcuts.png") } }),
             (1.5, {
                 let view = SpacePickerView(
-                    spaceLabel: L("示範桌面"), options: Store.shared.state.workspaces.prefix(2).map {
-                        .init(id: $0.id, name: $0.name, folders: $0.ownTabs.map(\.title).joined(separator: L("、")), note: nil)
+                    spaceLabel: L("Sample Desktop"), options: Store.shared.state.workspaces.prefix(2).map {
+                        .init(id: $0.id, name: $0.name, folders: $0.ownTabs.map(\.title).joined(separator: L(", ")), note: nil)
                     }, canRemember: true, onPick: { _ in }, onNew: {}, onIgnore: {}, onSnooze: {},
                     reopenShortcut: GlobalShortcut.picker.combo?.display ?? GlobalShortcut.toggle.combo?.display, onManage: {})
                 let panel = SpacePickerPanel.make(view)
@@ -107,7 +107,7 @@ enum DebugSnapshot {
             (1.5, { if let p = pickerPanel { shoot(p, "picker.png") } }),
             (0.5, {
                 pickerPanel?.close()
-                let form = NewWorkspaceForm.Model(message: L("會在目前的桌面使用，常用資料夾會固定在最上面。"))
+                let form = NewWorkspaceForm.Model(message: L("For the current desktop. Your favorite folders are pinned at the top."))
                 form.name = OnboardingModel.suggestions[0].name
                 form.symbol = OnboardingModel.suggestions[0].symbol
                 let panel = Prompt.makeNewWorkspacePanel(form)

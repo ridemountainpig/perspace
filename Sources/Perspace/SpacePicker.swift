@@ -30,18 +30,18 @@ struct SpacePickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(canRemember ? L("%@ · 選了之後會記住", spaceLabel) : L("目前無法辨識桌面，這次選擇不會被記住"))
+                Text(canRemember ? L("%@ · Your choice will be remembered", spaceLabel) : L("The desktop can't be identified right now, so this choice won't be remembered"))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(L("這個桌面要用哪個工作區？"))
+                Text(L("Which workspace for this desktop?"))
                     .font(.system(size: 16, weight: .semibold))
             }
             .padding(.horizontal, 6)
             .padding(.bottom, 12)
 
             if options.isEmpty {
-                Text(L("還沒有工作區，先新增一個。"))
+                Text(L("No workspaces yet. Add one first."))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
@@ -77,13 +77,13 @@ struct SpacePickerView: View {
             }
 
             HStack(spacing: 2) {
-                Button(action: onNew) { Label(L("新增工作區"), systemImage: "plus") }
+                Button(action: onNew) { Label(L("New Workspace"), systemImage: "plus") }
                     .keyboardShortcut(options.isEmpty ? .defaultAction : .init("n"))
-                Button(action: onManage) { Label(L("管理"), systemImage: "slider.horizontal.3") }
+                Button(action: onManage) { Label(L("Manage"), systemImage: "slider.horizontal.3") }
                 Spacer(minLength: 8)
                 if canRemember {
-                    Button(L("不要再問這個桌面"), action: onIgnore)
-                        .help(L("記住這個桌面，之後都不再詢問（可在「一般設定」重設）"))
+                    Button(L("Don't Ask Again"), action: onIgnore)
+                        .help(L("Remember for this desktop and don't ask again (can be reset in General Settings)"))
                 }
             }
             .buttonStyle(PickerTextButtonStyle())
@@ -93,12 +93,12 @@ struct SpacePickerView: View {
             Divider().padding(.horizontal, -14).padding(.top, 10)
             HStack(spacing: 14) {
                 if !options.isEmpty {
-                    KeyHint(keys: "↑↓", text: L("選擇"))
-                    KeyHint(keys: "⏎", text: L("使用"))
-                    KeyHint(keys: "⌘N", text: L("新增"))
+                    KeyHint(keys: "↑↓", text: L("Select"))
+                    KeyHint(keys: "⏎", text: L("Use"))
+                    KeyHint(keys: "⌘N", text: L("New"))
                 }
                 Spacer(minLength: 0)
-                Button(action: onSnooze) { KeyHint(keys: "esc", text: L("先略過")) }
+                Button(action: onSnooze) { KeyHint(keys: "esc", text: L("Skip for Now")) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                     .help(snoozeHelp)
@@ -130,7 +130,7 @@ struct SpacePickerView: View {
     private var scrolls: Bool { CGFloat(options.count) * 68 > 290 }
 
     private var snoozeHelp: String {
-        L("「先略過」只是先收起來，按 %@ 可以再叫出這個視窗", reopenShortcut ?? GlobalShortcut.toggle.display)
+        L("“Skip for Now” just hides this window. Press %@ to bring it back.", reopenShortcut ?? GlobalShortcut.toggle.display)
     }
 }
 

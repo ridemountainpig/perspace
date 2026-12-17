@@ -133,20 +133,20 @@ enum SpaceReader {
             } else if let o = snapshot.displayOrdinal(for: key.displayUUID) {
                 ordinal = o
             }
-            if snapshot.displayCount > 1 { return L("%@ · 桌面 %ld", displayName(for: key.displayUUID, ordinal: ordinal), index) }
+            if snapshot.displayCount > 1 { return L("%@ · Desktop %ld", displayName(for: key.displayUUID, ordinal: ordinal), index) }
         }
-        return L("桌面 %ld", index)
+        return L("Desktop %ld", index)
     }
 
     /// The display's real name (e.g. "LG HDR 4K"), easier to recognize than 「螢幕 1」 ("Display 1"). Falls back to the number if not found.
     static func displayName(for displayUUID: String, ordinal: Int) -> String {
-        guard let screen = screen(forDisplayUUID: displayUUID) else { return L("螢幕 %ld", ordinal) }
+        guard let screen = screen(forDisplayUUID: displayUUID) else { return L("Display %ld", ordinal) }
         var name = screen.localizedName
         // Tools like SwitchResX prefix the name, e.g. "SwitchResX4 - LG HDR 4K"
         if let range = name.range(of: " - ") { name = String(name[range.upperBound...]) }
-        if name.isEmpty { return L("螢幕 %ld", ordinal) }
+        if name.isEmpty { return L("Display %ld", ordinal) }
         // Append a number when two displays are the same model
         let same = NSScreen.screens.filter { $0.localizedName == screen.localizedName }.count
-        return same > 1 ? L("%@（%ld）", name, ordinal) : name
+        return same > 1 ? L("%@ (%ld)", name, ordinal) : name
     }
 }

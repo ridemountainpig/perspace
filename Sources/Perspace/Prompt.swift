@@ -70,16 +70,16 @@ enum Prompt {
         panel.becomesKeyOnlyIfNeeded = false
         panel.contentViewController = host
         panel.setContentSize(host.sizeThatFits(in: NSSize(width: NewWorkspaceForm.width, height: 2000)))
-        panel.title = L("新增工作區")
+        panel.title = L("New Workspace")
         return panel
     }
 
-    static func text(_ title: String, message: String = "", initial: String = "", ok: String = L("確定")) -> String? {
+    static func text(_ title: String, message: String = "", initial: String = "", ok: String = L("OK")) -> String? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: ok)
-        alert.addButton(withTitle: L("取消"))
+        alert.addButton(withTitle: L("Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         field.stringValue = initial
         alert.accessoryView = field
@@ -94,7 +94,7 @@ enum Prompt {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: ok)
-        alert.addButton(withTitle: L("取消"))
+        alert.addButton(withTitle: L("Cancel"))
         return runModal(alert) == .alertFirstButtonReturn
     }
 
@@ -114,7 +114,7 @@ enum Prompt {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = multiple
-        panel.prompt = L("加入")
+        panel.prompt = L("Add")
         return runModal(panel) == .OK ? panel.urls : []
     }
 
@@ -124,7 +124,7 @@ enum Prompt {
         let alert = NSAlert()
         alert.messageText = title
         alert.addButton(withTitle: ok)
-        alert.addButton(withTitle: L("取消"))
+        alert.addButton(withTitle: L("Cancel"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
         field.stringValue = initial
         alert.accessoryView = field
@@ -148,11 +148,11 @@ enum Prompt {
     /// Enter a folder path (supports ~ and Tab completion). Asks whether to create the folder if it doesn't exist; 「瀏覽…」 ("Browse…") is also available.
     static func folderPath(initial: String = "~/") -> URL? {
         let alert = NSAlert()
-        alert.messageText = L("加入資料夾")
-        alert.informativeText = L("輸入資料夾路徑，按 Tab 可以自動補完。資料夾不存在時可以直接建立。")
-        alert.addButton(withTitle: L("加入"))
-        alert.addButton(withTitle: L("取消"))
-        alert.addButton(withTitle: L("瀏覽…"))
+        alert.messageText = L("Add Folder")
+        alert.informativeText = L("Enter a folder path. Press Tab to autocomplete. If the folder doesn't exist, you can create it.")
+        alert.addButton(withTitle: L("Add"))
+        alert.addButton(withTitle: L("Cancel"))
+        alert.addButton(withTitle: L("Browse…"))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         field.stringValue = initial
         field.placeholderString = "~/Development/my-project"
@@ -171,17 +171,17 @@ enum Prompt {
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
                 guard isDir.boolValue else {
-                    info(L("「%@」不是資料夾", raw))
+                    info(L("“%@” is not a folder", raw))
                     return nil
                 }
                 return url
             }
-            guard confirm(L("「%@」不存在", (url.path as NSString).abbreviatingWithTildeInPath), message: L("要建立這個資料夾嗎？"), ok: L("建立")) else { return nil }
+            guard confirm(L("“%@” doesn't exist", (url.path as NSString).abbreviatingWithTildeInPath), message: L("Do you want to create this folder?"), ok: L("Create")) else { return nil }
             do {
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
                 return url
             } catch {
-                info(L("無法建立資料夾"), message: error.localizedDescription)
+                info(L("Couldn't Create Folder"), message: error.localizedDescription)
                 return nil
             }
         case .alertThirdButtonReturn:
@@ -226,14 +226,14 @@ struct NewWorkspaceForm: View {
                 WorkspaceBadge(theme: WorkspaceTheme(hex: model.colorHex, strength: 0.5, symbol: model.symbol), size: 40)
                     .animation(.easeOut(duration: 0.15), value: model.colorHex)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("新增工作區")).font(.system(size: 15, weight: .semibold))
+                    Text(L("New Workspace")).font(.system(size: 15, weight: .semibold))
                     Text(model.message).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                TextField(L("工作區名稱"), text: $model.name)
+                TextField(L("Workspace Name"), text: $model.name)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14, weight: .semibold))
                     .padding(.horizontal, 10)
@@ -271,9 +271,9 @@ struct NewWorkspaceForm: View {
 
             HStack {
                 Spacer()
-                Button(L("取消")) { model.onDone(nil) }
+                Button(L("Cancel")) { model.onDone(nil) }
                     .keyboardShortcut(.cancelAction)
-                Button(L("建立")) {
+                Button(L("Create")) {
                     model.onDone(NewWorkspaceInput(name: model.trimmedName, colorHex: model.colorHex, symbol: model.symbol))
                 }
                 .keyboardShortcut(.defaultAction)

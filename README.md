@@ -126,7 +126,7 @@ SF_SELFTEST=/path/to/scratch/folder .build/debug/Perspace
 | `scripts/make-app.sh` | Builds and packages `build/Perspace.app` |
 | `scripts/package-release.sh` | Builds a release zip (optionally signed and notarized) |
 
-UI strings are written in Traditional Chinese and used as localization keys (`L("…")`); English, Simplified Chinese, and Japanese translations live in `Resources/Localization`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+UI strings are written in English and used as localization keys (`L("…")`); Traditional Chinese, Simplified Chinese, and Japanese translations live in `Resources/Localization`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Contributing
 

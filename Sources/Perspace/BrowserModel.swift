@@ -33,10 +33,10 @@ enum SortKey: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return L("名稱")
-        case .modified: return L("修改日期")
-        case .size: return L("大小")
-        case .kind: return L("種類")
+        case .name: return L("Name")
+        case .modified: return L("Date Modified")
+        case .size: return L("Size")
+        case .kind: return L("Kind")
         }
     }
 }
@@ -897,7 +897,7 @@ final class BrowserModel: ObservableObject {
         // There are few distinct kinds: rank the distinct kinds first, then comparisons only compare integers
         var kindRanks: [String: Int] = [:]
         // Folders display the kind 「檔案夾」 ("Folder"), so sorting must use the same word, or folders end up in odd positions
-        let folderKind = L("檔案夾")
+        let folderKind = L("Folder")
         func kindOf(_ item: FileItem) -> String { item.location ?? (item.isDirectory ? folderKind : item.kind) }
         if key == .kind {
             let kinds = Set(items.map(kindOf)).map { $0 as NSString }
@@ -1350,7 +1350,7 @@ final class BrowserModel: ObservableObject {
                 completion?(url)
             }
         } catch {
-            Prompt.info(L("無法建立資料夾"), message: error.localizedDescription)
+            Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
         }
     }
 
@@ -1360,14 +1360,14 @@ final class BrowserModel: ObservableObject {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != url.lastPathComponent else { return false }
         guard !name.contains("/"), !name.hasPrefix(".") || showHidden else {
-            Prompt.info(name.contains("/") ? L("名稱不能包含「/」") : L("以「.」開頭的名稱會變成隱藏檔案"),
-                        message: name.contains("/") ? "" : L("如果要建立隱藏檔案，請先開啟「顯示隱藏檔案」（⇧⌘.）。"))
+            Prompt.info(name.contains("/") ? L("Names can't contain “/”") : L("Names that begin with “.” become hidden files"),
+                        message: name.contains("/") ? "" : L("To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first."))
             return false
         }
         let target = url.deletingLastPathComponent().appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: target.path),
            target.path.lowercased() != url.path.lowercased() {
-            Prompt.info(L("已經有名為「%@」的項目", name), message: L("請換一個名稱。"))
+            Prompt.info(L("An item named “%@” already exists", name), message: L("Please choose a different name."))
             return false
         }
         do {
@@ -1379,7 +1379,7 @@ final class BrowserModel: ObservableObject {
             }
             return true
         } catch {
-            Prompt.info(L("無法重新命名"), message: error.localizedDescription)
+            Prompt.info(L("Couldn't Rename"), message: error.localizedDescription)
             return false
         }
     }

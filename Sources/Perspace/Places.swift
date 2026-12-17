@@ -132,8 +132,8 @@ final class PlacesMonitor: ObservableObject {
             } catch {
                 DispatchQueue.main.async {
                     // Include the reason the system gave: it isn't always a file in use (could be permissions or a network issue)
-                    Prompt.info(L("無法退出「%@」", place.name),
-                                message: L("可能有 App 正在使用這個磁碟上的檔案。關掉那些檔案後再試一次。")
+                    Prompt.info(L("Couldn't Eject “%@”", place.name),
+                                message: L("An app may be using files on this disk. Close those files and try again.")
                                     + "\n\n" + error.localizedDescription)
                 }
             }

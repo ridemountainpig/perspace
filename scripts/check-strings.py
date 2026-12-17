@@ -14,6 +14,10 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 KEY = re.compile(r'\bL\("((?:[^"\\]|\\.)*)"')
 ENTRY = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;\s*$')
 SPEC = re.compile(r"%(?:\d+\$)?(@|ld|d|lld|\.\d*f|f)")
+# English is the development language: a key is its English text. When the same English text needs different
+# translations, the key gets a context suffix, e.g. "Open [status]", and en.lproj maps it back to the English text.
+CONTEXT = re.compile(r" \[[a-z ]+\]$")
+CJK = re.compile(r"[\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]")
 
 
 def source_keys():
@@ -35,16 +39,20 @@ def main():
         with open(os.path.join(ROOT, "Resources/Localization/keys.json"), "w", encoding="utf-8") as f:
             json.dump(keys, f, ensure_ascii=False, indent=0)
     problems = 0
+    for k in keys:
+        if CJK.search(k):
+            print(f"Key is not English: {k}")
+            problems += 1
     for path in sorted(glob.glob(os.path.join(ROOT, "Resources/Localization/*.lproj/Localizable.strings"))):
         lang = os.path.basename(os.path.dirname(path)).replace(".lproj", "")
-        if lang == "zh-Hant":
-            continue  # Development language: the key is the source text
         table = {}
         for line in open(path, encoding="utf-8"):
             m = ENTRY.match(line)
             if m:
                 table[m.group(1)] = m.group(2)
-        missing = [k for k in keys if k not in table]
+        # Development language: the key is the English text, so only keys with a context suffix need an entry
+        required = [k for k in keys if CONTEXT.search(k)] if lang == "en" else keys
+        missing = [k for k in required if k not in table]
         unused = [k for k in table if k not in keys]
         bad = [k for k in keys if k in table and specs(k) != specs(table[k])]
         for k in missing:
@@ -54,7 +62,7 @@ def main():
         for k in unused:
             print(f"[{lang}] Unused (can be removed): {k}")
         problems += len(missing) + len(bad)
-        print(f"[{lang}] {len(keys) - len(missing)}/{len(keys)} translated")
+        print(f"[{lang}] {len(required) - len(missing)}/{len(required)} translated")
     sys.exit(1 if problems else 0)
 
 

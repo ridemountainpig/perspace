@@ -405,7 +405,7 @@ private enum Curve {
 
 /// The 4th illustrated desktop (when the user has 4 or more desktops)
 private var extraDesk: IntroDesk {
-    IntroDesk(name: L("學習"), hex: WorkspaceTheme.presets[4].hex, symbol: "graduationcap.fill",
+    IntroDesk(name: L("Study"), hex: WorkspaceTheme.presets[4].hex, symbol: "graduationcap.fill",
               folders: ["Courses", "Papers", "Notes"], wallpaper: IntroDesk.wallpapers[3])
 }
 
@@ -465,7 +465,7 @@ private struct IntroStage: View {
             // "桌面 N" (Desktop N) labels above Mission Control
             ForEach(0..<scene.deskCount, id: \.self) { i in
                 let rect = scene.planeRect(i, camera)
-                Text(L("桌面 %ld", model.labelStart + i + 1))
+                Text(L("Desktop %ld", model.labelStart + i + 1))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.92))
                     .shadow(color: .black.opacity(0.4), radius: 4)
@@ -567,11 +567,11 @@ private struct IntroStage: View {
     /// The caption for each scene: (start, end, text). Only one line shows at a time.
     private var captions: [(Double, Double, String)] {
         [
-            (T.zoomOut + 0.7, T.drops + 0.15, L("你的 Mac 有好幾個桌面")),
-            (T.drops + 0.35, T.pushIn + 0.05, L("每個桌面，都有自己的一組資料夾")),
-            (T.pushIn + 0.4, T.reboot + 0.05, L("切到哪個桌面，那份工作就在那裡。")),
-            (T.reboot + 0.3, T.hotkey + 0.05, L("重開機也不用重新整理，叫出來就是原本的樣子")),
-            (T.hotkey + 0.25, T.morph + 0.1, L("在任何桌面按 %@，隨時叫出或收起", GlobalShortcut.toggle.display)),
+            (T.zoomOut + 0.7, T.drops + 0.15, L("Your Mac has several desktops")),
+            (T.drops + 0.35, T.pushIn + 0.05, L("Every desktop gets its own set of folders")),
+            (T.pushIn + 0.4, T.reboot + 0.05, L("Switch desktops, and your work is right there.")),
+            (T.reboot + 0.3, T.hotkey + 0.05, L("Even after a restart, bring it up and it's all as you left it")),
+            (T.hotkey + 0.25, T.morph + 0.1, L("Press %@ on any desktop to show or hide it", GlobalShortcut.toggle.display)),
         ]
     }
 
@@ -619,7 +619,7 @@ private struct IntroStage: View {
                     Capsule().fill(Color.white.opacity(0.9)).frame(width: max(5, 180 * bar))
                 }
                 .frame(width: 180, height: 5)
-                Text(L("重新開機中…"))
+                Text(L("Restarting…"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -641,7 +641,7 @@ private struct IntroStage: View {
                 .font(.system(size: 20, weight: .semibold))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.white, Color(red: 0.2, green: 0.74, blue: 0.4))
-            Text(L("已自動還原"))
+            Text(L("Restored automatically"))
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color(white: 0.15))
         }
@@ -756,7 +756,7 @@ private struct IntroStage: View {
                     Text("Perspace")
                         .font(.system(size: 54, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                    Text(L("每個桌面，一個工作區。"))
+                    Text(L("One workspace for every desktop."))
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white.opacity(0.72))
                 }
@@ -774,7 +774,7 @@ private struct IntroStage: View {
     private func skipHint(t: Double) -> some View {
         Button(action: onSkip) {
             HStack(spacing: 8) {
-                Text(L("略過"))
+                Text(L("Skip"))
                 Text("esc")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 6)
