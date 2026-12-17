@@ -1245,7 +1245,11 @@ struct WorkspaceSidebar: View {
             let others = store.state.workspaces.filter { $0.id != workspaceID }
             if !others.isEmpty {
                 items.append(.submenu(L("移到工作區"), others.map { ws -> SidebarMenuEntry in
-                    .item(ws.name) { chrome.moveTab(tab.id, ws.id) }
+                    // Each workspace's own icon in its color, as on the buttons at the bottom of the sidebar
+                    let theme = WorkspaceTheme.of(id: ws.id)
+                    let icon = NSImage(systemSymbolName: theme.symbol, accessibilityDescription: nil)?
+                        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [theme.nsColor]))
+                    return .item(ws.name, image: icon) { chrome.moveTab(tab.id, ws.id) }
                 }))
             }
             items.append(.item(L("從工作區移除")) { model.closeTab(tab.id) })
@@ -1726,7 +1730,7 @@ struct SidebarRowDragArea: NSViewRepresentable {
 }
 
 enum SidebarMenuEntry {
-    case item(String, () -> Void)
+    case item(String, image: NSImage? = nil, () -> Void)
     case submenu(String, [SidebarMenuEntry])
     case separator
 
@@ -1735,7 +1739,10 @@ enum SidebarMenuEntry {
         menu.autoenablesItems = false
         for entry in entries {
             switch entry {
-            case .item(let title, let action): menu.addItem(ClosureMenuItem(title, handler: action))
+            case .item(let title, let image, let action):
+                let item = ClosureMenuItem(title, handler: action)
+                item.image = image
+                menu.addItem(item)
             case .submenu(let title, let children):
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 item.submenu = Self.menu(children)
