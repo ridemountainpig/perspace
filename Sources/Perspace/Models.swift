@@ -16,6 +16,11 @@ struct FolderTab: Codable, Identifiable, Equatable {
     /// other folders, never closed for going unused, and named after the folder it starts at, with a way back there.
     /// The workspace's other folders are temporary, like a browser's ordinary tabs. Unused (false) for pinned favorites.
     var kept = false
+    /// A name the user gave it in the sidebar (nil: named after its folder). Not for pinned favorites.
+    var customName: String?
+    /// An icon the user picked for it in the sidebar (SF Symbol name; nil: the folder's own icon). Not for pinned favorites,
+    /// whose icon is AppState.favoriteSymbols.
+    var symbol: String?
     /// Last time the folder was selected or browsed in (for closing folders that haven't been used in a while).
     /// nil: not recorded yet, e.g. settings from before this was kept; it then counts as used at the next check.
     var lastUsed: Date?
@@ -28,7 +33,9 @@ struct FolderTab: Codable, Identifiable, Equatable {
 
     /// Name in the sidebar and menus: a pinned folder (favorite or pinned in the workspace) keeps the name it was pinned at;
     /// a temporary folder is named after wherever it is now, like a browser tab
-    var title: String { anchored ? rootTitle : Self.name(of: currentPath) }
+    var title: String { customName ?? folderTitle }
+    /// The name it would have without a custom one
+    var folderTitle: String { anchored ? rootTitle : Self.name(of: currentPath) }
     /// Named after the folder it starts at, which it can always go back to: pinned favorites and folders pinned in a workspace
     var anchored: Bool { pinned || kept }
     var rootTitle: String { Self.name(of: rootPath) }
@@ -75,6 +82,9 @@ struct Workspace: Codable, Identifiable, Equatable {
                 var tab = rest.remove(at: i)
                 tab.pinned = true
                 tab.kept = false
+                // A favorite looks the same in every workspace: its icon is AppState.favoriteSymbols
+                tab.customName = nil
+                tab.symbol = nil
                 pinnedTabs.append(tab)
             } else {
                 pinnedTabs.append(FolderTab(path: path, pinned: true))
@@ -95,6 +105,19 @@ struct Workspace: Codable, Identifiable, Equatable {
             activeTabID = splitTabID ?? tabs.first?.id
             splitTabID = nil
         }
+    }
+
+    /// Names a folder in the sidebar (like renaming a pinned tab in Arc); nil, empty, or its folder's own name goes back to that
+    mutating func setCustomName(_ id: UUID, _ name: String?) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned else { return }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        tabs[i].customName = trimmed.isEmpty || trimmed == tabs[i].folderTitle ? nil : trimmed
+    }
+
+    /// Picks a folder's sidebar icon (SF Symbol name); nil goes back to the folder's own icon
+    mutating func setSymbol(_ id: UUID, _ symbol: String?) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned else { return }
+        tabs[i].symbol = symbol
     }
 
     /// The folders pinned in this workspace (below the favorites)
@@ -562,6 +585,8 @@ extension FolderTab {
         selection = c.lenient([String].self, forKey: .selection) ?? []
         pinned = c.lenient(Bool.self, forKey: .pinned) ?? false
         kept = c.lenient(Bool.self, forKey: .kept) ?? false
+        customName = c.lenient(String.self, forKey: .customName)
+        symbol = c.lenient(String.self, forKey: .symbol)
         lastUsed = c.lenient(Date.self, forKey: .lastUsed)
     }
 }

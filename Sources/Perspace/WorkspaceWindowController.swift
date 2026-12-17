@@ -22,6 +22,8 @@ final class ChromeState: ObservableObject {
     var tabDragOverflowMaxHeight: CGFloat = .infinity
     /// The dragged folder is over the list's scroll arrow: -1 up, 1 down, 0 neither
     @Published var tabDragOverflowScroll = 0
+    /// The sidebar folder whose icon picker is open (from its menu's 「更換圖示…」 ("Change Icon…"))
+    @Published var iconPickerTabID: UUID?
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -1000,7 +1002,9 @@ final class SidebarStoreObserver: ObservableObject {
         struct Meta: Equatable {
             var id: UUID, name: String, colorHex: String?, tintStrength: Double?, symbol: String?, transparency: Double?
         }
-        struct Tab: Equatable { var id: UUID, rootPath: String, currentPath: String, pinned: Bool, kept: Bool }
+        struct Tab: Equatable {
+            var id: UUID, rootPath: String, currentPath: String, pinned: Bool, kept: Bool, customName: String?, symbol: String?
+        }
         var favorites: [String]
         var favoriteSymbols: [String: String]
         var workspaces: [Meta]
@@ -1018,7 +1022,8 @@ final class SidebarStoreObserver: ObservableObject {
             let ws = state.workspace(workspaceID, view: viewID)
             activeTabID = ws?.activeTabID
             splitTabID = ws?.splitTabID
-            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned, kept: $0.kept) } ?? []
+            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned, kept: $0.kept,
+                                   customName: $0.customName, symbol: $0.symbol) } ?? []
         }
     }
 
@@ -1349,7 +1354,10 @@ struct WorkspaceSidebar: View {
                 if !isActive { (chrome.focusedModel ?? model).resetTab(tab.id) }
             },
             onClose: { model.closeTab(tab.id) },
-            menu: { folderMenu(tab, isActive: isActive, splitOpen: splitOpen) })
+            menu: { folderMenu(tab, isActive: isActive, splitOpen: splitOpen) },
+            pickingIcon: Binding(get: { chrome.iconPickerTabID == tab.id },
+                                 set: { if !$0, chrome.iconPickerTabID == tab.id { chrome.iconPickerTabID = nil } }),
+            onPickIcon: { model.setTabSymbol(tab.id, $0); chrome.iconPickerTabID = nil })
     }
 
     /// Context menu for folder rows. Shown from the row's own NSView (not SwiftUI's contextMenu),
@@ -1376,6 +1384,16 @@ struct WorkspaceSidebar: View {
             items.append(.item(L("Remove from Favorite Folders")) { store.removeFavorite(tab.rootPath) })
         } else {
             let workspaceID = model.workspaceID, viewID = model.viewID
+            // Like renaming a tab in Arc: many folders are called src or assets, and the sidebar can't tell them apart
+            items.append(.item(L("Rename Tab…")) { renameTab(tab) })
+            items.append(.item(L("Change Icon…")) { chrome.iconPickerTabID = tab.id })
+            if tab.customName != nil || tab.symbol != nil {
+                items.append(.item(L("Use Folder Name and Icon")) {
+                    model.renameTab(tab.id, to: nil)
+                    model.setTabSymbol(tab.id, nil)
+                })
+            }
+            items.append(.separator)
             // Like Arc's pinned tabs: stays in this workspace (never closed for going unused) and keeps its name
             if tab.kept {
                 items.append(.item(L("Unpin from This Workspace")) { model.setKept(tab.id, false) })
@@ -1396,6 +1414,20 @@ struct WorkspaceSidebar: View {
             items.append(.item(L("Remove from Workspace")) { model.closeTab(tab.id) })
         }
         return items
+    }
+}
+
+extension WorkspaceSidebar {
+    /// Asks for a new sidebar name in a sheet on this window; the folder itself isn't renamed
+    fileprivate func renameTab(_ tab: FolderTab) {
+        let model = self.model
+        let rename: (String) -> Void = { model.renameTab(tab.id, to: $0) }
+        guard let window = NSApp.keyWindow else {
+            if let name = Prompt.text(L("Rename Tab"), message: L("Only the name in the sidebar changes; the folder keeps its name."),
+                                      initial: tab.title, ok: L("Rename")) { rename(name) }
+            return
+        }
+        Prompt.textSheet(on: window, title: L("Rename Tab"), initial: tab.title, ok: L("Rename"), completion: rename)
     }
 }
 
@@ -1625,18 +1657,32 @@ struct SidebarFolderRow: View {
     var onReturn: () -> Void = {}
     let onClose: () -> Void
     var menu: () -> [SidebarMenuEntry] = { [] }
+    /// Its icon picker is open (chosen from its menu)
+    var pickingIcon: Binding<Bool> = .constant(false)
+    var onPickIcon: (String?) -> Void = { _ in }
     @State private var hovering = false
     /// Context menu open: highlight this row with the same rounded background as hover
     @State private var menuOpen = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: namePath)))
-                .resizable()
-                .frame(width: 18, height: 18)
+            Group {
+                if let symbol = tab.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: namePath)))
+                        .resizable()
+                }
+            }
+            .frame(width: 18, height: 18)
+            .popover(isPresented: pickingIcon, arrowEdge: .trailing) {
+                FolderSymbolGrid(selected: tab.symbol, canReset: tab.symbol != nil, onPick: onPickIcon)
+            }
             VStack(alignment: .leading, spacing: 0) {
-                // Same display name as the path at the top of the file area (e.g. 「下載項目」, "Downloads")
-                Text(FolderPicker.displayName(namePath))
+                // Same display name as the path at the top of the file area (e.g. 「下載項目」, "Downloads"), unless it was renamed
+                Text(tab.customName ?? FolderPicker.displayName(namePath))
                     .font(.system(size: 13, weight: isActive ? .medium : .regular))
                     .lineLimit(1)
                 if wandered {
@@ -1959,7 +2005,7 @@ struct SidebarRowDragArea: NSViewRepresentable {
 
     func updateNSView(_ view: SidebarRowHandle, context: Context) {
         view.tabID = tab?.id
-        view.title = tab.map { FolderPicker.displayName($0.anchored ? $0.rootPath : $0.currentPath) } ?? ""
+        view.title = tab.map { $0.customName ?? FolderPicker.displayName($0.anchored ? $0.rootPath : $0.currentPath) } ?? ""
         view.iconPath = tab?.rootPath ?? ""
         view.trailingInset = trailingInset
         view.onClick = onClick
