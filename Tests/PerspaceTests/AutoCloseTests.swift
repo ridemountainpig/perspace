@@ -89,13 +89,49 @@ final class AutoCloseTests: XCTestCase {
         s.closeTab(a.tabs[3].id, in: a.id, at: now)
         s.closeTab(b.tabs[0].id, in: b.id, at: now)
 
-        let last = try XCTUnwrap(s.takeClosedFolder(for: a.id, at: now))
-        XCTAssertEqual(last.rootPath, "/recent", "The most recently closed folder of this workspace, not another's")
-        XCTAssertEqual(last.lastUsed, now)
-        let picked = try XCTUnwrap(s.takeClosedFolder(a.tabs[2].id, for: a.id, at: now))
-        XCTAssertEqual(picked.currentPath, "/old/sub")
-        XCTAssertNil(s.takeClosedFolder(for: a.id, at: now))
+        let last = try XCTUnwrap(s.reopenClosedFolder(in: a.id, at: now))
+        let reopened = try XCTUnwrap(s.workspace(a.id)?.tabs.first { $0.id == last })
+        XCTAssertEqual(reopened.rootPath, "/recent", "The most recently closed folder of this workspace, not another's")
+        XCTAssertEqual(reopened.lastUsed, now)
+        XCTAssertEqual(s.workspace(a.id)?.activeTabID, last, "It's shown")
+        let picked = try XCTUnwrap(s.reopenClosedFolder(a.tabs[2].id, in: a.id, at: now))
+        XCTAssertEqual(s.workspace(a.id)?.tabs.first { $0.id == picked }?.currentPath, "/old/sub")
+        XCTAssertNil(s.reopenClosedFolder(in: a.id, at: now))
         XCTAssertEqual(s.recentlyClosed.map(\.tab.rootPath), ["/b"])
+    }
+
+    func testEachWindowGetsItsOwnPlaceBack() throws {
+        var (s, a) = state(hours: nil)
+        let old = a.tabs[2]
+        var v1 = WorkspaceView(copying: a), v2 = WorkspaceView(copying: a)
+        v1.positions[2].currentPath = "/old/v1"
+        v1.positions[2].backStack = ["/old"]
+        v2.positions[2].currentPath = "/old/v2"
+        s.views = [v1, v2]
+
+        XCTAssertTrue(s.closeTab(old.id, in: a.id, view: v1.id, at: now))
+        XCTAssertEqual(s.recentlyClosed.first?.tab.currentPath, "/old/sub", "The workspace's own place is kept")
+        XCTAssertFalse(s.views.contains { $0.positions.contains { $0.tabID == old.id } })
+
+        let id = try XCTUnwrap(s.reopenClosedFolder(in: a.id, view: v2.id, at: now))
+        XCTAssertEqual(s.workspace(a.id)?.tabs.first { $0.id == id }?.currentPath, "/old/sub")
+        XCTAssertEqual(s.workspace(a.id, view: v1.id)?.tabs.first { $0.id == id }?.currentPath, "/old/v1")
+        XCTAssertEqual(s.workspace(a.id, view: v1.id)?.tabs.first { $0.id == id }?.backStack, ["/old"])
+        XCTAssertEqual(s.workspace(a.id, view: v2.id)?.tabs.first { $0.id == id }?.currentPath, "/old/v2")
+        XCTAssertEqual(s.workspace(a.id, view: v2.id)?.activeTabID, id, "Shown in the window that reopened it")
+        XCTAssertEqual(s.workspace(a.id, view: v1.id)?.activeTabID, a.tabs[1].id, "Not in the others")
+    }
+
+    func testOtherWindowsShowingAClosedFolderMoveOffItForGood() throws {
+        var (s, a) = state(hours: nil)
+        var view = WorkspaceView(copying: a)
+        view.activeTabID = a.tabs[2].id
+        s.views = [view]
+        XCTAssertTrue(s.closeTab(a.tabs[2].id, in: a.id, at: now))
+        XCTAssertNotEqual(s.views.first?.activeTabID, a.tabs[2].id)
+        s.reopenClosedFolder(in: a.id, at: now)
+        XCTAssertNotEqual(s.workspace(a.id, view: view.id)?.activeTabID, a.tabs[2].id,
+                          "Reopened elsewhere, it doesn't take over that window again")
     }
 
     func testRecentlyClosedIsCappedAndForgetsDeletedWorkspaces() {

@@ -163,6 +163,7 @@ final class Store: ObservableObject {
         update { s in
             s.workspaces.removeAll { $0.id == id }
             s.bindings.removeAll { $0.workspaceID == id }
+            s.recentlyClosed.removeAll { $0.workspaceID == id }
             s.pruneViews(keeping: openViewIDs)
         }
     }

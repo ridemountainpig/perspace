@@ -118,10 +118,33 @@ struct Workspace: Codable, Identifiable, Equatable {
 
 /// A folder taken out of a workspace (by hand or because it went unused), kept so it can be reopened (⇧⌘T)
 struct ClosedFolder: Codable, Equatable, Identifiable {
+    /// The folder as the workspace itself had it
     var tab: FolderTab
     var workspaceID: UUID
     var closedAt: Date
+    /// Where each further desktop's window had browsed to in it, so each gets its own place back on reopening
+    var viewPositions: [ViewPlace] = []
     var id: UUID { tab.id }
+
+    struct ViewPlace: Codable, Equatable {
+        var viewID: UUID
+        var position: TabPosition
+    }
+
+    init(tab: FolderTab, workspaceID: UUID, closedAt: Date, viewPositions: [ViewPlace] = []) {
+        self.tab = tab
+        self.workspaceID = workspaceID
+        self.closedAt = closedAt
+        self.viewPositions = viewPositions
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tab = try c.decode(FolderTab.self, forKey: .tab)
+        workspaceID = try c.decode(UUID.self, forKey: .workspaceID)
+        closedAt = c.lenient(Date.self, forKey: .closedAt) ?? Date()
+        viewPositions = c.lenient(LossyArray<ViewPlace>.self, forKey: .viewPositions)?.elements ?? []
+    }
 }
 
 /// Clues used to identify a macOS desktop (Space).
@@ -275,32 +298,78 @@ extension AppState {
 
     // MARK: Closing and reopening folders
 
-    /// Keeps a closed folder for reopening (pinned favorites aren't closed this way, so they aren't kept)
-    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, at now: Date = Date()) {
-        guard !tab.pinned else { return }
-        recentlyClosed.removeAll { $0.id == tab.id }
-        recentlyClosed.insert(ClosedFolder(tab: tab, workspaceID: workspaceID, closedAt: FolderTab.stamp(now)), at: 0)
-        if recentlyClosed.count > Self.recentlyClosedLimit { recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit) }
-    }
-
-    /// Takes one of a workspace's own folders out, as the given window sees it, and keeps it for reopening
+    /// Takes one of a workspace's own folders out and keeps it for reopening, with the place every window had in it
+    /// (pinned favorites aren't closed this way). The workspace's other windows store where they are now,
+    /// so they don't jump back to the folder should it be reopened later.
     @discardableResult
     mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Bool {
-        guard let tab = workspace(workspaceID, view: viewID)?.tabs.first(where: { $0.id == tabID }), !tab.pinned else { return false }
+        guard let tab = workspaces.first(where: { $0.id == workspaceID })?.tabs.first(where: { $0.id == tabID }),
+              !tab.pinned else { return false }
+        let places = views.filter { $0.workspaceID == workspaceID }.compactMap { v in
+            v.positions.first { $0.tabID == tabID }.map { ClosedFolder.ViewPlace(viewID: v.id, position: $0) }
+        }
         updateWorkspace(workspaceID, view: viewID) { $0.removeTab(tabID) }
-        recordClosed(tab, from: workspaceID, at: now)
+        settleViews(of: workspaceID)
+        recordClosed(tab, from: workspaceID, places: places, at: now)
         return true
     }
 
-    /// Takes a closed folder of this workspace off the list to reopen it: the one with this id, or the most recently closed one.
-    /// It comes back where it was, with its history, counted as used now.
-    mutating func takeClosedFolder(_ id: UUID? = nil, for workspaceID: UUID, at now: Date = Date()) -> FolderTab? {
-        guard let i = recentlyClosed.firstIndex(where: { $0.workspaceID == workspaceID && (id == nil || $0.id == id) }) else { return nil }
-        var tab = recentlyClosed.remove(at: i).tab
+    /// Keeps a closed folder for reopening, newest first, up to recentlyClosedLimit
+    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date()) {
+        guard !tab.pinned else { return }
+        recentlyClosed.removeAll { $0.id == tab.id }
+        recentlyClosed.insert(ClosedFolder(tab: tab, workspaceID: workspaceID, closedAt: FolderTab.stamp(now), viewPositions: places), at: 0)
+        if recentlyClosed.count > Self.recentlyClosedLimit { recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit) }
+    }
+
+    /// Stores each of a workspace's further windows as it now sees the workspace, dropping folders that left it
+    mutating func settleViews(of workspaceID: UUID) {
+        guard let ws = workspaces.first(where: { $0.id == workspaceID }) else { return }
+        for v in views.indices where views[v].workspaceID == workspaceID {
+            var seen = ws
+            views[v].apply(to: &seen)
+            views[v].take(from: seen)
+        }
+    }
+
+    /// Brings back a closed folder of this workspace (the one with this id, or the most recently closed one) and shows it
+    /// in the given window's pane. It comes back where it was, in every window that had it, counted as used now.
+    /// Returns the folder's id, or nil when there was nothing to reopen.
+    @discardableResult
+    mutating func reopenClosedFolder(_ id: UUID? = nil, in workspaceID: UUID, view viewID: UUID? = nil,
+                                     select key: WritableKeyPath<Workspace, UUID?> = \.activeTabID, at now: Date = Date()) -> UUID? {
+        guard let w = workspaces.firstIndex(where: { $0.id == workspaceID }),
+              let i = recentlyClosed.firstIndex(where: { $0.workspaceID == workspaceID && (id == nil || $0.id == id) }) else { return nil }
+        let closed = recentlyClosed.remove(at: i)
+        var tab = closed.tab
         // Already open again some other way (shouldn't happen): reopen it as a separate folder
         if workspaces.contains(where: { $0.tabs.contains { $0.id == tab.id } }) { tab.id = UUID() }
         tab.lastUsed = FolderTab.stamp(now)
-        return tab
+        let places = Dictionary(closed.viewPositions.map { ($0.viewID, $0.position) }, uniquingKeysWith: { first, _ in first })
+        // The window reopening it sees its own place; the workspace keeps the shared one
+        var shown = tab
+        if let viewID, let p = places[viewID] {
+            shown.currentPath = p.currentPath
+            shown.backStack = p.backStack
+            shown.forwardStack = p.forwardStack
+            shown.selection = p.selection
+        }
+        let tabID = tab.id
+        updateWorkspace(workspaceID, view: viewID) { ws in
+            ws.tabs.append(shown)
+            ws[keyPath: key] = tabID
+        }
+        if viewID != nil, let t = workspaces[w].tabs.firstIndex(where: { $0.id == tabID }) {
+            workspaces[w].tabs[t] = tab
+        }
+        // Every other window that had it gets its place back
+        for v in views.indices where views[v].workspaceID == workspaceID && views[v].id != viewID {
+            guard var p = places[views[v].id] else { continue }
+            p.tabID = tabID
+            views[v].positions.removeAll { $0.tabID == tabID }
+            views[v].positions.append(p)
+        }
+        return tabID
     }
 
     /// Closes a workspace's own folders that haven't been used for autoCloseHours, keeping them for reopening.
@@ -331,9 +400,7 @@ extension AppState {
                 }
             }
             for tab in stale {
-                workspaces[w].removeTab(tab.id)
-                recordClosed(tab, from: id, at: now)
-                closed += 1
+                if closeTab(tab.id, in: id, at: now) { closed += 1 }
             }
         }
         return closed

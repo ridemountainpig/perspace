@@ -452,7 +452,14 @@ final class BrowserModel: ObservableObject {
 
     /// Reloads the current folder. Reading happens in the background and the view updates when done; completion is called after the result is applied.
     func reload(then completion: (() -> Void)? = nil) {
+        let departing = loadedTabID
         loadedTabID = activeTab?.id
+        // The folder this pane leaves (another folder selected, opened, reopened, a split changed…) was in use until now,
+        // however long it was looked at without browsing. Later: this can run while Store is publishing a change.
+        if let departing, departing != loadedTabID {
+            let workspaceID = self.workspaceID
+            DispatchQueue.main.async { [store] in store.updateWorkspace(workspaceID) { $0.markUsed(departing) } }
+        }
         // When superseded by a newer load, completion is deferred until that one is applied (e.g. select and rename a newly created folder)
         if let completion { pendingCompletions.append(completion) }
         guard let tab = activeTab else {
@@ -1177,6 +1184,7 @@ final class BrowserModel: ObservableObject {
     /// Pinned favorites can't be removed from just one workspace (they'd come straight back); unpin them instead
     func closeTab(_ id: UUID) {
         guard tabs.first(where: { $0.id == id })?.pinned != true else { return }
+        flushSelectionSave() // A selection made just before closing goes with the folder
         let workspaceID = self.workspaceID, viewID = self.viewID
         store.update { $0.closeTab(id, in: workspaceID, view: viewID) }
         reloadIfTabChanged()
@@ -1191,13 +1199,7 @@ final class BrowserModel: ObservableObject {
     func reopenClosedTab(_ id: UUID? = nil) {
         flushSelectionSave()
         let workspaceID = self.workspaceID, viewID = self.viewID, key = tabKey
-        store.update { s in
-            guard let tab = s.takeClosedFolder(id, for: workspaceID) else { return }
-            s.updateWorkspace(workspaceID, view: viewID) { ws in
-                ws.tabs.append(tab)
-                ws[keyPath: key] = tab.id
-            }
-        }
+        store.update { $0.reopenClosedFolder(id, in: workspaceID, view: viewID, select: key) }
         filter = ""
         reload()
     }
