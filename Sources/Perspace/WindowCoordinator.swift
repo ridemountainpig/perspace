@@ -103,6 +103,13 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
 
     func isOpen(_ workspaceID: UUID) -> Bool { openIDs.contains(workspaceID) }
 
+    /// Where a workspace assigned to another desktop waits to open (e.g. "LG HDR 4K · Desktop 2"): goTo can't take you there
+    /// while its window doesn't exist yet. nil when it's open or not assigned.
+    func closedLocation(of workspaceID: UUID) -> String? {
+        guard !isOpen(workspaceID), let binding = Store.shared.binding(for: workspaceID) else { return nil }
+        return SpaceReader.label(for: binding.key, in: SpaceReader.snapshotForLabels())
+    }
+
     private func slot(for binding: SpaceBinding) -> Slot { Slot(workspaceID: binding.workspaceID, viewID: binding.viewID) }
 
     // MARK: - Lazy restore

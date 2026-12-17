@@ -310,6 +310,9 @@
 "%@ (current workspace)" = "%@（当前工作区）";
 "Go to “%@”" = "前往“%@”";
 "More Workspaces" = "更多工作区";
+"“%@” is on %@" = "“%@”在 %@";
+"Opens when you switch to %@" = "切换到 %@ 就会打开";
+"Use on This Desktop" = "在这个桌面使用";
 "Remove from Favorite Folders" = "从常用文件夹移除";
 "Eject “%@”" = "推出“%@”";
 "Search this folder" = "搜索这个文件夹";

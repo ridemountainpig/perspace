@@ -310,6 +310,9 @@
 "%@ (current workspace)" = "%@（現在のワークスペース）";
 "Go to “%@”" = "「%@」へ移動";
 "More Workspaces" = "その他のワークスペース";
+"“%@” is on %@" = "「%@」は %@ にあります";
+"Opens when you switch to %@" = "%@ に切り替えると開きます";
+"Use on This Desktop" = "このデスクトップで使用";
 "Remove from Favorite Folders" = "よく使うフォルダから取り除く";
 "Eject “%@”" = "“%@”を取り出す";
 "Search this folder" = "このフォルダを検索";

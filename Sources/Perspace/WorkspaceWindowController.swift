@@ -1033,6 +1033,14 @@ struct WorkspaceSidebar: View {
         _storeChanges = StateObject(wrappedValue: SidebarStoreObserver(workspaceID: model.workspaceID, viewID: model.viewID))
     }
     @ObservedObject private var places = PlacesMonitor.shared
+    /// Shown on a workspace button for a few seconds after clicking a workspace that opens on another desktop
+    @State private var switcherNotice: SwitcherNotice?
+
+    struct SwitcherNotice: Equatable {
+        let id = UUID()
+        let workspaceID: UUID
+        let text: String
+    }
 
     /// The currently active pane (may be the right pane in split view). Search, favorites, and locations act on it.
     private var focused: BrowserModel { chrome.focusedModel ?? model }
@@ -1107,18 +1115,30 @@ struct WorkspaceSidebar: View {
                     theme: WorkspaceTheme.of(ws, index: index),
                     isCurrent: ws.id == model.workspaceID,
                     isDropTarget: chrome.tabDropWorkspaceID == ws.id,
-                    help: ws.id == model.workspaceID ? L("%@ (current workspace)", ws.name) : L("Go to “%@”", ws.name)) {
-                        if ws.id != model.workspaceID { WindowCoordinator.shared.goTo(ws.id) }
-                    }
+                    notice: switcherNotice?.workspaceID == ws.id ? switcherNotice?.text : nil,
+                    location: { WindowCoordinator.shared.closedLocation(of: ws.id) },
+                    help: { switcherHelp(ws) },
+                    useHere: ws.id == model.workspaceID ? nil : { useWorkspaceHere(ws) }) { switchWorkspace(ws) }
             }
             if !hidden.isEmpty {
-                // The same kind of menu as "Move to Workspace": each workspace with its own icon in its color
+                // The same kind of menu as "Move to Workspace": each workspace with its own icon in its color.
+                // Its items can't be right-clicked like the buttons, so "Use on This Desktop" is a submenu below them.
                 ChromeIconButton(symbol: "ellipsis", help: L("More Workspaces"), width: 22) {
-                    SidebarMenuEntry.menu(hidden.map { index, ws in
-                        .item(ws.name, image: WorkspaceTheme.of(ws, index: index).menuIcon) { WindowCoordinator.shared.goTo(ws.id) }
-                    }).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                    let items = hidden.map { (ws: $0.element, icon: WorkspaceTheme.of($0.element, index: $0.offset).menuIcon) }
+                    SidebarMenuEntry.menu(items.map { item in .item(item.ws.name, image: item.icon) { switchWorkspace(item.ws) } } + [
+                        .separator,
+                        .submenu(L("Use on This Desktop"), items.map { item in
+                            .item(item.ws.name, image: item.icon) { useWorkspaceHere(item.ws) }
+                        }),
+                    ]).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
                 }
                 .background(WorkspaceOverflowAnchor())
+                // A notice about a workspace picked from the menu points at "…"
+                .anchorPreference(key: WorkspaceSwitchHint.Key.self, value: .bounds) { bounds in
+                    switcherNotice.flatMap { notice in
+                        hidden.contains { $0.element.id == notice.workspaceID } ? WorkspaceSwitchHint(text: notice.text, anchor: bounds) : nil
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if chrome.tabDragOverflowOpen {
                         WorkspaceOverflowDropList(workspaces: hidden.map { (WorkspaceTheme.of($1, index: $0), $1) },
@@ -1137,6 +1157,31 @@ struct WorkspaceSidebar: View {
         }
         .frame(width: width, height: 40)
         .overlayPreferenceValue(WorkspaceSwitchHint.Key.self) { WorkspaceSwitchHint.Overlay(hint: $0).padding(.trailing, 6) }
+    }
+
+    private func switcherHelp(_ ws: Workspace) -> String {
+        if ws.id == model.workspaceID { return L("%@ (current workspace)", ws.name) }
+        if let location = WindowCoordinator.shared.closedLocation(of: ws.id) { return L("“%@” is on %@", ws.name, location) }
+        return L("Go to “%@”", ws.name)
+    }
+
+    /// Async: it closes this window, whose menu is still handling the click
+    private func useWorkspaceHere(_ ws: Workspace) {
+        DispatchQueue.main.async { WindowCoordinator.shared.useWorkspaceHere(ws.id) }
+    }
+
+    /// A workspace waiting on another desktop can't be brought here: say where it opens in place of a dialog
+    private func switchWorkspace(_ ws: Workspace) {
+        guard ws.id != model.workspaceID else { return }
+        guard let location = WindowCoordinator.shared.closedLocation(of: ws.id) else {
+            WindowCoordinator.shared.goTo(ws.id)
+            return
+        }
+        let notice = SwitcherNotice(workspaceID: ws.id, text: L("Opens when you switch to %@", location))
+        withAnimation(.easeOut(duration: 0.12)) { switcherNotice = notice }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            if switcherNotice == notice { withAnimation(.easeOut(duration: 0.2)) { switcherNotice = nil } }
+        }
     }
 
     /// One folder, or the two folders of a split sharing a card
@@ -1660,7 +1705,15 @@ struct WorkspaceSwitchButton: View {
     let isCurrent: Bool
     /// A sidebar folder is being dragged over this button: releasing moves it to this workspace
     var isDropTarget = false
-    let help: String
+    /// Shown in place of the name for a few seconds after a click (see WorkspaceSidebar.switchWorkspace)
+    var notice: String?
+    /// The desktop it opens on when it isn't open yet (nil otherwise). Worked out when shown:
+    /// whether the workspace is open changes without rebuilding the sidebar
+    let location: () -> String?
+    /// The full description, for VoiceOver
+    let help: () -> String
+    /// Right-click "Use on This Desktop"; nil for the current workspace
+    var useHere: (() -> Void)?
     let action: () -> Void
     @State private var hovering = false
 
@@ -1693,9 +1746,25 @@ struct WorkspaceSwitchButton: View {
         .animation(.easeOut(duration: 0.12), value: isDropTarget)
         // The name itself is drawn by the switcher row (WorkspaceSwitchHint), which keeps it inside the sidebar
         .anchorPreference(key: WorkspaceSwitchHint.Key.self, value: .bounds) { bounds in
-            hovering || isDropTarget ? WorkspaceSwitchHint(text: isDropTarget ? L("Move to “%@”", name) : help, anchor: bounds) : nil
+            if isDropTarget { return WorkspaceSwitchHint(text: L("Move to “%@”", name), anchor: bounds) }
+            if let notice { return WorkspaceSwitchHint(text: notice, anchor: bounds) }
+            return hovering ? WorkspaceSwitchHint(text: name, detail: location(), anchor: bounds) : nil
         }
-        .accessibilityLabel(help)
+        .modifier(UseHereMenu(action: useHere))
+        .accessibilityLabel(help())
+    }
+
+    /// The current workspace has nothing to offer, so it gets no context menu at all rather than an empty one
+    private struct UseHereMenu: ViewModifier {
+        let action: (() -> Void)?
+
+        func body(content: Content) -> some View {
+            if let action {
+                content.contextMenu { Button(L("Use on This Desktop"), action: action) }
+            } else {
+                content
+            }
+        }
     }
 }
 
@@ -1704,6 +1773,8 @@ struct WorkspaceSwitchButton: View {
 /// (where the file area covers it), and truncates if it's wider than the sidebar.
 struct WorkspaceSwitchHint {
     let text: String
+    /// Dimmed after the text, like the desktop next to the workspace name at the top of the sidebar
+    var detail: String?
     let anchor: Anchor<CGRect>
 
     struct Key: PreferenceKey {
@@ -1723,7 +1794,7 @@ struct WorkspaceSwitchHint {
                     // unless that would push it past the row's end
                     HStack(spacing: 0) {
                         Spacer(minLength: 0).frame(maxWidth: max(0, proxy[hint.anchor].minX))
-                        Text(hint.text)
+                        (Text(hint.text) + Text(hint.detail.map { "  " + $0 } ?? "").foregroundColor(.secondary))
                             .font(.system(size: 11, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
