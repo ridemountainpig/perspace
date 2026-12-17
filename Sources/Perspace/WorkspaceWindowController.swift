@@ -16,6 +16,12 @@ final class ChromeState: ObservableObject {
     @Published var focusedModel: BrowserModel?
     /// The workspace button a sidebar folder is being dragged over: dropping moves the folder to that workspace
     @Published var tabDropWorkspaceID: UUID?
+    /// A sidebar folder is being dragged over the switcher's "…": the workspaces it hides are listed above it as drop targets
+    @Published var tabDragOverflowOpen = false
+    /// The list's tallest size: the window above the switcher (set when the list opens)
+    var tabDragOverflowMaxHeight: CGFloat = .infinity
+    /// The dragged folder is over the list's scroll arrow: -1 up, 1 down, 0 neither
+    @Published var tabDragOverflowScroll = 0
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -404,8 +410,18 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 target = .pane(pane, zone)
             }
         }
+        let movable = primaryModel.tabs.first(where: { $0.id == id })?.pinned == false
+        let overOverflow = movable && WorkspaceDropAnchorView.overflowContains(point, in: window)
+        if chrome.tabDragOverflowOpen != overOverflow {
+            // Room above the switcher row (40pt) and below the title bar area
+            if overOverflow, let height = window?.contentView?.bounds.height { chrome.tabDragOverflowMaxHeight = height - 40 - 52 }
+            chrome.tabDragOverflowOpen = overOverflow
+        }
+        let scroll = overOverflow ? WorkspaceDropAnchorView.scrollStep(at: point, in: window) : 0
+        if chrome.tabDragOverflowScroll != scroll { chrome.tabDragOverflowScroll = scroll }
         if target == nil, let workspaceID = workspaceDropTarget(for: id, at: point) { target = .workspace(workspaceID) }
-        if target == nil, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
+        // The overflow list covers the bottom of the folder list: don't reorder the rows underneath it
+        if target == nil, !overOverflow, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
         guard target != tabDragTarget else { return }
         tabDragTarget = target
         if case .workspace(let workspaceID) = target { chrome.tabDropWorkspaceID = workspaceID } else { chrome.tabDropWorkspaceID = nil }
@@ -430,6 +446,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     func tabDragCancelled() {
         tabDragTarget = nil
         chrome.tabDropWorkspaceID = nil
+        chrome.tabDragOverflowOpen = false
+        chrome.tabDragOverflowScroll = 0
         primaryContent.showDropZone(nil)
         secondaryContent?.showDropZone(nil)
         insertionLine.removeFromSuperview()
@@ -1026,6 +1044,14 @@ struct WorkspaceSidebar: View {
         _storeChanges = StateObject(wrappedValue: SidebarStoreObserver(workspaceID: model.workspaceID, viewID: model.viewID))
     }
     @ObservedObject private var places = PlacesMonitor.shared
+    /// Shown on a workspace button for a few seconds after clicking a workspace that opens on another desktop
+    @State private var switcherNotice: SwitcherNotice?
+
+    struct SwitcherNotice: Equatable {
+        let id = UUID()
+        let workspaceID: UUID
+        let text: String
+    }
 
     /// The currently active pane (may be the right pane in split view). Search, favorites, and locations act on it.
     private var focused: BrowserModel { chrome.focusedModel ?? model }
@@ -1065,28 +1091,110 @@ struct WorkspaceSidebar: View {
 
             folderList
 
-            HStack(spacing: 2) {
-                ForEach(Array(store.state.workspaces.prefix(6).enumerated()), id: \.element.id) { index, ws in
-                    WorkspaceSwitchButton(
-                        workspaceID: ws.id,
-                        name: ws.name,
-                        theme: WorkspaceTheme.of(ws, index: index),
-                        isCurrent: ws.id == model.workspaceID,
-                        isDropTarget: chrome.tabDropWorkspaceID == ws.id,
-                        help: ws.id == model.workspaceID ? L("%@ (current workspace)", ws.name) : L("Go to “%@”", ws.name)) {
-                            if ws.id != model.workspaceID { WindowCoordinator.shared.goTo(ws.id) }
-                        }
-                }
-                Spacer(minLength: 0)
-                ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("Edit workspaces and settings (%@)", $0.display) } ?? L("Manage workspaces and settings [toolbar]")) {
-                    ManagerWindowController.shared.show(selecting: model.workspaceID)
-                }
+            GeometryReader { proxy in
+                workspaceSwitcher(width: proxy.size.width)
             }
             .frame(height: 40)
         }
         .padding(.leading, 8)
         .background(WindowDragArea())
         .ignoresSafeArea()
+    }
+
+    /// Which workspaces (by index) get a button in a switcher row `width` wide, and which go into the "…" menu.
+    /// Each button is 28pt plus 2pt spacing; the gear takes 28pt plus the spacing before it, the "…" menu 22pt plus spacing.
+    static func switcherSlots(count: Int, current: Int?, width: CGFloat) -> (shown: [Int], hidden: [Int]) {
+        let all = Array(0..<count)
+        guard count > max(1, Int((width - 30) / 30)) else { return (all, []) }
+        var shown = Array(all.prefix(max(1, Int((width - 30 - 24) / 30))))
+        if let current, !shown.contains(current) { shown[shown.count - 1] = current }
+        return (shown, all.filter { !shown.contains($0) })
+    }
+
+    /// Workspace switcher at the bottom: a button per workspace while they fit, the rest in a "…" menu.
+    /// Buttons keep their size; the current workspace always gets one, taking the last slot if it's further down the list.
+    private func workspaceSwitcher(width: CGFloat) -> some View {
+        let all = store.state.workspaces
+        let split = Self.switcherSlots(count: all.count, current: all.firstIndex { $0.id == model.workspaceID }, width: width)
+        let shown = split.shown.map { (offset: $0, element: all[$0]) }
+        let hidden = split.hidden.map { (offset: $0, element: all[$0]) }
+        return HStack(spacing: 2) {
+            ForEach(shown, id: \.element.id) { index, ws in
+                WorkspaceSwitchButton(
+                    workspaceID: ws.id,
+                    name: ws.name,
+                    theme: WorkspaceTheme.of(ws, index: index),
+                    isCurrent: ws.id == model.workspaceID,
+                    isDropTarget: chrome.tabDropWorkspaceID == ws.id,
+                    notice: switcherNotice?.workspaceID == ws.id ? switcherNotice?.text : nil,
+                    location: { WindowCoordinator.shared.closedLocation(of: ws.id) },
+                    help: { switcherHelp(ws) },
+                    useHere: ws.id == model.workspaceID ? nil : { useWorkspaceHere(ws) }) { switchWorkspace(ws) }
+            }
+            if !hidden.isEmpty {
+                // The same kind of menu as "Move to Workspace": each workspace with its own icon in its color.
+                // Its items can't be right-clicked like the buttons, so "Use on This Desktop" is a submenu below them.
+                ChromeIconButton(symbol: "ellipsis", help: L("More Workspaces"), width: 22) {
+                    let items = hidden.map { (ws: $0.element, icon: WorkspaceTheme.of($0.element, index: $0.offset).menuIcon) }
+                    SidebarMenuEntry.menu(items.map { item in .item(item.ws.name, image: item.icon) { switchWorkspace(item.ws) } } + [
+                        .separator,
+                        .submenu(L("Use on This Desktop"), items.map { item in
+                            .item(item.ws.name, image: item.icon) { useWorkspaceHere(item.ws) }
+                        }),
+                    ]).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
+                .background(WorkspaceOverflowAnchor())
+                // A notice about a workspace picked from the menu points at "…"
+                .anchorPreference(key: WorkspaceSwitchHint.Key.self, value: .bounds) { bounds in
+                    switcherNotice.flatMap { notice in
+                        hidden.contains { $0.element.id == notice.workspaceID } ? WorkspaceSwitchHint(text: notice.text, anchor: bounds) : nil
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if chrome.tabDragOverflowOpen {
+                        WorkspaceOverflowDropList(workspaces: hidden.map { (WorkspaceTheme.of($1, index: $0), $1) },
+                                                  dropTargetID: chrome.tabDropWorkspaceID,
+                                                  maxHeight: chrome.tabDragOverflowMaxHeight,
+                                                  scroll: chrome.tabDragOverflowScroll)
+                            .frame(width: min(200, width - 30))
+                            // Its bottom (a transparent strip that keeps the list open) overlaps the top of "…"
+                            .alignmentGuide(.bottom) { $0.height + 22 }
+                            .alignmentGuide(.trailing) { $0[.trailing] - 2 }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            ChromeIconButton(symbol: "gearshape", help: GlobalShortcut.manager.combo.map { L("Edit workspaces and settings (%@)", $0.display) } ?? L("Manage workspaces and settings [toolbar]")) {
+                ManagerWindowController.shared.show(selecting: model.workspaceID)
+            }
+        }
+        .frame(width: width, height: 40)
+        .overlayPreferenceValue(WorkspaceSwitchHint.Key.self) { WorkspaceSwitchHint.Overlay(hint: $0).padding(.trailing, 6) }
+    }
+
+    private func switcherHelp(_ ws: Workspace) -> String {
+        if ws.id == model.workspaceID { return L("%@ (current workspace)", ws.name) }
+        if let location = WindowCoordinator.shared.closedLocation(of: ws.id) { return L("“%@” is on %@", ws.name, location) }
+        return L("Go to “%@”", ws.name)
+    }
+
+    /// Async: it closes this window, whose menu is still handling the click
+    private func useWorkspaceHere(_ ws: Workspace) {
+        DispatchQueue.main.async { WindowCoordinator.shared.useWorkspaceHere(ws.id) }
+    }
+
+    /// A workspace waiting on another desktop can't be brought here: say where it opens in place of a dialog
+    private func switchWorkspace(_ ws: Workspace) {
+        guard ws.id != model.workspaceID else { return }
+        guard let location = WindowCoordinator.shared.closedLocation(of: ws.id) else {
+            WindowCoordinator.shared.goTo(ws.id)
+            return
+        }
+        let notice = SwitcherNotice(workspaceID: ws.id, text: L("Opens when you switch to %@", location))
+        withAnimation(.easeOut(duration: 0.12)) { switcherNotice = notice }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            if switcherNotice == notice { withAnimation(.easeOut(duration: 0.2)) { switcherNotice = nil } }
+        }
     }
 
     /// One folder, or the two folders of a split sharing a card
@@ -1252,12 +1360,8 @@ struct WorkspaceSidebar: View {
             // Like moving a browser tab to another space: it leaves this workspace and joins that one, where it is now
             let others = store.state.workspaces.filter { $0.id != workspaceID }
             if !others.isEmpty {
-                items.append(.submenu(L("Move to Workspace"), others.map { ws -> SidebarMenuEntry in
-                    // Each workspace's own icon in its color, as on the buttons at the bottom of the sidebar
-                    let theme = WorkspaceTheme.of(id: ws.id)
-                    let icon = NSImage(systemSymbolName: theme.symbol, accessibilityDescription: nil)?
-                        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [theme.nsColor]))
-                    return .item(ws.name, image: icon) { chrome.moveTab(tab.id, ws.id) }
+                items.append(.submenu(L("Move to Workspace"), others.map { ws in
+                    .item(ws.name, image: WorkspaceTheme.of(id: ws.id).menuIcon) { chrome.moveTab(tab.id, ws.id) }
                 }))
             }
             items.append(.item(L("Remove from Workspace")) { model.closeTab(tab.id) })
@@ -1614,7 +1718,15 @@ struct WorkspaceSwitchButton: View {
     let isCurrent: Bool
     /// A sidebar folder is being dragged over this button: releasing moves it to this workspace
     var isDropTarget = false
-    let help: String
+    /// Shown in place of the name for a few seconds after a click (see WorkspaceSidebar.switchWorkspace)
+    var notice: String?
+    /// The desktop it opens on when it isn't open yet (nil otherwise). Worked out when shown:
+    /// whether the workspace is open changes without rebuilding the sidebar
+    let location: () -> String?
+    /// The full description, for VoiceOver
+    let help: () -> String
+    /// Right-click "Use on This Desktop"; nil for the current workspace
+    var useHere: (() -> Void)?
     let action: () -> Void
     @State private var hovering = false
 
@@ -1645,24 +1757,75 @@ struct WorkspaceSwitchButton: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .animation(.easeOut(duration: 0.12), value: isDropTarget)
-        // Left-aligned with the button so a long name runs into the sidebar instead of past the window's left edge
-        .overlay(alignment: .topLeading) {
-            if hovering || isDropTarget {
-                Text(isDropTarget ? L("Move to “%@”", name) : help)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
-                    .background(Capsule().fill(.regularMaterial))
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
-                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-                    .offset(y: -28)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
+        // The name itself is drawn by the switcher row (WorkspaceSwitchHint), which keeps it inside the sidebar
+        .anchorPreference(key: WorkspaceSwitchHint.Key.self, value: .bounds) { bounds in
+            if isDropTarget { return WorkspaceSwitchHint(text: L("Move to “%@”", name), anchor: bounds) }
+            if let notice { return WorkspaceSwitchHint(text: notice, anchor: bounds) }
+            return hovering ? WorkspaceSwitchHint(text: name, detail: location(), anchor: bounds) : nil
+        }
+        .modifier(UseHereMenu(action: useHere))
+        .accessibilityLabel(help())
+    }
+
+    /// The current workspace has nothing to offer, so it gets no context menu at all rather than an empty one
+    private struct UseHereMenu: ViewModifier {
+        let action: (() -> Void)?
+
+        func body(content: Content) -> some View {
+            if let action {
+                content.contextMenu { Button(L("Use on This Desktop"), action: action) }
+            } else {
+                content
             }
         }
-        .accessibilityLabel(help)
+    }
+}
+
+/// The name of the hovered workspace button, drawn over the whole switcher row instead of on the button:
+/// it starts at the button's left edge but slides left when it would run past the sidebar's right edge
+/// (where the file area covers it), and truncates if it's wider than the sidebar.
+struct WorkspaceSwitchHint {
+    let text: String
+    /// Dimmed after the text, like the desktop next to the workspace name at the top of the sidebar
+    var detail: String?
+    let anchor: Anchor<CGRect>
+
+    struct Key: PreferenceKey {
+        static var defaultValue: WorkspaceSwitchHint?
+        static func reduce(value: inout WorkspaceSwitchHint?, nextValue: () -> WorkspaceSwitchHint?) {
+            value = value ?? nextValue()
+        }
+    }
+
+    struct Overlay: View {
+        let hint: WorkspaceSwitchHint?
+
+        var body: some View {
+            GeometryReader { proxy in
+                if let hint {
+                    // The spacer is at most the button's x, and the label takes its width first: the label sits at the button
+                    // unless that would push it past the row's end
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0).frame(maxWidth: max(0, proxy[hint.anchor].minX))
+                        (Text(hint.text) + Text(hint.detail.map { "  " + $0 } ?? "").foregroundColor(.secondary))
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Capsule().fill(.regularMaterial))
+                            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+                            .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                            .layoutPriority(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: proxy.size.width, alignment: .leading)
+                    .offset(y: -21)
+                    .transition(.opacity)
+                }
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 
@@ -1762,6 +1925,108 @@ enum SidebarMenuEntry {
     }
 }
 
+/// Shown above the switcher's "…" while a sidebar folder is dragged onto it: the workspaces that didn't fit as buttons,
+/// each a drop target like the buttons (dropping moves the folder there).
+/// When they don't all fit the window, it shows as many as fit between two arrows, and scrolls while the folder is held
+/// over an arrow (the mouse button is down, so a scroll view's wheel scrolling can't help).
+struct WorkspaceOverflowDropList: View {
+    let workspaces: [(theme: WorkspaceTheme, workspace: Workspace)]
+    let dropTargetID: UUID?
+    let maxHeight: CGFloat
+    /// -1 or 1 while the folder is over the up or down arrow
+    let scroll: Int
+    @State private var start = 0
+
+    static let rowHeight: CGFloat = 26
+    static let arrowHeight: CGFloat = 18
+    /// Row spacing 1pt, padding 4pt on each side
+    static func height(rows: Int, arrows: Bool) -> CGFloat {
+        let items = rows + (arrows ? 2 : 0)
+        return CGFloat(rows) * rowHeight + (arrows ? 2 * arrowHeight : 0) + CGFloat(max(0, items - 1)) + 8
+    }
+
+    /// How many rows are shown at once
+    static func capacity(count: Int, maxHeight: CGFloat) -> Int {
+        guard height(rows: count, arrows: false) > maxHeight else { return count }
+        var rows = count - 1
+        while rows > 1, height(rows: rows, arrows: true) > maxHeight { rows -= 1 }
+        return max(1, rows)
+    }
+
+    var body: some View {
+        let capacity = Self.capacity(count: workspaces.count, maxHeight: maxHeight)
+        let first = min(start, workspaces.count - capacity)
+        let scrolls = capacity < workspaces.count
+        VStack(alignment: .leading, spacing: 1) {
+            if scrolls { arrow("chevron.up", step: -1, enabled: first > 0) }
+            ForEach(workspaces[first ..< first + capacity], id: \.workspace.id) { theme, ws in
+                HStack(spacing: 7) {
+                    Image(systemName: theme.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.color)
+                        .frame(width: 16)
+                    Text(ws.name)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: Self.rowHeight)
+                .background(SidebarChip(active: dropTargetID == ws.id, hovering: false, radius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(theme.color, lineWidth: 1.5)
+                    .opacity(dropTargetID == ws.id ? 1 : 0))
+                .background(WorkspaceDropAnchor(workspaceID: ws.id))
+            }
+            if scrolls { arrow("chevron.down", step: 1, enabled: first + capacity < workspaces.count) }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+        .padding(.bottom, 6)
+        .background(WorkspaceOverflowAnchor())
+        .transition(.opacity)
+        .animation(.easeOut(duration: 0.1), value: dropTargetID)
+        // One row at a time while the folder stays over an arrow
+        .task(id: scroll) {
+            while scroll != 0 {
+                start = min(max(0, min(start, workspaces.count - capacity) + scroll), workspaces.count - capacity)
+                do { try await Task.sleep(nanoseconds: 120_000_000) } catch { break }
+            }
+        }
+    }
+
+    private func arrow(_ symbol: String, step: Int, enabled: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.secondary)
+            .opacity(enabled ? 1 : 0.3)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.arrowHeight)
+            .background(SidebarChip(active: false, hovering: enabled && scroll == step, radius: 6))
+            .background(WorkspaceScrollAnchor(step: step))
+    }
+}
+
+/// Marks a scroll arrow of the overflow drop list
+struct WorkspaceScrollAnchor: NSViewRepresentable {
+    let step: Int
+    func makeNSView(context: Context) -> WorkspaceDropAnchorView { WorkspaceDropAnchorView() }
+    func updateNSView(_ view: WorkspaceDropAnchorView, context: Context) { view.scrollStep = step }
+}
+
+/// Marks the switcher's "…" and the list above it: while a dragged folder is over either, the list stays open
+struct WorkspaceOverflowAnchor: NSViewRepresentable {
+    func makeNSView(context: Context) -> WorkspaceDropAnchorView {
+        let view = WorkspaceDropAnchorView()
+        view.isOverflow = true
+        return view
+    }
+    func updateNSView(_ view: WorkspaceDropAnchorView, context: Context) {}
+}
+
 /// Marks a workspace button at the bottom of the sidebar, so a folder dragged from the sidebar can tell which one it's over
 struct WorkspaceDropAnchor: NSViewRepresentable {
     let workspaceID: UUID
@@ -1771,6 +2036,10 @@ struct WorkspaceDropAnchor: NSViewRepresentable {
 
 final class WorkspaceDropAnchorView: NSView {
     var workspaceID: UUID?
+    /// Marks the switcher's "…" or its drop list instead of a workspace (see WorkspaceOverflowAnchor)
+    var isOverflow = false
+    /// Marks a scroll arrow of the drop list instead (see WorkspaceScrollAnchor)
+    var scrollStep = 0
     private static let all = NSHashTable<WorkspaceDropAnchorView>.weakObjects()
 
     override init(frame: NSRect) {
@@ -1786,6 +2055,22 @@ final class WorkspaceDropAnchorView: NSView {
     /// All workspace buttons in this window
     static func anchors(in window: NSWindow?) -> [WorkspaceDropAnchorView] {
         all.allObjects.filter { $0.window === window && window != nil && $0.workspaceID != nil && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The drop list's scroll arrow under point (window coordinates): -1 up, 1 down, 0 none
+    static func scrollStep(at point: NSPoint, in window: NSWindow?) -> Int {
+        all.allObjects.first {
+            $0.scrollStep != 0 && $0.window === window && window != nil && !$0.isHiddenOrHasHiddenAncestor
+                && $0.convert($0.bounds, to: nil).contains(point)
+        }?.scrollStep ?? 0
+    }
+
+    /// Whether point (window coordinates) is over the switcher's "…" or the list of workspaces above it
+    static func overflowContains(_ point: NSPoint, in window: NSWindow?) -> Bool {
+        all.allObjects.contains {
+            $0.isOverflow && $0.window === window && window != nil && !$0.isHiddenOrHasHiddenAncestor
+                && $0.convert($0.bounds, to: nil).contains(point)
+        }
     }
 }
 

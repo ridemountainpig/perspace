@@ -310,6 +310,10 @@
 "Hide Sidebar (⌃⌘S)" = "隱藏側邊欄（⌃⌘S）";
 "%@ (current workspace)" = "%@（目前的工作區）";
 "Go to “%@”" = "前往「%@」";
+"More Workspaces" = "更多工作區";
+"“%@” is on %@" = "「%@」在 %@";
+"Opens when you switch to %@" = "切換到 %@ 就會開啟";
+"Use on This Desktop" = "在這個桌面使用";
 "Remove from Favorite Folders" = "從常用資料夾移除";
 "Eject “%@”" = "退出「%@」";
 "Search this folder" = "搜尋這個資料夾";
