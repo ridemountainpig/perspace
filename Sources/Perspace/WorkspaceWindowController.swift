@@ -16,6 +16,8 @@ final class ChromeState: ObservableObject {
     @Published var focusedModel: BrowserModel?
     /// The workspace button a sidebar folder is being dragged over: dropping moves the folder to that workspace
     @Published var tabDropWorkspaceID: UUID?
+    /// A sidebar folder is being dragged over the switcher's "…": the workspaces it hides are listed above it as drop targets
+    @Published var tabDragOverflowOpen = false
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -404,8 +406,12 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 target = .pane(pane, zone)
             }
         }
+        let movable = primaryModel.tabs.first(where: { $0.id == id })?.pinned == false
+        let overOverflow = movable && WorkspaceDropAnchorView.overflowContains(point, in: window)
+        if chrome.tabDragOverflowOpen != overOverflow { chrome.tabDragOverflowOpen = overOverflow }
         if target == nil, let workspaceID = workspaceDropTarget(for: id, at: point) { target = .workspace(workspaceID) }
-        if target == nil, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
+        // The overflow list covers the bottom of the folder list: don't reorder the rows underneath it
+        if target == nil, !overOverflow, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
         guard target != tabDragTarget else { return }
         tabDragTarget = target
         if case .workspace(let workspaceID) = target { chrome.tabDropWorkspaceID = workspaceID } else { chrome.tabDropWorkspaceID = nil }
@@ -430,6 +436,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     func tabDragCancelled() {
         tabDragTarget = nil
         chrome.tabDropWorkspaceID = nil
+        chrome.tabDragOverflowOpen = false
         primaryContent.showDropZone(nil)
         secondaryContent?.showDropZone(nil)
         insertionLine.removeFromSuperview()
@@ -1110,6 +1117,17 @@ struct WorkspaceSidebar: View {
                     SidebarMenuEntry.menu(hidden.map { index, ws in
                         .item(ws.name, image: WorkspaceTheme.of(ws, index: index).menuIcon) { WindowCoordinator.shared.goTo(ws.id) }
                     }).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
+                .background(WorkspaceOverflowAnchor())
+                .overlay(alignment: .bottomTrailing) {
+                    if chrome.tabDragOverflowOpen {
+                        WorkspaceOverflowDropList(workspaces: hidden.map { (WorkspaceTheme.of($1, index: $0), $1) },
+                                                  dropTargetID: chrome.tabDropWorkspaceID)
+                            .frame(width: min(200, width - 30))
+                            // Its bottom (a transparent strip that keeps the list open) overlaps the top of "…"
+                            .alignmentGuide(.bottom) { $0.height + 22 }
+                            .alignmentGuide(.trailing) { $0[.trailing] - 2 }
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -1823,6 +1841,56 @@ enum SidebarMenuEntry {
     }
 }
 
+/// Shown above the switcher's "…" while a sidebar folder is dragged onto it: the workspaces that didn't fit as buttons,
+/// each a drop target like the buttons (dropping moves the folder there)
+struct WorkspaceOverflowDropList: View {
+    let workspaces: [(theme: WorkspaceTheme, workspace: Workspace)]
+    let dropTargetID: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(workspaces, id: \.workspace.id) { theme, ws in
+                HStack(spacing: 7) {
+                    Image(systemName: theme.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.color)
+                        .frame(width: 16)
+                    Text(ws.name)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 26)
+                .background(SidebarChip(active: dropTargetID == ws.id, hovering: false, radius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(theme.color, lineWidth: 1.5)
+                    .opacity(dropTargetID == ws.id ? 1 : 0))
+                .background(WorkspaceDropAnchor(workspaceID: ws.id))
+            }
+        }
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+        .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+        .padding(.bottom, 6)
+        .background(WorkspaceOverflowAnchor())
+        .transition(.opacity)
+        .animation(.easeOut(duration: 0.1), value: dropTargetID)
+    }
+}
+
+/// Marks the switcher's "…" and the list above it: while a dragged folder is over either, the list stays open
+struct WorkspaceOverflowAnchor: NSViewRepresentable {
+    func makeNSView(context: Context) -> WorkspaceDropAnchorView {
+        let view = WorkspaceDropAnchorView()
+        view.isOverflow = true
+        return view
+    }
+    func updateNSView(_ view: WorkspaceDropAnchorView, context: Context) {}
+}
+
 /// Marks a workspace button at the bottom of the sidebar, so a folder dragged from the sidebar can tell which one it's over
 struct WorkspaceDropAnchor: NSViewRepresentable {
     let workspaceID: UUID
@@ -1832,6 +1900,8 @@ struct WorkspaceDropAnchor: NSViewRepresentable {
 
 final class WorkspaceDropAnchorView: NSView {
     var workspaceID: UUID?
+    /// Marks the switcher's "…" or its drop list instead of a workspace (see WorkspaceOverflowAnchor)
+    var isOverflow = false
     private static let all = NSHashTable<WorkspaceDropAnchorView>.weakObjects()
 
     override init(frame: NSRect) {
@@ -1847,6 +1917,14 @@ final class WorkspaceDropAnchorView: NSView {
     /// All workspace buttons in this window
     static func anchors(in window: NSWindow?) -> [WorkspaceDropAnchorView] {
         all.allObjects.filter { $0.window === window && window != nil && $0.workspaceID != nil && !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// Whether point (window coordinates) is over the switcher's "…" or the list of workspaces above it
+    static func overflowContains(_ point: NSPoint, in window: NSWindow?) -> Bool {
+        all.allObjects.contains {
+            $0.isOverflow && $0.window === window && window != nil && !$0.isHiddenOrHasHiddenAncestor
+                && $0.convert($0.bounds, to: nil).contains(point)
+        }
     }
 }
 
