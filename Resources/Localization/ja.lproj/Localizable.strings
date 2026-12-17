@@ -479,3 +479,11 @@
 "Close Unused Folders Automatically" = "使っていないフォルダを自動で閉じる";
 "Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "よく使うフォルダと表示中のフォルダは閉じられません。閉じたフォルダは ⇧⌘T か「ワークスペース › 最近閉じたフォルダ」から開き直せます。";
 "Reopen the last closed folder" = "最後に閉じたフォルダを開き直す";
+"Install Version %@…" = "バージョン %@ をインストール…";
+"Check for Updates…" = "アップデートを確認…";
+"Software Update" = "ソフトウェアアップデート";
+"Perspace checks GitHub for a new version once a day. Every update is signature-checked, and Perspace relaunches itself after installing it." = "1 日に 1 回 GitHub で新しいバージョンを確認します。アップデートはすべて署名で検証され、インストール後に Perspace が自動的に再起動します。";
+"Automatically Check for Updates" = "アップデートを自動的に確認";
+"Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
+"Check for Updates" = "アップデートを確認";
+"Check Now" = "今すぐ確認";

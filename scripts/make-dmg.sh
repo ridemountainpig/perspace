@@ -37,10 +37,7 @@ fi
 # The app inside must carry the Developer ID signature with the hardened runtime too: notarization checks everything in the DMG
 if [[ -n "${DEVELOPER_ID:-}" ]]; then
     echo "Signing app with: $DEVELOPER_ID"
-    codesign --force --deep --options runtime --timestamp \
-        --entitlements Resources/Perspace.entitlements \
-        --sign "$DEVELOPER_ID" "$APP"
-    codesign --verify --strict --verbose=2 "$APP"
+    ./scripts/sign-app.sh "$DEVELOPER_ID" "$APP"
 fi
 
 STAGE="$(mktemp -d)"

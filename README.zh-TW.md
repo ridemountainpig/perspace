@@ -40,6 +40,8 @@
 
 到 [Releases](https://github.com/ridemountainpig/perspace/releases) 下載最新的 `Perspace-x.y.z.dmg`，打開後把 `Perspace.app` 拖到「應用程式」資料夾。
 
+之後 Perspace 會自己更新：每天到 GitHub 檢查一次，也可以在選單列點「檢查更新…」立即檢查。
+
 > [!NOTE]
 > 如果這個版本沒有經過 Apple 公證，macOS 第一次會拒絕打開它。請在 App 上按右鍵選擇「打開」，或執行 `xattr -dr com.apple.quarantine /Applications/Perspace.app`。
 

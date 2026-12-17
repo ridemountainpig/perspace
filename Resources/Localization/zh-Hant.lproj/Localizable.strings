@@ -480,3 +480,11 @@
 "Close Unused Folders Automatically" = "自動關閉沒在用的資料夾";
 "Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "常用資料夾和正在顯示的資料夾不會被關閉。關掉的可以按 ⇧⌘T 或從「工作區 › 最近關閉的資料夾」打開回來。";
 "Reopen the last closed folder" = "重新打開剛關閉的資料夾";
+"Install Version %@…" = "安裝新版本 %@…";
+"Check for Updates…" = "檢查更新…";
+"Software Update" = "軟體更新";
+"Perspace checks GitHub for a new version once a day. Every update is signature-checked, and Perspace relaunches itself after installing it." = "每天到 GitHub 檢查一次新版本。更新檔都經過簽章驗證，安裝後 Perspace 會自動重新啟動。";
+"Automatically Check for Updates" = "自動檢查更新";
+"Automatically Download and Install Updates" = "自動下載並安裝更新";
+"Check for Updates" = "檢查更新";
+"Check Now" = "立即檢查";

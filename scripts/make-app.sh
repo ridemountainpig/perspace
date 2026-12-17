@@ -11,6 +11,21 @@ mkdir -p "$APP/Contents/MacOS"
 cp ".build/release/Perspace" "$APP/Contents/MacOS/Perspace"
 cp "Resources/Info.plist" "$APP/Contents/Info.plist"
 
+# Sparkle (auto-update): SwiftPM copies the framework next to the binary; embed it and point the rpath at it
+SPARKLE=".build/release/Sparkle.framework"
+[[ -d "$SPARKLE" ]] || SPARKLE="$(find .build/artifacts -type d -name Sparkle.framework -path '*macos*' | head -1)"
+if [[ ! -d "$SPARKLE" ]]; then
+    echo "error: Sparkle.framework not found; did swift build resolve the Sparkle package?" >&2
+    exit 1
+fi
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SPARKLE" "$APP/Contents/Frameworks/Sparkle.framework"
+# Perspace isn't sandboxed, so Sparkle's XPC services aren't needed (Sparkle's docs allow removing them)
+rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/Current/XPCServices" \
+    "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
+otool -l "$APP/Contents/MacOS/Perspace" | grep -F '@executable_path/../Frameworks' >/dev/null ||
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Perspace"
+
 # App icon: generate every size from Resources/icon-1024.png (the source can be regenerated with scripts/render-icon.sh)
 mkdir -p "$APP/Contents/Resources"
 ICONSET="build/AppIcon.iconset"
@@ -32,7 +47,7 @@ cp Resources/Wallpapers/*.jpg "$APP/Contents/Resources/Wallpapers/"
 
 # UI languages (Traditional Chinese, English, Simplified Chinese, Japanese)
 cp -R Resources/Localization/*.lproj "$APP/Contents/Resources/"
-codesign --force --deep --sign - "$APP"
+./scripts/sign-app.sh - "$APP"
 
 echo "Done: $APP"
 echo "Suggested: cp -R \"$APP\" /Applications/ && open /Applications/Perspace.app"

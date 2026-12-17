@@ -857,6 +857,10 @@ struct SettingsDetail: View {
                 }
             }
 
+            if AppUpdater.shared.isRunning {
+                UpdateSettingsSection()
+            }
+
             SettingsSection(title: L("Intro Animation"), note: L("Press Esc or click to skip the intro animation. When you replay the tour, this desktop's existing workspace is edited instead of creating a duplicate.")) {
                 SettingsToggleRow(title: L("Intro Animation Sound"), isOn: Binding(
                     get: { introSoundOn },
@@ -932,6 +936,38 @@ struct SettingsDetail: View {
         guard let snapshot = SpaceReader.snapshotForLabels() else { return L("Unrecognized Desktop") }
         if snapshot.current.isFullscreen { return L("Full-Screen App") }
         return SpaceReader.label(for: snapshot.current.key, in: snapshot)
+    }
+}
+
+/// Software Update: Sparkle's own preferences (stored by Sparkle in user defaults) plus a manual check
+private struct UpdateSettingsSection: View {
+    @State private var autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+    @State private var autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+
+    var body: some View {
+        SettingsSection(title: L("Software Update"), note: L("Perspace checks GitHub for a new version once a day. Every update is signature-checked, and Perspace relaunches itself after installing it.")) {
+            SettingsToggleRow(title: L("Automatically Check for Updates"), isOn: Binding(
+                get: { autoCheck },
+                set: { value in
+                    AppUpdater.shared.automaticallyChecksForUpdates = value
+                    autoCheck = value
+                }))
+            SettingsToggleRow(title: L("Automatically Download and Install Updates"), isOn: Binding(
+                get: { autoDownload },
+                set: { value in
+                    AppUpdater.shared.automaticallyDownloadsUpdates = value
+                    autoDownload = value
+                }))
+                .disabled(!autoCheck)
+            SettingsRow(title: L("Check for Updates")) {
+                Button(L("Check Now")) { AppUpdater.shared.checkForUpdates() }
+                    .buttonStyle(.settings)
+            }
+        }
+        .onAppear {
+            autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+            autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+        }
     }
 }
 

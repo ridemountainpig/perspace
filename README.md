@@ -40,6 +40,8 @@ If you split your work across desktops (one for a project, one for design, one f
 
 Grab the latest `Perspace-x.y.z.dmg` from [Releases](https://github.com/ridemountainpig/perspace/releases), open it, and drag `Perspace.app` into `Applications`.
 
+From then on Perspace updates itself: it checks GitHub once a day, and **Check for Updates…** in the menu bar checks right away.
+
 > [!NOTE]
 > If the build is not notarized, macOS will refuse to open it the first time. Right-click the app and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/Perspace.app`.
 
@@ -125,6 +127,8 @@ SF_SELFTEST=/path/to/scratch/folder .build/debug/Perspace
 | `Sources/Perspace/Localization.swift` | `L()` and the UI language setting; translations live in `Resources/Localization/*.lproj` |
 | `scripts/make-app.sh` | Builds and packages `build/Perspace.app` |
 | `scripts/package-release.sh` | Builds a release zip (optionally signed and notarized) |
+| `scripts/release.sh` | Cuts a release: signed, notarized DMG plus the Sparkle `appcast.xml`, as a draft GitHub release |
+| `Sources/Perspace/Updater.swift` | Auto-update through Sparkle 2 |
 
 UI strings are written in English and used as localization keys (`L("…")`); Traditional Chinese, Simplified Chinese, and Japanese translations live in `Resources/Localization`. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 

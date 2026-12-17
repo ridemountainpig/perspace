@@ -118,7 +118,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         add.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
         menu.addItem(add)
         menu.addItem(.separator())
+        let updater = AppUpdater.shared
+        if let version = updater.pendingVersion {
+            let install = action(L("Install Version %@…", version), #selector(checkForUpdates), nil)
+            install.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            menu.addItem(install)
+        }
         menu.addItem(action(L("Welcome Tour…"), #selector(replayOnboarding), nil))
+        if updater.isRunning {
+            let check = action(L("Check for Updates…"), #selector(checkForUpdates), nil)
+            check.isEnabled = updater.canCheckForUpdates
+            menu.addItem(check)
+        }
         let quit = action(L("Quit Perspace"), #selector(quit), nil)
         quit.keyEquivalent = "q"
         menu.addItem(quit)
@@ -195,6 +206,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func replayOnboarding() {
         OnboardingController.shared.show()
+    }
+
+    @objc private func checkForUpdates() {
+        AppUpdater.shared.checkForUpdates()
     }
 
     @objc private func quit() {
