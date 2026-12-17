@@ -468,3 +468,14 @@
 "已拷貝路徑" = "Path Copied";
 "拷貝完整路徑" = "Copy Full Path";
 "也開在 %d 個桌面" = "Also open on %d desktops";
+
+"沒有最近關閉的資料夾" = "No Recently Closed Folders";
+"重新打開關閉的資料夾" = "Reopen Closed Folder";
+"最近關閉的資料夾" = "Recently Closed Folders";
+"永不" = "Never";
+"超過 %ld 小時" = "After %ld hours";
+"超過 1 天" = "After 1 day";
+"超過 %ld 天" = "After %ld days";
+"自動關閉沒在用的資料夾" = "Close Unused Folders Automatically";
+"常用資料夾和正在顯示的資料夾不會被關閉。關掉的可以按 ⇧⌘T 或從「工作區 › 最近關閉的資料夾」打開回來。" = "Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders.";
+"重新打開剛關閉的資料夾" = "Reopen the last closed folder";

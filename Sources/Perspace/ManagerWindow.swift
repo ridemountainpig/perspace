@@ -739,6 +739,15 @@ struct SettingsDetail: View {
     /// Language setting at this launch; switching back to it doesn't need a restart
     private static let launchLanguage = AppLanguage.current
 
+    static func autoCloseTitle(_ hours: Int) -> String {
+        switch hours {
+        case 0: return L("永不")
+        case ..<24: return L("超過 %ld 小時", hours)
+        case 24: return L("超過 1 天")
+        default: return L("超過 %ld 天", hours / 24)
+        }
+    }
+
     var body: some View {
         SettingsPage {
             // No title on the first cards: the page title already says "General Settings"
@@ -802,6 +811,13 @@ struct SettingsDetail: View {
                         get: { otherMode },
                         set: { FolderPicker.otherMode = $0; otherMode = $0 }),
                         options: FolderPicker.OtherMode.allCases.map { ($0, $0.title) })
+                }
+                SettingsRow(title: L("自動關閉沒在用的資料夾"),
+                            subtitle: L("常用資料夾和正在顯示的資料夾不會被關閉。關掉的可以按 ⇧⌘T 或從「工作區 › 最近關閉的資料夾」打開回來。")) {
+                    SettingsMenuPicker(title: L("自動關閉沒在用的資料夾"), selection: Binding(
+                        get: { store.state.autoCloseHours ?? 0 },
+                        set: { store.setAutoCloseHours($0) }),
+                        options: AppState.autoCloseChoices.map { ($0, Self.autoCloseTitle($0)) })
                 }
             }
 
@@ -1018,6 +1034,7 @@ struct ShortcutsDetail: View {
             ("⌥ ⌘ ↑", L("回到資料夾的起點")),
             ("⌘ T", L("新增資料夾分頁（從「下載項目」開始）")),
             ("⌃ ⌘ T", L("把所選資料夾（或目前資料夾）加入工作區")),
+            ("⇧ ⌘ T", L("重新打開剛關閉的資料夾")),
         ]),
         (L("瀏覽（和 Finder 相同）"), [
             ("⌘ [　／　⌘ ]", L("上一頁／下一頁")),

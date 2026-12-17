@@ -190,6 +190,36 @@ final class BrowserNavigationTests: XCTestCase {
         XCTAssertEqual(model.activeTab?.rootPath, dir.appendingPathComponent("other").path)
     }
 
+    func testAPaneLeavingAFolderRecordsItAsUsed() {
+        let old = Date(timeIntervalSince1970: 1_000_000_000)
+        var right = FolderTab(path: dir.appendingPathComponent("other").path)
+        right.lastUsed = old
+        let first = tab
+        store.updateWorkspace(workspaceID) { $0.tabs = [first, right]; $0.splitTabID = right.id }
+        let pane = makeModel(.secondary)
+        pane.reload()
+        // The right pane closes: its model goes away without loading anything else
+        store.updateWorkspace(workspaceID) { $0.splitTabID = nil }
+        pane.markShownFolderUsed()
+        let done = expectation(description: "recorded on the next pass")
+        DispatchQueue.main.async { done.fulfill() }
+        wait(for: [done], timeout: 2)
+        let used = store.workspace(workspaceID)?.tabs.first { $0.id == right.id }?.lastUsed
+        XCTAssertGreaterThan(used ?? old, old)
+
+        // Switching folders in a pane records the one it leaves too
+        store.updateWorkspace(workspaceID) { ws in
+            for i in ws.tabs.indices { ws.tabs[i].lastUsed = old }
+        }
+        let model = makeModel()
+        model.reload()
+        model.selectTab(right.id)
+        let again = expectation(description: "recorded on the next pass")
+        DispatchQueue.main.async { again.fulfill() }
+        wait(for: [again], timeout: 2)
+        XCTAssertGreaterThan(store.workspace(workspaceID)?.tabs.first { $0.id == first.id }?.lastUsed ?? old, old)
+    }
+
     func testSetTabOrderKeepsUnlistedTabsAtTheEnd() {
         let model = makeModel()
         let b = FolderTab(path: "/b"), c = FolderTab(path: "/c"), d = FolderTab(path: "/d")
