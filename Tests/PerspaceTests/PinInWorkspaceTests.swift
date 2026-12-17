@@ -94,6 +94,15 @@ final class PinInWorkspaceTests: XCTestCase {
         XCTAssertEqual(s.closeTemporaryTabs(in: UUID(), at: now), 0)
     }
 
+    func testClearKeepsEveryFolderReopenablePastTheLimit() {
+        var (s, a) = state()
+        let count = AppState.recentlyClosedLimit + 5
+        s.updateWorkspace(a.id) { ws in ws.tabs += (0..<count).map { FolderTab(path: "/t\($0)") } }
+        XCTAssertEqual(s.closeTemporaryTabs(in: a.id, at: now), count + 3)
+        XCTAssertEqual(s.recentlyClosed.count, count + 3)
+        XCTAssertEqual(s.recentlyClosed.first?.tab.rootPath, "/a", "The top folder comes back first")
+    }
+
     func testPinnedFolderReopensPinned() {
         var (s, a) = state()
         let b = a.tabs[2].id
