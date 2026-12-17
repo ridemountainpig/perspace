@@ -114,6 +114,16 @@ final class PinInWorkspaceTests: XCTestCase {
         XCTAssertEqual(paths(s, a.id), ["/fav", "/b", "/a", "/c"], "Back among the pinned ones")
     }
 
+    func testMovedPinnedFolderStaysAmongThePinnedOnes() {
+        var (s, a) = state()
+        var b = Workspace(name: "B")
+        b.tabs = [FolderTab(path: "/fav", pinned: true), FolderTab(path: "/t")]
+        s.workspaces.append(b)
+        s.updateWorkspace(a.id) { $0.setKept(a.tabs[2].id, true) }
+        XCTAssertTrue(s.moveTab(a.tabs[2].id, from: a.id, to: b.id))
+        XCTAssertEqual(paths(s, b.id), ["/fav", "/b", "/t"])
+    }
+
     func testReorderKeepsSectionsInOrder() {
         var (s, a) = state()
         let c = a.tabs[3].id

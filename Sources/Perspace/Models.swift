@@ -466,6 +466,7 @@ extension AppState {
             }
         }
         workspaces[t].tabs.append(tab)
+        workspaces[t].keepPinnedFirst() // A folder pinned in its workspace stays pinned, at the end of the target's pinned ones
         workspaces[t].fixActiveTabs()
         // The target's further windows start where the folder was too, rather than back at its own folder
         for v in views.indices where views[v].workspaceID == targetID {
