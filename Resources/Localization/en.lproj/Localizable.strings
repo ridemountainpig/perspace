@@ -104,6 +104,8 @@
 "找不到這個資料夾" = "Couldn't find this folder";
 "重新選擇…" = "Choose Again…";
 "從工作區移除" = "Remove from Workspace";
+"移到工作區" = "Move to Workspace";
+"移到「%@」" = "Move to “%@”";
 "顯示側邊欄（⌃⌘S）" = "Show Sidebar (⌃⌘S)";
 "上一頁（⌘[）" = "Back (⌘[)";
 "下一頁（⌘]）" = "Forward (⌘])";
