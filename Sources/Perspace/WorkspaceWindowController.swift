@@ -474,16 +474,28 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     }
 
     /// Cursor over a sidebar folder row (or the split group): upper half drops before it, lower half after.
-    /// Returns "before group N"; returns nil when the order wouldn't change.
+    /// Returns "before group N"; returns nil when the order wouldn't change, or the drop would leave the folder's section
+    /// (pinned in the workspace or temporary: pinning is done from the menu, so the line never shows where the folder can't go).
     private func reorderIndex(for id: UUID, at point: NSPoint) -> Int? {
         let slots = sidebarSlots
         guard let from = slots.firstIndex(where: { $0.contains { $0.id == id } }) else { return nil }
+        let sections = slots.map(Self.section)
+        let same = sections.indices.filter { sections[$0] == sections[from] }
+        guard let first = same.first, let last = same.last else { return nil }
         for (k, frame) in slotFrames(slots).enumerated() {
             guard let frame, frame.contains(point) else { continue }
             let index = point.y < frame.midY ? k + 1 : k   // window coordinates: y points up
+            guard index >= first, index <= last + 1 else { return nil }
             return (index == from || index == from + 1) ? nil : index
         }
         return nil
+    }
+
+    /// Which part of the sidebar a group is listed in: 0 favorites only (the tiles), 1 pinned in the workspace, 2 temporary
+    private static func section(_ slot: [FolderTab]) -> Int {
+        let own = slot.filter { !$0.pinned }
+        if own.isEmpty { return 0 }
+        return own.contains(where: \.kept) ? 1 : 2
     }
 
     /// Each group's frame in window coordinates (nil if not visible)
@@ -988,7 +1000,7 @@ final class SidebarStoreObserver: ObservableObject {
         struct Meta: Equatable {
             var id: UUID, name: String, colorHex: String?, tintStrength: Double?, symbol: String?, transparency: Double?
         }
-        struct Tab: Equatable { var id: UUID, rootPath: String, currentPath: String, pinned: Bool }
+        struct Tab: Equatable { var id: UUID, rootPath: String, currentPath: String, pinned: Bool, kept: Bool }
         var favorites: [String]
         var favoriteSymbols: [String: String]
         var workspaces: [Meta]
@@ -1006,7 +1018,7 @@ final class SidebarStoreObserver: ObservableObject {
             let ws = state.workspace(workspaceID, view: viewID)
             activeTabID = ws?.activeTabID
             splitTabID = ws?.splitTabID
-            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned) } ?? []
+            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned, kept: $0.kept) } ?? []
         }
     }
 
@@ -1258,12 +1270,23 @@ struct WorkspaceSidebar: View {
                                                   secondary: model.workspace?.splitTabID)
             // Pinned folders are the tiles above the list; a split that pairs one with an own folder shows only the own one here
             let ownSlots = slots.map { $0.filter { !$0.pinned } }.filter { !$0.isEmpty }
+            // Like Arc: the folders pinned in this workspace, a divider with "Clear", then the temporary ones.
+            // A split that pairs a pinned folder with a temporary one is listed with the pinned ones (where it's ordered).
+            let keptSlots = ownSlots.filter { $0.contains(where: \.kept) }
+            let temporarySlots = ownSlots.filter { !$0.contains(where: \.kept) }
             workspaceHeader
-            ForEach(ownSlots, id: \.first!.id) { slotRow($0) }
+            ForEach(keptSlots, id: \.first!.id) { slotRow($0) }
+            if !ownSlots.isEmpty {
+                SidebarSectionDivider(canClear: model.workspace?.temporaryTabs.isEmpty == false) { model.closeTemporaryTabs() }
+                    .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(temporarySlots, id: \.first!.id) { slotRow($0) }
             .onInsert(of: [UTType.fileURL]) { index, providers in
                 // A split group is shown at the earlier of its two tabs, which isn't necessarily the left pane's ([0])
-                let at = index < ownSlots.count
-                    ? ownSlots[index].compactMap { tab in model.tabs.firstIndex { $0.id == tab.id } }.min() : nil
+                let at = index < temporarySlots.count
+                    ? temporarySlots[index].compactMap { tab in model.tabs.firstIndex { $0.id == tab.id } }.min() : nil
                 _ = model.handleDrop(providers, at: at ?? model.tabs.count)
             }
 
@@ -1318,8 +1341,8 @@ struct WorkspaceSidebar: View {
         return SidebarFolderRow(
             tab: tab, isActive: isActive, grouped: grouped,
             // Clicking the pinned folder you're already in returns to where it was pinned (like a pinned browser tab);
-            // a workspace's own folder just stays where it is. If it's in the other pane, switch to that pane.
-            onSelect: { chrome.selectTab(tab.id, tab.pinned) },
+            // a temporary folder just stays where it is. If it's in the other pane, switch to that pane.
+            onSelect: { chrome.selectTab(tab.id, tab.anchored) },
             onReturn: {
                 // Select it (switching panes if it's in the other one), then go back to its starting point
                 chrome.selectTab(tab.id, true)
@@ -1334,7 +1357,7 @@ struct WorkspaceSidebar: View {
     private func folderMenu(_ tab: FolderTab, isActive: Bool, splitOpen: Bool) -> [SidebarMenuEntry] {
         let focused = self.focused
         var items: [SidebarMenuEntry] = []
-        if tab.pinned, tab.currentPath != tab.rootPath {
+        if tab.anchored, tab.currentPath != tab.rootPath {
             items += [.item(L("Back to “%@”", tab.rootTitle)) { focused.resetTab(tab.id) }, .separator]
         }
         if !splitOpen, tab.id != model.activeTab?.id {
@@ -1353,6 +1376,12 @@ struct WorkspaceSidebar: View {
             items.append(.item(L("Remove from Favorite Folders")) { store.removeFavorite(tab.rootPath) })
         } else {
             let workspaceID = model.workspaceID, viewID = model.viewID
+            // Like Arc's pinned tabs: stays in this workspace (never closed for going unused) and keeps its name
+            if tab.kept {
+                items.append(.item(L("Unpin from This Workspace")) { model.setKept(tab.id, false) })
+            } else {
+                items.append(.item(L("Pin in This Workspace")) { model.setKept(tab.id, true) })
+            }
             // Already one of the favorites (e.g. a new ⌘T tab still at Downloads): nothing to pin
             if !store.isFavorite(tab.currentPath) {
                 items.append(.item(L("Pin to Favorite Folders")) { store.pinTab(tab.id, in: workspaceID, view: viewID) })
@@ -1624,7 +1653,7 @@ struct SidebarFolderRow: View {
             if wandered {
                 returnButton
             }
-            if hovering && !tab.pinned {
+            if hovering && !tab.anchored {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -1640,17 +1669,18 @@ struct SidebarFolderRow: View {
         .frame(minHeight: grouped ? 30 : 32)
         .background(SidebarChip(active: isActive, hovering: hovering || menuOpen, radius: grouped ? 7 : 8))
         // Click to select; drag to reorder, or drag onto the file area to split; right-click for the menu. The right side is reserved for the "×" shown on hover.
-        .overlay(SidebarRowDragArea(tab: tab, trailingInset: (hovering && !tab.pinned ? 28 : 0) + (wandered ? 24 : 0), onClick: onSelect,
+        .overlay(SidebarRowDragArea(tab: tab, trailingInset: (hovering && !tab.anchored ? 28 : 0) + (wandered ? 24 : 0), onClick: onSelect,
                                     menu: menu, onMenuOpen: { menuOpen = $0 }))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(tab.currentPath)
     }
 
-    /// A pinned folder is named after where it was pinned and shows how far it has wandered from there;
-    /// a workspace's own folder is simply named after where it is now, like a browser tab
-    private var namePath: String { tab.pinned ? tab.rootPath : tab.currentPath }
-    private var wandered: Bool { tab.pinned && tab.currentPath != tab.rootPath }
+    /// A pinned folder (favorite or pinned in the workspace) is named after where it was pinned and shows how far it has
+    /// wandered from there; a temporary folder is simply named after where it is now, like a browser tab.
+    /// A pinned one has no "×" either: it's taken out from its menu, so a stray click doesn't lose it.
+    private var namePath: String { tab.anchored ? tab.rootPath : tab.currentPath }
+    private var wandered: Bool { tab.anchored && tab.currentPath != tab.rootPath }
 
     private var returnButton: some View {
         Button(action: onReturn) {
@@ -1673,6 +1703,44 @@ struct SidebarFolderRow: View {
         }
         let home = NSHomeDirectory()
         return tab.currentPath.hasPrefix(home) ? "~" + tab.currentPath.dropFirst(home.count) : tab.currentPath
+    }
+}
+
+/// Between the folders pinned in the workspace and the temporary ones, like Arc's divider above Today:
+/// a hairline, and "Clear" to close every temporary folder (⇧⌘T brings them back)
+struct SidebarSectionDivider: View {
+    let canClear: Bool
+    let onClear: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(height: 1)
+            if canClear {
+                Button(action: onClear) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(L("Clear"))
+                            .font(.system(size: 11))
+                    }
+                    .foregroundStyle(hovering ? .primary : .secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help(L("Close the folders that aren't pinned in this workspace (⇧⌘T reopens them)"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
@@ -1891,7 +1959,7 @@ struct SidebarRowDragArea: NSViewRepresentable {
 
     func updateNSView(_ view: SidebarRowHandle, context: Context) {
         view.tabID = tab?.id
-        view.title = tab.map { FolderPicker.displayName($0.pinned ? $0.rootPath : $0.currentPath) } ?? ""
+        view.title = tab.map { FolderPicker.displayName($0.anchored ? $0.rootPath : $0.currentPath) } ?? ""
         view.iconPath = tab?.rootPath ?? ""
         view.trailingInset = trailingInset
         view.onClick = onClick

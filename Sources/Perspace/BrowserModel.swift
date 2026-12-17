@@ -1159,8 +1159,8 @@ final class BrowserModel: ObservableObject {
         guard !dirs.isEmpty else { return }
         let key = tabKey
         store.updateWorkspace(workspaceID, view: viewID) { ws in
-            // Always among the workspace's own folders, below the pinned favorites
-            let pinnedCount = ws.tabs.prefix { $0.pinned }.count
+            // New folders are temporary: below the favorites and the folders pinned in the workspace
+            let pinnedCount = ws.tabs.prefix { $0.pinned || $0.kept }.count
             var insertAt = max(pinnedCount, min(index ?? ws.tabs.count, ws.tabs.count))
             for url in dirs {
                 var tab = FolderTab(path: url.standardizedFileURL.path)
@@ -1195,6 +1195,24 @@ final class BrowserModel: ObservableObject {
         flushSelectionSave() // A selection made just before closing goes with the folder
         let workspaceID = self.workspaceID, viewID = self.viewID
         store.update { $0.closeTab(id, in: workspaceID, view: viewID) }
+        reloadIfTabChanged()
+    }
+
+    /// Pins one of the workspace's own folders in this workspace (see FolderTab.kept), or makes it temporary again
+    func setKept(_ id: UUID, _ kept: Bool) {
+        guard tabs.first(where: { $0.id == id })?.pinned == false else { return }
+        flushSelectionSave()
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            ws.setKept(id, kept)
+            ws.markUsed(id)
+        }
+    }
+
+    /// Arc's "Clear": closes every temporary folder of the workspace (⇧⌘T brings them back)
+    func closeTemporaryTabs() {
+        flushSelectionSave()
+        let workspaceID = self.workspaceID, viewID = self.viewID
+        store.update { $0.closeTemporaryTabs(in: workspaceID, view: viewID) }
         reloadIfTabChanged()
     }
 
