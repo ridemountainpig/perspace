@@ -24,6 +24,9 @@ struct FolderTab: Codable, Identifiable, Equatable {
     /// Last time the folder was selected or browsed in (for closing folders that haven't been used in a while).
     /// nil: not recorded yet, e.g. settings from before this was kept; it then counts as used at the next check.
     var lastUsed: Date?
+    /// The group it's listed in, among the workspace's temporary folders (see Workspace.groups). nil: not in a group.
+    /// Only for temporary folders; kept when the folder closes, so ⇧⌘T puts it back in its group.
+    var groupID: UUID?
 
     init(path: String, pinned: Bool = false) {
         rootPath = path
@@ -51,6 +54,14 @@ struct FolderTab: Codable, Identifiable, Equatable {
     }
 }
 
+/// A group of temporary folders in the sidebar (like a folder of tabs in Arc). Its folders are listed under it, in the order
+/// they have in the workspace; groups come first among the temporary folders, in this order, then the folders in no group.
+struct TabGroup: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var collapsed = false
+}
+
 struct Workspace: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
@@ -66,6 +77,8 @@ struct Workspace: Codable, Identifiable, Equatable {
     var symbol: String?
     /// Window background transparency, 0...1 (0 is the original opaque look). nil means 0.
     var transparency: Double?
+    /// Groups of temporary folders, in sidebar order. A group stays (even empty) until it's ungrouped.
+    var groups: [TabGroup] = []
 
     /// The workspace's own folders, below the pinned favorites
     var ownTabs: [FolderTab] { tabs.filter { !$0.pinned } }
@@ -82,6 +95,7 @@ struct Workspace: Codable, Identifiable, Equatable {
                 var tab = rest.remove(at: i)
                 tab.pinned = true
                 tab.kept = false
+                tab.groupID = nil
                 // A favorite looks the same in every workspace: its icon is AppState.favoriteSymbols
                 tab.customName = nil
                 tab.symbol = nil
@@ -125,11 +139,85 @@ struct Workspace: Codable, Identifiable, Equatable {
     /// The workspace's temporary folders (below the ones pinned in it)
     var temporaryTabs: [FolderTab] { tabs.filter { !$0.pinned && !$0.kept } }
 
-    /// Keeps the sections in order after a reorder: pinned favorites, then folders pinned in this workspace, then temporary ones,
-    /// without changing the order inside each section
+    /// Keeps the sections in order after a reorder: pinned favorites, then folders pinned in this workspace, then temporary ones
+    /// (each group's, in group order, then those in no group), without changing the order inside each section.
+    /// Also takes folders out of groups they can't be in: a pinned one, or a group that's gone.
     mutating func keepPinnedFirst() {
-        let ordered = tabs.filter(\.pinned) + keptTabs + temporaryTabs
+        let groupIDs = Set(groups.map(\.id))
+        for i in tabs.indices {
+            if let g = tabs[i].groupID, tabs[i].pinned || tabs[i].kept || !groupIDs.contains(g) { tabs[i].groupID = nil }
+        }
+        let rank = Dictionary(uniqueKeysWithValues: groups.enumerated().map { ($1.id, $0) })
+        let loose = groups.count
+        let key: (FolderTab) -> Int = { t in t.groupID.flatMap { rank[$0] } ?? loose }
+        let temporary = temporaryTabs.enumerated()
+            .sorted { (key($0.element), $0.offset) < (key($1.element), $1.offset) }
+            .map(\.element)
+        let ordered = tabs.filter(\.pinned) + keptTabs + temporary
         if ordered != tabs { tabs = ordered }
+    }
+
+    // MARK: Groups
+
+    /// Adds a group at the end of the groups, with these temporary folders in it. Returns its id.
+    @discardableResult
+    mutating func addGroup(named name: String, with tabIDs: [UUID] = []) -> UUID {
+        let group = TabGroup(name: Self.groupName(name))
+        groups.append(group)
+        for id in tabIDs { setGroup(id, group.id) }
+        keepPinnedFirst()
+        return group.id
+    }
+
+    /// Where the folders in no group start (right after the last grouped one)
+    private var looseStart: Int {
+        (tabs.lastIndex { $0.groupID != nil }).map { $0 + 1 } ?? tabs.firstIndex { !$0.pinned && !$0.kept } ?? tabs.count
+    }
+
+    /// Puts a temporary folder in a group (at its end, opening the group), or takes it out with nil (to the top of the folders in no group)
+    mutating func setGroup(_ tabID: UUID, _ groupID: UUID?) {
+        guard let i = tabs.firstIndex(where: { $0.id == tabID }), !tabs[i].pinned, !tabs[i].kept, tabs[i].groupID != groupID
+        else { return }
+        if let groupID, !groups.contains(where: { $0.id == groupID }) { return }
+        var tab = tabs.remove(at: i)
+        tab.groupID = groupID
+        if groupID == nil { tabs.insert(tab, at: looseStart) } else { tabs.append(tab) }
+        if let g = groups.firstIndex(where: { $0.id == groupID }) { groups[g].collapsed = false }
+        keepPinnedFirst()
+    }
+
+    mutating func renameGroup(_ id: UUID, to name: String) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[g].name = Self.groupName(name)
+    }
+
+    mutating func setGroupCollapsed(_ id: UUID, _ collapsed: Bool) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[g].collapsed = collapsed
+    }
+
+    /// Removes a group; its folders stay, at the top of the folders in no group
+    mutating func ungroup(_ id: UUID) {
+        guard groups.contains(where: { $0.id == id }) else { return }
+        groups.removeAll { $0.id == id }
+        let members = tabs.filter { $0.groupID == id }.map { t -> FolderTab in var t = t; t.groupID = nil; return t }
+        tabs.removeAll { $0.groupID == id }
+        tabs.insert(contentsOf: members, at: looseStart)
+        keepPinnedFirst()
+    }
+
+    /// Moves a group before the group at index (index is the position before the move; the count means the end)
+    mutating func moveGroup(_ id: UUID, toIndex index: Int) {
+        guard let from = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups.move(fromOffsets: IndexSet(integer: from), toOffset: max(0, min(index, groups.count)))
+        keepPinnedFirst()
+    }
+
+    func tabs(in groupID: UUID) -> [FolderTab] { tabs.filter { $0.groupID == groupID } }
+
+    private static func groupName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? L("New Group") : trimmed
     }
 
     /// Pins one of the workspace's own folders in it, or makes it temporary again. A pinned one starts from the folder it is
@@ -138,10 +226,12 @@ struct Workspace: Codable, Identifiable, Equatable {
         guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned, tabs[i].kept != kept else { return }
         var tab = tabs.remove(at: i)
         tab.kept = kept
-        if kept { tab.rootPath = tab.currentPath }
+        if kept { tab.rootPath = tab.currentPath; tab.groupID = nil }
         let sectionStart = tabs.prefix { $0.pinned }.count
         let keptEnd = sectionStart + tabs.dropFirst(sectionStart).prefix { $0.kept }.count
-        tabs.insert(tab, at: keptEnd)
+        // Pinned: end of the pinned ones. Made temporary: top of the folders in no group (below the groups)
+        tabs.insert(tab, at: kept ? keptEnd : max(keptEnd, looseStart))
+        keepPinnedFirst()
     }
 
     /// Records that a folder was just used. Skipped when it was already recorded in the last minute,
@@ -593,6 +683,7 @@ extension FolderTab {
         customName = c.lenient(String.self, forKey: .customName)
         symbol = c.lenient(String.self, forKey: .symbol)
         lastUsed = c.lenient(Date.self, forKey: .lastUsed)
+        groupID = c.lenient(UUID.self, forKey: .groupID)
     }
 }
 
@@ -611,6 +702,17 @@ extension Workspace {
         tintStrength = c.lenient(Double.self, forKey: .tintStrength)
         symbol = c.lenient(String.self, forKey: .symbol)
         transparency = c.lenient(Double.self, forKey: .transparency)
+        groups = c.lenient(LossyArray<TabGroup>.self, forKey: .groups)?.elements ?? []
+        keepPinnedFirst() // Folders in a group that's gone (or a damaged file): out of it, in order
+    }
+}
+
+extension TabGroup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = c.lenient(String.self, forKey: .name) ?? L("New Group")
+        collapsed = c.lenient(Bool.self, forKey: .collapsed) ?? false
     }
 }
 
