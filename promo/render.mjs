@@ -82,7 +82,7 @@ for (const lang of langs) {
     '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
     '-i', music,
     // Volume 0.75 like IntroSound; fade out from T.end, then silence to the end of the video
-    '-af', `volume=0.75,afade=t=out:st=${end}:d=0.8,apad`,
+    '-af', `volume=0.75,afade=t=out:st=${duration - 1.4}:d=1.3,apad`,
     '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     '-c:a', 'aac', '-b:a', '192k', '-t', String(duration),
     file,

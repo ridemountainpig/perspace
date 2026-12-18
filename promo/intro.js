@@ -25,7 +25,9 @@
     end: 14.1,
   }
   /** The overlay is gone at T.end; the video holds on the onboarding window a little longer */
-  const DURATION = 15.5
+  /** The video ends on the app icon and wordmark: time stops just before the hand-off, and the frame holds */
+  const HOLD = T.handoff - 0.05
+  const DURATION = 14.6
 
   const params = new URLSearchParams(location.search)
   const lang = params.get('lang') || 'en'
@@ -467,6 +469,7 @@
   // MARK: Frame
 
   function renderFrame(t) {
+    t = Math.min(t, HOLD)
     const fadeIn = easeOut(progress(t, 0, T.zoomOut))
     const fadeAway = 1 - easeInOut(progress(t, T.handoff + 0.3, 0.75))
     const backdrop = easeInOut(progress(t, T.zoomOut, 0.5))
@@ -614,7 +617,7 @@
       show(morphWin, 0); show(card, 0); show(appIcon, 0); show(wordmark, 0)
     }
 
-    show(skip, progress(t, 0.7, 0.4) * (1 - progress(t, T.handoff - 0.2, 0.2)))
+    show(skip, 0) // The Skip button is left out of the video
 
     // The onboarding window: handed over transparent at T.handoff, fades in at T.showWindow (0.25 s)
     show(onboarding, t >= T.showWindow ? Math.min(1, (t - T.showWindow) / 0.25) : 0)
