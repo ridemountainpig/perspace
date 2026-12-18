@@ -53,7 +53,7 @@ final class PathInputTests: XCTestCase {
     func testCompletion() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pathinput-\(UUID().uuidString)")
         let fm = FileManager.default
-        for name in ["Projects", "Pictures", "Music", ".hidden"] {
+        for name in ["Projects", "Programs", "Pictures", "Music", ".hidden"] {
             try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
         }
         try Data().write(to: root.appendingPathComponent("Proposal.txt"))
@@ -62,7 +62,7 @@ final class PathInputTests: XCTestCase {
 
         XCTAssertEqual(PathInput.complete(base + "/mu"), base + "/Music/", "A single match completes the folder name and adds a slash")
         XCTAssertEqual(PathInput.complete(base + "/Proj"), base + "/Projects/", "Files aren't offered")
-        XCTAssertEqual(PathInput.complete(base + "/p"), base + "/P", "Several matches complete to the common prefix")
+        XCTAssertEqual(PathInput.complete(base + "/pr"), base + "/Pro", "Several matches complete to the common prefix")
         XCTAssertNil(PathInput.complete(base + "/P"), "Nothing more in common")
         XCTAssertNil(PathInput.complete(base + "/zzz"))
         XCTAssertEqual(PathInput.complete(base + "/.h"), base + "/.hidden/", "Hidden folders only when asked for")
