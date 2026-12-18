@@ -1,16 +1,16 @@
 {
-  "name": "perspace-promo",
+  "name": "perspace-intro-video",
   "private": true,
-  "description": "Renders the Perspace promo video (Traditional Chinese, English, Japanese) frame by frame.",
+  "description": "Renders the app's first-launch intro (Sources/Perspace/Intro.swift) as a video, frame by frame, in every app language.",
   "type": "module",
   "scripts": {
-    "music": "python3 make-music.py",
     "render": "node render.mjs",
     "preview": "node render.mjs --stills"
   },
   "dependencies": {
-    "@fontsource/dm-serif-display": "^5.2.5",
+    "@fontsource/inter": "^5.3.2",
     "@fontsource/noto-sans-jp": "^5.2.0",
+    "@fontsource/noto-sans-sc": "^5.3.2",
     "@fontsource/noto-sans-tc": "^5.2.0",
     "@fontsource/nunito": "^5.2.0",
     "playwright": "^1.49.0"
