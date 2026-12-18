@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/ridemountainpig/perspace/releases"><img src="https://img.shields.io/badge/Download-Releases-F08A3C?style=for-the-badge&labelColor=1c1c1e&logoColor=white&logo=github" alt="Download"></a>
+  <a href="https://perspace.app"><img src="https://img.shields.io/badge/Website-perspace.app-E8679A?style=for-the-badge&labelColor=1c1c1e&logoColor=white&logo=safari" alt="Website"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-E8796F?style=for-the-badge&labelColor=1c1c1e&logoColor=white&logo=apple" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Swift-5.9%2B-F05138?style=for-the-badge&labelColor=1c1c1e&logoColor=white&logo=swift" alt="Swift 5.9+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-E86AA6?style=for-the-badge&labelColor=1c1c1e&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTguNzUuNzVWMmguOTg1Yy4zMDQgMCAuNjAzLjA4Ljg2Ny4yMzFsMS4yOS43MzZjLjAzOC4wMjIuMDguMDMzLjEyNC4wMzNoMi4yMzRhLjc1Ljc1IDAgMCAxIDAgMS41aC0uNDI3bDIuMTExIDQuNjkyYS43NS43NSAwIDAgMS0uMTU0LjgzOGwtLjUzLS41My41MjkuNTMxLS4wMDEuMDAyLS4wMDIuMDAyLS4wMDYuMDA2LS4wMDYuMDA1LS4wMS4wMS0uMDQ1LjA0Yy0uMjEuMTc2LS40NDEuMzI3LS42ODYuNDVDMTQuNTU2IDEwLjc4IDEzLjg4IDExIDEzIDExYTQuNDk4IDQuNDk4IDAgMCAxLTIuMDIzLS40NTQgMy41NDQgMy41NDQgMCAwIDEtLjY4Ni0uNDVsLS4wNDUtLjA0LS4wMTYtLjAxNS0uMDA2LS4wMDYtLjAwNC0uMDA0di0uMDAxYS43NS43NSAwIDAgMS0uMTU0LS44MzhMMTIuMTc4IDQuNWgtLjE2MmMtLjMwNSAwLS42MDQtLjA3OS0uODY4LS4yMzFsLTEuMjktLjczNmEuMjQ1LjI0NSAwIDAgMC0uMTI0LS4wMzNIOC43NVYxM2gyLjVhLjc1Ljc1IDAgMCAxIDAgMS41aC02LjVhLjc1Ljc1IDAgMCAxIDAtMS41aDIuNVYzLjVoLS45ODRhLjI0NS4yNDUgMCAwIDAtLjEyNC4wMzNsLTEuMjg5LjczN2MtLjI2NS4xNS0uNTY0LjIzLS44NjkuMjNoLS4xNjJsMi4xMTIgNC42OTJhLjc1Ljc1IDAgMCAxLS4xNTQuODM4bC0uNTMtLjUzLjUyOS41MzEtLjAwMS4wMDItLjAwMi4wMDItLjAwNi4wMDYtLjAxNi4wMTUtLjA0NS4wNGMtLjIxLjE3Ni0uNDQxLjMyNy0uNjg2LjQ1QzQuNTU2IDEwLjc4IDMuODggMTEgMyAxMWE0LjQ5OCA0LjQ5OCAwIDAgMS0yLjAyMy0uNDU0IDMuNTQ0IDMuNTQ0IDAgMCAxLS42ODYtLjQ1bC0uMDQ1LS4wNC0uMDE2LS4wMTUtLjAwNi0uMDA2LS4wMDQtLjAwNHYtLjAwMWEuNzUuNzUgMCAwIDEtLjE1NC0uODM4TDIuMTc4IDQuNUgxLjc1YS43NS43NSAwIDAgMSAwLTEuNWgyLjIzNGEuMjQ5LjI0OSAwIDAgMCAuMTI1LS4wMzNsMS4yODgtLjczN2MuMjY1LS4xNS41NjQtLjIzLjg2OS0uMjNoLjk4NFYuNzVhLjc1Ljc1IDAgMCAxIDEuNSAwWm0yLjk0NSA4LjQ3N2MuMjg1LjEzNS43MTguMjczIDEuMzA1LjI3M3MxLjAyLS4xMzggMS4zMDUtLjI3M0wxMyA2LjMyN1ptLTEwIDBjLjI4NS4xMzUuNzE4LjI3MyAxLjMwNS4yNzNzMS4wMi0uMTM4IDEuMzA1LS4yNzNMMyA2LjMyN1oiLz48L3N2Zz4%3D" alt="GPL-3.0 License"></a>
@@ -21,8 +22,8 @@
 
 ## 功能
 
-- **每個桌面一個工作區。** 每個工作區視窗把需要的資料夾放成分頁，有側邊欄、列表與圖示顯示、分割畫面和快速查看。
-- **重新開機後自動還原。** 切到某個桌面，它的工作區就會在那裡打開，分頁和捲動位置都還在，不用重新設定。
+- **每個桌面都有自己的工作區。** 同一個工作區也可以用在好幾個桌面。每個工作區視窗把需要的資料夾放成分頁，有側邊欄、列表與圖示顯示、分割畫面和快速查看。
+- **重新開機也記得。** 在某個桌面叫出工作區，分頁和捲動位置都還在，不用重新設定。（想要切過去就自動打開，可以在設定開啟「切到已設定的桌面時，自動打開工作區」。）
 - **資料夾不會跳桌面。** 同一個資料夾可以在兩個工作區裡各開一個獨立的分頁。
 - **完整的檔案管理。** 在背景拷貝和搬移（可看進度、可取消）、名稱衝突處理（保留兩者／取代／略過）、每個檔案動作都能還原和重做、壓縮與解壓縮、Finder 標籤、AirDrop 與分享、打開方式、在子資料夾中用 Spotlight 搜尋、外接硬碟與 iCloud 雲碟。
 - **選單列一覽。** 看到所有工作區、各自綁定在哪個桌面、目前有沒有打開。
@@ -37,7 +38,9 @@
 
 ### 下載
 
-到 [Releases](https://github.com/ridemountainpig/perspace/releases) 下載最新的 `Perspace-x.y.z.zip`，解壓縮後把 `Perspace.app` 移到「應用程式」資料夾。
+到 [Releases](https://github.com/ridemountainpig/perspace/releases) 下載最新的 `Perspace-x.y.z.dmg`，打開後把 `Perspace.app` 拖到「應用程式」資料夾。
+
+之後 Perspace 會自己更新：每天到 GitHub 檢查一次，也可以在選單列點「檢查更新…」立即檢查。
 
 > [!NOTE]
 > 如果這個版本沒有經過 Apple 公證，macOS 第一次會拒絕打開它。請在 App 上按右鍵選擇「打開」，或執行 `xattr -dr com.apple.quarantine /Applications/Perspace.app`。
@@ -56,20 +59,22 @@ open /Applications/Perspace.app
 
 ## 開始使用
 
-1. 啟動後，選單列會出現一個資料夾圖示。
-2. 在任一個桌面，從選單列選擇 **新增工作區…** 並取個名字（例如「開發」）。它會綁定到目前的桌面，並帶入你的預設資料夾。
-3. 用 **+** 加入資料夾，或從 Finder 把資料夾拖到側邊欄。
-4. 切到另一個桌面時，Perspace 會問這個桌面要用哪個工作區。你可以選一個、建立新的，或選擇 **這個桌面不需要**。
+1. 啟動後，選單列會出現 Perspace 的圖示。
+2. 在任一個桌面，從選單列選擇 **新增工作區…** 並取個名字（例如「開發」）。它會綁定到目前的桌面，側邊欄最上面固定著你的常用資料夾：所有工作區共用，每個工作區各自記得瀏覽到哪裡。
+3. 按 <kbd>⌘</kbd> <kbd>T</kbd>（或側邊欄的 **+**）在「下載項目」開一個新的資料夾分頁，再從那裡點進去；也可以從 Finder 把資料夾拖到側邊欄。在資料夾上按右鍵選 **釘選到常用資料夾**，就會固定在每個工作區。
+4. 切到另一個桌面時，Perspace 會問這個桌面要用哪個工作區。你可以選一個、建立新的，或選擇 **不要再問這個桌面**。同一個工作區可以同時用在好幾個桌面（例如兩個螢幕各一個）：資料夾共用，每個視窗各自記得瀏覽到哪裡。
 5. 在歡迎導覽的最後一步打開 **登入時自動啟動**，或之後在 **管理工作區與設定…** › **一般設定** 裡打開。
 
 之後每次切到某個桌面，它的工作區就會出現，重新開機後也一樣。
 
 ## 鍵盤快捷鍵
 
+前三個在任何 App 裡都能用，也可以在管理視窗的「鍵盤快捷鍵」裡改成別的組合（例如 <kbd>⌥</kbd> <kbd>Space</kbd> 已被啟動器佔用時）。
+
 | 動作 | 快捷鍵 |
 | --- | --- |
 | 叫出或收起這個桌面的工作區 | <kbd>⌥</kbd> <kbd>Space</kbd> |
-| 選擇這個桌面要用的工作區 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd>（可自訂） |
+| 選擇這個桌面要用的工作區 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 管理工作區與設定 | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 上一頁／下一頁／上層資料夾 | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | 切到工作區的下一個／上一個資料夾 | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |

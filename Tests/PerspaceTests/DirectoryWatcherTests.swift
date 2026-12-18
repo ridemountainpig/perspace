@@ -68,6 +68,33 @@ final class DirectoryWatcherTests: XCTestCase {
         wait(for: [changed], timeout: 15)
     }
 
+    func testReportsWhichItemWasWrittenTo() throws {
+        let dir = try makeFolder()
+        let file = dir.appendingPathComponent("grow.bin")
+        try Data(count: 10).write(to: file)
+
+        let settled = expectation(description: "creation events drained")
+        var armed = false
+        let modified = expectation(description: "modified by name")
+        modified.assertForOverFulfill = false
+        var reported = Set<String>()
+        let watcher = DirectoryWatcher(path: dir.path, onChange: { _ in }, onModified: { names in
+            guard armed else { return }
+            reported.formUnion(names)
+            modified.fulfill()
+        })
+        XCTAssertNotNil(watcher)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { settled.fulfill() }
+        wait(for: [settled], timeout: 5)
+        armed = true
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(count: 1_000_000))
+        try handle.close()
+        wait(for: [modified], timeout: 15)
+        XCTAssertEqual(reported, ["grow.bin"])
+    }
+
     func testReportsFolderRemovalAsInvalidated() throws {
         let dir = try makeFolder()
         let gone = expectation(description: "invalidated")

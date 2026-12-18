@@ -8,7 +8,7 @@ import SwiftUI
 private let introLog = Logger(subsystem: "app.perspace.Perspace", category: "intro")
 
 /// Full-screen intro animation v3 shown on first launch (~12 seconds).
-/// A single continuous shot, staged on the user's own wallpaper:
+/// A single continuous shot, staged on the illustrated wallpapers (DesktopWallpaper):
 /// 1 clear the desktop → 2 zoom out to Mission Control → 3 each desktop drops in its own workspace → 4 push into one desktop, then switch to the next
 /// → workspaces come back automatically after a reboot → ⌥ Space shows or hides them
 /// → 5 the workspace window turns into the app icon → 6 the onboarding window grows out of the icon (hand-off). Each scene has one caption line below.
@@ -43,17 +43,20 @@ final class IntroController {
         let labelStart: Int
         let wallpaper: NSImage?
         let blurred: NSImage?
+        /// Each illustrated desktop's wallpaper (the current one is `wallpaper`)
+        let deskWallpapers: [NSImage?]
         /// Where the onboarding window sits in the main screen's overlay at hand-off (origin at top left)
         @Published var handoffRect: CGRect?
         /// Skip: the real time and animation time when it was pressed, and the fast-forward rate
         private(set) var skip: (real: Double, eff: Double, rate: Double)?
 
-        init(reduceMotion: Bool, deskCount: Int, currentDesk: Int, labelStart: Int, wallpaper: NSImage?, blurred: NSImage?) {
+        init(reduceMotion: Bool, deskCount: Int, currentDesk: Int, labelStart: Int, deskWallpapers: [NSImage?], blurred: NSImage?) {
             self.reduceMotion = reduceMotion
             self.deskCount = deskCount
             self.currentDesk = currentDesk
             self.labelStart = labelStart
-            self.wallpaper = wallpaper
+            self.deskWallpapers = deskWallpapers
+            self.wallpaper = deskWallpapers[safe: currentDesk] ?? nil
             self.blurred = blurred
         }
 
@@ -127,22 +130,29 @@ final class IntroController {
         let main = NSScreen.main ?? NSScreen.screens.first
         let screens = NSScreen.screens
         let (count, current, labelStart) = Self.desktopLayout()
-        let targets = screens.map { (url: NSWorkspace.shared.desktopImageURL(for: $0), size: $0.frame.size,
-                                     scale: $0.backingScaleFactor) }
-        // Read the wallpaper and precompute the blurred version (done in the background; decoding large images takes a moment)
+        // The illustrated wallpapers rather than the user's own: reading theirs can trigger a folder-access prompt mid-animation.
+        // Desktop N shows wallpaper N, like the onboarding thumbnails; other screens continue the sequence.
+        let mainIndex = screens.firstIndex { $0 == main } ?? 0
+        let mainSize = (main ?? screens.first).map { ($0.frame.size, $0.backingScaleFactor) } ?? (CGSize(width: 1440, height: 900), 2)
+        let deskTargets = (0..<count).map { (url: DesktopWallpaper.url(labelStart + $0), size: mainSize.0, scale: mainSize.1) }
+        let screenTargets = screens.enumerated().map { i, screen in
+            (url: DesktopWallpaper.url(labelStart + current + (i == mainIndex ? 0 : count + i)), size: screen.frame.size,
+             scale: screen.backingScaleFactor)
+        }
+        // Crop to each screen's shape and precompute the blurred version (done in the background; decoding large images takes a moment)
         DispatchQueue.global(qos: .userInitiated).async {
-            let images = targets.map { target -> (NSImage?, NSImage?) in
-                let image = Self.wallpaper(url: target.url, size: target.size, scale: target.scale)
+            let desks = deskTargets.map { Self.wallpaper(url: $0.url, size: $0.size, scale: $0.scale) }
+            let images = screenTargets.enumerated().map { i, target -> (NSImage?, NSImage?) in
+                let image = i == mainIndex ? desks[safe: current] ?? nil : Self.wallpaper(url: target.url, size: target.size, scale: target.scale)
                 return (image, image.flatMap(Self.blurredCopy))
             }
             DispatchQueue.main.async {
                 guard self.loading else { return } // Cleared while loading
                 self.loading = false
-                introLog.notice("Assets loaded: \(screens.count) screens, \(images.compactMap(\.0).count) wallpapers")
+                introLog.notice("Assets loaded: \(screens.count) screens, \(desks.compactMap { $0 }.count) wallpapers")
                 let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                let mainIndex = screens.firstIndex { $0 == main } ?? 0
                 let model = Model(reduceMotion: reduceMotion, deskCount: count, currentDesk: current, labelStart: labelStart,
-                                  wallpaper: images[safe: mainIndex]?.0, blurred: images[safe: mainIndex]?.1)
+                                  deskWallpapers: desks, blurred: images[safe: mainIndex]?.1)
                 self.model = model
                 self.present(model: model, screens: screens, images: images, main: main)
             }
@@ -276,10 +286,13 @@ final class IntroController {
         return (count, min(index - start, count - 1), start)
     }
 
-    /// The user's wallpaper (needs no permissions), scaled to the screen's pixel size. Returns nil when it can't be read (e.g. dynamic wallpapers); a gradient is used instead.
+    /// An illustrated wallpaper cropped to the screen's shape ("Fill screen"), at most as many pixels as the source has
+    /// (upscaling soft gradients gains nothing, and four 5K copies would cost a lot of memory). Returns nil when missing; a gradient is used instead.
     private static func wallpaper(url: URL?, size: CGSize, scale: CGFloat) -> NSImage? {
         guard let url, let image = NSImage(contentsOf: url), image.size.width > 0 else { return nil }
-        let target = NSSize(width: size.width * scale, height: size.height * scale)
+        let pixels = image.representations.first.map { CGFloat($0.pixelsWide) } ?? image.size.width
+        let fit = min(scale, max(1, pixels) / max(1, size.width))
+        let target = NSSize(width: (size.width * fit).rounded(), height: (size.height * fit).rounded())
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(target.width), pixelsHigh: Int(target.height),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -392,7 +405,7 @@ private enum Curve {
 
 /// The 4th illustrated desktop (when the user has 4 or more desktops)
 private var extraDesk: IntroDesk {
-    IntroDesk(name: L("學習"), hex: WorkspaceTheme.presets[4].hex, symbol: "graduationcap.fill",
+    IntroDesk(name: L("Study"), hex: WorkspaceTheme.presets[4].hex, symbol: "graduationcap.fill",
               folders: ["Courses", "Papers", "Notes"], wallpaper: IntroDesk.wallpapers[3])
 }
 
@@ -452,7 +465,7 @@ private struct IntroStage: View {
             // "桌面 N" (Desktop N) labels above Mission Control
             ForEach(0..<scene.deskCount, id: \.self) { i in
                 let rect = scene.planeRect(i, camera)
-                Text(L("桌面 %ld", model.labelStart + i + 1))
+                Text(L("Desktop %ld", model.labelStart + i + 1))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.92))
                     .shadow(color: .black.opacity(0.4), radius: 4)
@@ -499,8 +512,9 @@ private struct IntroStage: View {
     // MARK: Desktops
 
     @ViewBuilder
-    private func wallpaperView(blurred: Bool) -> some View {
-        if let image = blurred ? (model.blurred ?? model.wallpaper) : model.wallpaper {
+    private func wallpaperView(blurred: Bool, desk: Int? = nil) -> some View {
+        let sharp = desk.flatMap { model.deskWallpapers[safe: $0] ?? nil } ?? model.wallpaper
+        if let image = blurred ? (model.blurred ?? model.wallpaper) : sharp {
             Image(nsImage: image).resizable().interpolation(.medium)
         } else {
             LinearGradient(colors: IntroDesk.wallpapers[0], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -522,7 +536,7 @@ private struct IntroStage: View {
         let w = scene.windowRect(in: rect)
 
         ZStack(alignment: .topLeading) {
-            wallpaperView(blurred: false)
+            wallpaperView(blurred: false, desk: i)
                 .frame(width: rect.width, height: rect.height)
             // Dropped-in workspace windows (after scene 5 starts, the window on the switched-to desktop is drawn by morphLayer)
             if drop > 0, !(t >= T.morph && i == scene.swipeTarget) {
@@ -553,11 +567,11 @@ private struct IntroStage: View {
     /// The caption for each scene: (start, end, text). Only one line shows at a time.
     private var captions: [(Double, Double, String)] {
         [
-            (T.zoomOut + 0.7, T.drops + 0.15, L("你的 Mac 有好幾個桌面")),
-            (T.drops + 0.35, T.pushIn + 0.05, L("每個桌面，都有自己的一組資料夾")),
-            (T.pushIn + 0.4, T.reboot + 0.05, L("切到哪個桌面，那份工作就在那裡。")),
-            (T.reboot + 0.3, T.hotkey + 0.05, L("重開機也不用重新整理，切過去就自動回來")),
-            (T.hotkey + 0.25, T.morph + 0.1, L("在任何桌面按 ⌥ Space，隨時叫出或收起")),
+            (T.zoomOut + 0.7, T.drops + 0.15, L("Your Mac has several desktops")),
+            (T.drops + 0.35, T.pushIn + 0.05, L("Every desktop gets its own set of folders")),
+            (T.pushIn + 0.4, T.reboot + 0.05, L("Switch desktops, and your work is right there.")),
+            (T.reboot + 0.3, T.hotkey + 0.05, L("Even after a restart, bring it up and it's all as you left it")),
+            (T.hotkey + 0.25, T.morph + 0.1, L("Press %@ on any desktop to show or hide it", GlobalShortcut.toggle.display)),
         ]
     }
 
@@ -605,7 +619,7 @@ private struct IntroStage: View {
                     Capsule().fill(Color.white.opacity(0.9)).frame(width: max(5, 180 * bar))
                 }
                 .frame(width: 180, height: 5)
-                Text(L("重新開機中…"))
+                Text(L("Restarting…"))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -627,7 +641,7 @@ private struct IntroStage: View {
                 .font(.system(size: 20, weight: .semibold))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.white, Color(red: 0.2, green: 0.74, blue: 0.4))
-            Text(L("已自動還原"))
+            Text(L("Restored automatically"))
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
                 .foregroundStyle(Color(white: 0.15))
         }
@@ -742,7 +756,7 @@ private struct IntroStage: View {
                     Text("Perspace")
                         .font(.system(size: 54, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                    Text(L("每個桌面，一個工作區。"))
+                    Text(L("One workspace for every desktop."))
                         .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white.opacity(0.72))
                 }
@@ -760,7 +774,7 @@ private struct IntroStage: View {
     private func skipHint(t: Double) -> some View {
         Button(action: onSkip) {
             HStack(spacing: 8) {
-                Text(L("略過"))
+                Text(L("Skip"))
                 Text("esc")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .padding(.horizontal, 6)

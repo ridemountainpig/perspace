@@ -43,6 +43,11 @@ enum FinderBridge {
     /// ⌘I: ask Finder to open the Get Info window
     static func showInfo(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        // Finder opens one Get Info window per item
+        if urls.count > 5, !Prompt.confirm(L("Open %d Get Info windows?", urls.count),
+                                           message: L("Finder opens a separate window for each selected item."), ok: L("Open All")) {
+            return
+        }
         let items = urls.map { "open information window of (POSIX file \"\(escape($0.path))\" as alias)" }
             .joined(separator: "\n")
         let src = """

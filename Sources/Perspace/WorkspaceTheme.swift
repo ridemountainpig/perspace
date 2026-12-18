@@ -14,23 +14,23 @@ struct WorkspaceTheme: Equatable {
     static let defaultSymbol = "folder.fill"
 
     static let presets: [(name: String, hex: String)] = [
-        ("薰衣草", "#8E7CF0"), ("海洋", "#3B8FE8"), ("薄荷", "#2FB89A"), ("青草", "#6DB33F"),
-        ("向日葵", "#E8B020"), ("柑橘", "#F08A3C"), ("珊瑚", "#EC5F67"), ("櫻花", "#E86AA6"),
-        ("石墨", "#8A8F98"),
+        ("Lavender", "#8E7CF0"), ("Ocean", "#3B8FE8"), ("Mint", "#2FB89A"), ("Grass", "#6DB33F"),
+        ("Sunflower", "#E8B020"), ("Citrus", "#F08A3C"), ("Coral", "#EC5F67"), ("Sakura", "#E86AA6"),
+        ("Graphite", "#8A8F98"),
     ]
 
     /// Swatch names are only shown in the UI (tooltip when hovering a swatch), so they're translated at display time
     static func displayName(ofPreset name: String) -> String {
         switch name {
-        case "薰衣草": return L("薰衣草")
-        case "海洋": return L("海洋")
-        case "薄荷": return L("薄荷")
-        case "青草": return L("青草")
-        case "向日葵": return L("向日葵")
-        case "柑橘": return L("柑橘")
-        case "珊瑚": return L("珊瑚")
-        case "櫻花": return L("櫻花")
-        case "石墨": return L("石墨")
+        case "Lavender": return L("Lavender")
+        case "Ocean": return L("Ocean")
+        case "Mint": return L("Mint")
+        case "Grass": return L("Grass")
+        case "Sunflower": return L("Sunflower")
+        case "Citrus": return L("Citrus")
+        case "Coral": return L("Coral")
+        case "Sakura": return L("Sakura")
+        case "Graphite": return L("Graphite")
         default: return name
         }
     }
@@ -71,6 +71,12 @@ struct WorkspaceTheme: Equatable {
 
     var nsColor: NSColor { NSColor(hex: hex) ?? .systemGray }
     var color: Color { Color(nsColor: nsColor) }
+
+    /// The workspace's icon in its color, for menu items that list workspaces (as on the buttons at the bottom of the sidebar)
+    var menuIcon: NSImage? {
+        NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [nsColor]))
+    }
 
     /// Tint layer over the window's frosted-glass background (strength tuned separately for light and dark mode)
     var frameTint: NSColor {
@@ -207,6 +213,7 @@ struct ChromeIconButton: View {
     var help: String = ""
     var enabled = true
     var size: CGFloat = 13
+    var width: CGFloat = 28
     let action: () -> Void
     @State private var hovering = false
 
@@ -215,7 +222,7 @@ struct ChromeIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(enabled ? .secondary : .quaternary)
-                .frame(width: 28, height: 26)
+                .frame(width: width, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.primary.opacity(hovering && enabled ? 0.09 : 0)))
                 .contentShape(Rectangle())
@@ -226,4 +233,38 @@ struct ChromeIconButton: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(help)
     }
+}
+
+/// Icons of favorite folders in the sidebar tiles
+enum FolderSymbol {
+    /// The user's pick, else a standard folder's instantly recognizable symbol; nil means the folder's own icon
+    static func symbol(for path: String, custom: [String: String]) -> String? {
+        custom[path] ?? standard(for: path)
+    }
+
+    static func standard(for path: String) -> String? {
+        let home = NSHomeDirectory()
+        switch path {
+        case home: return "house"
+        case home + "/Downloads": return "arrow.down.circle"
+        case home + "/Documents": return "doc"
+        case home + "/Desktop": return "menubar.dock.rectangle"
+        case home + "/Pictures": return "photo"
+        case home + "/Movies": return "film"
+        case home + "/Music": return "music.note"
+        case home + "/Library/Mobile Documents/com~apple~CloudDocs": return "icloud"
+        case "/Applications": return "square.grid.2x2"
+        default: return nil
+        }
+    }
+
+    /// Choices in settings: outlines, to match the standard ones
+    static let choices: [String] = [
+        "folder", "doc", "doc.text", "tray", "archivebox", "shippingbox",
+        "chevron.left.forwardslash.chevron.right", "terminal", "hammer", "cube", "server.rack", "externaldrive",
+        "paintbrush", "photo", "camera", "film", "music.note", "book",
+        "briefcase", "graduationcap", "building.2", "person", "cart", "gamecontroller",
+        "airplane", "globe", "icloud", "star", "heart", "bolt",
+        "leaf", "flag", "bookmark", "tag", "lightbulb", "sparkles",
+    ]
 }

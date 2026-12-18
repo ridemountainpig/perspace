@@ -18,13 +18,13 @@ enum LoginItem {
             } else {
                 try SMAppService.mainApp.register()
                 if SMAppService.mainApp.status == .requiresApproval {
-                    Prompt.info(L("需要在系統設定中允許"),
-                                message: L("請到「系統設定 › 一般 › 登入項目」允許 Perspace 在登入時啟動。"))
+                    Prompt.info(L("Approval Needed in System Settings"),
+                                message: L("Go to System Settings › General › Login Items and allow Perspace to open at login."))
                     SMAppService.openSystemSettingsLoginItems()
                 }
             }
         } catch {
-            Prompt.info(L("無法變更登入啟動設定"), message: L("請確認是用 Perspace.app 執行，並放在「應用程式」資料夾。") + "\n\n" + error.localizedDescription)
+            Prompt.info(L("Couldn't Change Login Item Setting"), message: L("Make sure you're running Perspace.app from the Applications folder.") + "\n\n" + error.localizedDescription)
         }
     }
 }

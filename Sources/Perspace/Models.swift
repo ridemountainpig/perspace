@@ -9,15 +9,32 @@ struct FolderTab: Codable, Identifiable, Equatable {
     var forwardStack: [String] = []
     /// File names selected in the current folder (restored after switching tabs or relaunching the app)
     var selection: [String] = []
+    /// One of the favorite folders, pinned to the top of the sidebar in every workspace (like a browser's pinned tab):
+    /// its name stays the folder it was pinned at, and it can always go back there. Kept in sync by Workspace.syncPinned.
+    var pinned = false
+    /// Last time the folder was selected or browsed in (for closing folders that haven't been used in a while).
+    /// nil: not recorded yet, e.g. settings from before this was kept; it then counts as used at the next check.
+    var lastUsed: Date?
 
-    init(path: String) {
+    init(path: String, pinned: Bool = false) {
         rootPath = path
         currentPath = path
+        self.pinned = pinned
     }
 
-    var title: String {
-        let name = (rootPath as NSString).lastPathComponent
-        return name.isEmpty ? rootPath : name
+    /// Name in the sidebar and menus: a pinned folder keeps the name it was pinned at;
+    /// a workspace's own folder is named after wherever it is now, like a browser tab
+    var title: String { pinned ? rootTitle : Self.name(of: currentPath) }
+    var rootTitle: String { Self.name(of: rootPath) }
+
+    /// Whole seconds: settings are saved with ISO 8601 dates, so a stored date reads back the same
+    static func stamp(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
+    }
+
+    private static func name(of path: String) -> String {
+        let name = (path as NSString).lastPathComponent
+        return name.isEmpty ? path : name
     }
 }
 
@@ -37,6 +54,56 @@ struct Workspace: Codable, Identifiable, Equatable {
     /// Window background transparency, 0...1 (0 is the original opaque look). nil means 0.
     var transparency: Double?
 
+    /// The workspace's own folders, below the pinned favorites
+    var ownTabs: [FolderTab] { tabs.filter { !$0.pinned } }
+
+    /// Makes the pinned tabs match the favorite folders, in their order and ahead of the workspace's own folders.
+    /// A pinned tab keeps its browsing state; a new favorite reuses one of this workspace's own tabs at that folder if there is one
+    /// (so it isn't listed twice), otherwise a fresh tab is added. Tabs of folders no longer in the favorites are removed.
+    mutating func syncPinned(_ favorites: [String]) {
+        var rest = tabs
+        var pinnedTabs: [FolderTab] = []
+        for path in favorites {
+            if let i = rest.firstIndex(where: { $0.pinned && $0.rootPath == path })
+                ?? rest.firstIndex(where: { !$0.pinned && $0.rootPath == path }) {
+                var tab = rest.remove(at: i)
+                tab.pinned = true
+                pinnedTabs.append(tab)
+            } else {
+                pinnedTabs.append(FolderTab(path: path, pinned: true))
+            }
+        }
+        let synced = pinnedTabs + rest.filter { !$0.pinned }
+        guard synced != tabs else { return }
+        tabs = synced
+        fixActiveTabs()
+    }
+
+    /// Keeps "activeTabID always exists and splitTabID differs from it" after tabs were removed:
+    /// if the left pane's folder is gone, the right pane's moves to the left and the split ends
+    mutating func fixActiveTabs() {
+        let ids = Set(tabs.map(\.id))
+        if let split = splitTabID, !ids.contains(split) || split == activeTabID { splitTabID = nil }
+        if activeTabID.map({ !ids.contains($0) }) ?? true {
+            activeTabID = splitTabID ?? tabs.first?.id
+            splitTabID = nil
+        }
+    }
+
+    /// Keeps pinned tabs ahead of the workspace's own ones after a reorder, without changing either group's own order
+    mutating func keepPinnedFirst() {
+        let ordered = tabs.filter(\.pinned) + tabs.filter { !$0.pinned }
+        if ordered != tabs { tabs = ordered }
+    }
+
+    /// Records that a folder was just used. Skipped when it was already recorded in the last minute,
+    /// so browsing around doesn't rewrite the date on every click.
+    mutating func markUsed(_ id: UUID?, at now: Date = Date()) {
+        guard let id, let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if let last = tabs[i].lastUsed, now.timeIntervalSince(last) < 60, now >= last { return }
+        tabs[i].lastUsed = FolderTab.stamp(now)
+    }
+
     /// Removes a folder tab while keeping the invariant "activeTabID always exists and splitTabID differs from it"
     mutating func removeTab(_ id: UUID) {
         tabs.removeAll { $0.id == id }
@@ -46,6 +113,37 @@ struct Workspace: Codable, Identifiable, Equatable {
             activeTabID = splitTabID ?? tabs.first?.id
             splitTabID = nil
         }
+    }
+}
+
+/// A folder taken out of a workspace (by hand or because it went unused), kept so it can be reopened (⇧⌘T)
+struct ClosedFolder: Codable, Equatable, Identifiable {
+    /// The folder as the workspace itself had it
+    var tab: FolderTab
+    var workspaceID: UUID
+    var closedAt: Date
+    /// Where each further desktop's window had browsed to in it, so each gets its own place back on reopening
+    var viewPositions: [ViewPlace] = []
+    var id: UUID { tab.id }
+
+    struct ViewPlace: Codable, Equatable {
+        var viewID: UUID
+        var position: TabPosition
+    }
+
+    init(tab: FolderTab, workspaceID: UUID, closedAt: Date, viewPositions: [ViewPlace] = []) {
+        self.tab = tab
+        self.workspaceID = workspaceID
+        self.closedAt = closedAt
+        self.viewPositions = viewPositions
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tab = try c.decode(FolderTab.self, forKey: .tab)
+        workspaceID = try c.decode(UUID.self, forKey: .workspaceID)
+        closedAt = c.lenient(Date.self, forKey: .closedAt) ?? Date()
+        viewPositions = c.lenient(LossyArray<ViewPlace>.self, forKey: .viewPositions)?.elements ?? []
     }
 }
 
@@ -61,6 +159,59 @@ struct SpaceBinding: Codable, Equatable {
     var workspaceID: UUID
     var key: SpaceKey
     var lastSeen: Date
+    /// The WorkspaceView this desktop's window browses with; nil browses the workspace itself.
+    /// A workspace can be open on several desktops: the first one uses the workspace, each further one its own view.
+    var viewID: UUID? = nil
+}
+
+/// Where one window of a workspace is browsing, for a workspace open on more than one desktop.
+/// The folder list and everything else about the workspace is shared; each further desktop's window keeps its own
+/// selected folders (left and right pane) and the place it has browsed to in each folder.
+struct WorkspaceView: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var workspaceID: UUID
+    var activeTabID: UUID?
+    var splitTabID: UUID?
+    var positions: [TabPosition] = []
+
+    /// Starts where the workspace is now
+    init(copying workspace: Workspace) {
+        workspaceID = workspace.id
+        take(from: workspace)
+    }
+
+    /// The workspace as this window sees it. A folder added from another desktop's window starts at its own folder here.
+    func apply(to workspace: inout Workspace) {
+        let byTab = Dictionary(positions.map { ($0.tabID, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in workspace.tabs.indices {
+            let p = byTab[workspace.tabs[i].id] ?? TabPosition(tabID: workspace.tabs[i].id, currentPath: workspace.tabs[i].rootPath)
+            workspace.tabs[i].currentPath = p.currentPath
+            workspace.tabs[i].backStack = p.backStack
+            workspace.tabs[i].forwardStack = p.forwardStack
+            workspace.tabs[i].selection = p.selection
+        }
+        workspace.activeTabID = activeTabID
+        workspace.splitTabID = splitTabID
+        workspace.fixActiveTabs()
+    }
+
+    mutating func take(from workspace: Workspace) {
+        activeTabID = workspace.activeTabID
+        splitTabID = workspace.splitTabID
+        positions = workspace.tabs.map {
+            TabPosition(tabID: $0.id, currentPath: $0.currentPath, backStack: $0.backStack,
+                        forwardStack: $0.forwardStack, selection: $0.selection)
+        }
+    }
+}
+
+/// One folder tab's browsing state inside a WorkspaceView
+struct TabPosition: Codable, Equatable {
+    var tabID: UUID
+    var currentPath: String
+    var backStack: [String] = []
+    var forwardStack: [String] = []
+    var selection: [String] = []
 }
 
 struct AppState: Codable, Equatable {
@@ -75,15 +226,222 @@ struct AppState: Codable, Equatable {
         NSHomeDirectory() + "/Documents",
     ]
     var askOnUnboundDesktop = true
-    /// Favorite folders: listed first when adding a folder to a workspace. defaultFolders is the subset "automatically added to new workspaces".
+    /// Switching to a desktop that has a workspace opens its window by itself. Off: it waits until the user calls it up (⌥Space, menu bar)
+    var autoOpenWorkspaces = false
+    /// Favorite folders: pinned to the top of the sidebar in every workspace (see Workspace.syncPinned).
+    /// defaultFolders is from before favorites were pinned everywhere ("added to new workspaces"); now only merged into the favorites when reading old settings.
     var favoriteFolders: [String] = [
         NSHomeDirectory() + "/Downloads",
         NSHomeDirectory() + "/Documents",
         NSHomeDirectory() + "/Desktop",
         NSHomeDirectory(),
     ]
+    /// Icons the user picked for favorite folders (path → SF Symbol name); a folder without one uses its standard symbol or its own icon
+    var favoriteSymbols: [String: String] = [:]
     /// Version of the welcome tour the user has finished. nil means never seen (fresh install).
     var onboardingVersion: Int?
+    /// Browsing state of the windows on a workspace's further desktops (see SpaceBinding.viewID)
+    var views: [WorkspaceView] = []
+    /// A workspace's own folders not used for this many hours are closed. nil: never (the default)
+    var autoCloseHours: Int?
+    /// Folders closed recently, newest first, so they can be reopened
+    var recentlyClosed: [ClosedFolder] = []
+
+    static let recentlyClosedLimit = 30
+    /// Choices offered in Settings, in hours; 0 means never
+    static let autoCloseChoices = [0, 12, 24, 24 * 7, 24 * 30]
+}
+
+extension AppState {
+    mutating func syncPinnedTabs() {
+        for i in workspaces.indices { workspaces[i].syncPinned(favoriteFolders) }
+    }
+
+    /// The workspace as the window using this view sees it; with no view (or one that's gone), the workspace itself
+    func workspace(_ id: UUID, view viewID: UUID? = nil) -> Workspace? {
+        guard var ws = workspaces.first(where: { $0.id == id }) else { return nil }
+        if let viewID, let view = views.first(where: { $0.id == viewID && $0.workspaceID == id }) { view.apply(to: &ws) }
+        return ws
+    }
+
+    /// Changes a workspace from one window. Through a view, where that window is browsing goes to the view;
+    /// everything else (folders added, removed, reordered, renamed…) goes to the workspace, so every desktop's window sees it,
+    /// and folders that were already there keep the other windows' places.
+    mutating func updateWorkspace(_ id: UUID, view viewID: UUID? = nil, _ body: (inout Workspace) -> Void) {
+        guard let w = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        guard let viewID, let v = views.firstIndex(where: { $0.id == viewID && $0.workspaceID == id }) else {
+            body(&workspaces[w])
+            return
+        }
+        var seen = workspaces[w]
+        views[v].apply(to: &seen)
+        body(&seen)
+        views[v].take(from: seen)
+
+        let before = workspaces[w]
+        let previous = Dictionary(before.tabs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var shared = seen
+        shared.tabs = seen.tabs.map { tab in
+            guard let old = previous[tab.id] else { return tab }
+            var t = tab
+            t.currentPath = old.currentPath
+            t.backStack = old.backStack
+            t.forwardStack = old.forwardStack
+            t.selection = old.selection
+            return t
+        }
+        shared.activeTabID = before.activeTabID
+        shared.splitTabID = before.splitTabID
+        shared.fixActiveTabs()
+        workspaces[w] = shared
+    }
+
+    // MARK: Closing and reopening folders
+
+    /// Takes one of a workspace's own folders out and keeps it for reopening, with the place every window had in it
+    /// (pinned favorites aren't closed this way). The workspace's other windows store where they are now,
+    /// so they don't jump back to the folder should it be reopened later.
+    @discardableResult
+    mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Bool {
+        guard let tab = workspaces.first(where: { $0.id == workspaceID })?.tabs.first(where: { $0.id == tabID }),
+              !tab.pinned else { return false }
+        let places = views.filter { $0.workspaceID == workspaceID }.compactMap { v in
+            v.positions.first { $0.tabID == tabID }.map { ClosedFolder.ViewPlace(viewID: v.id, position: $0) }
+        }
+        updateWorkspace(workspaceID, view: viewID) { $0.removeTab(tabID) }
+        settleViews(of: workspaceID)
+        recordClosed(tab, from: workspaceID, places: places, at: now)
+        return true
+    }
+
+    /// Keeps a closed folder for reopening, newest first, up to recentlyClosedLimit
+    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date()) {
+        guard !tab.pinned else { return }
+        recentlyClosed.removeAll { $0.id == tab.id }
+        recentlyClosed.insert(ClosedFolder(tab: tab, workspaceID: workspaceID, closedAt: FolderTab.stamp(now), viewPositions: places), at: 0)
+        if recentlyClosed.count > Self.recentlyClosedLimit { recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit) }
+    }
+
+    /// Stores each of a workspace's further windows as it now sees the workspace, dropping folders that left it
+    mutating func settleViews(of workspaceID: UUID) {
+        guard let ws = workspaces.first(where: { $0.id == workspaceID }) else { return }
+        for v in views.indices where views[v].workspaceID == workspaceID {
+            var seen = ws
+            views[v].apply(to: &seen)
+            views[v].take(from: seen)
+        }
+    }
+
+    /// Brings back a closed folder of this workspace (the one with this id, or the most recently closed one) and shows it
+    /// in the given window's pane. It comes back where it was, in every window that had it, counted as used now.
+    /// Returns the folder's id, or nil when there was nothing to reopen.
+    @discardableResult
+    mutating func reopenClosedFolder(_ id: UUID? = nil, in workspaceID: UUID, view viewID: UUID? = nil,
+                                     select key: WritableKeyPath<Workspace, UUID?> = \.activeTabID, at now: Date = Date()) -> UUID? {
+        guard let w = workspaces.firstIndex(where: { $0.id == workspaceID }),
+              let i = recentlyClosed.firstIndex(where: { $0.workspaceID == workspaceID && (id == nil || $0.id == id) }) else { return nil }
+        let closed = recentlyClosed.remove(at: i)
+        var tab = closed.tab
+        // Already open again some other way (shouldn't happen): reopen it as a separate folder
+        if workspaces.contains(where: { $0.tabs.contains { $0.id == tab.id } }) { tab.id = UUID() }
+        tab.lastUsed = FolderTab.stamp(now)
+        let places = Dictionary(closed.viewPositions.map { ($0.viewID, $0.position) }, uniquingKeysWith: { first, _ in first })
+        // The window reopening it sees its own place; the workspace keeps the shared one
+        var shown = tab
+        if let viewID, let p = places[viewID] {
+            shown.currentPath = p.currentPath
+            shown.backStack = p.backStack
+            shown.forwardStack = p.forwardStack
+            shown.selection = p.selection
+        }
+        let tabID = tab.id
+        updateWorkspace(workspaceID, view: viewID) { ws in
+            ws.tabs.append(shown)
+            ws[keyPath: key] = tabID
+        }
+        if viewID != nil, let t = workspaces[w].tabs.firstIndex(where: { $0.id == tabID }) {
+            workspaces[w].tabs[t] = tab
+        }
+        // Every other window that had it gets its place back
+        for v in views.indices where views[v].workspaceID == workspaceID && views[v].id != viewID {
+            guard var p = places[views[v].id] else { continue }
+            p.tabID = tabID
+            views[v].positions.removeAll { $0.tabID == tabID }
+            views[v].positions.append(p)
+        }
+        return tabID
+    }
+
+    /// Closes a workspace's own folders that haven't been used for autoCloseHours, keeping them for reopening.
+    /// Never closes pinned favorites or a folder shown in a window (either pane, on any desktop); those count as used now.
+    /// A folder with no recorded use also counts as used now, so turning this on never closes everything at once.
+    /// Also forgets closed folders of deleted workspaces. Returns how many folders were closed.
+    @discardableResult
+    mutating func closeStaleTabs(now: Date = Date()) -> Int {
+        let workspaceIDs = Set(workspaces.map(\.id))
+        recentlyClosed.removeAll { !workspaceIDs.contains($0.workspaceID) }
+        guard let hours = autoCloseHours, hours > 0 else { return 0 }
+        let cutoff = now.addingTimeInterval(-Double(hours) * 3600)
+        let stamp = FolderTab.stamp(now)
+        var closed = 0
+        for w in workspaces.indices {
+            let id = workspaces[w].id
+            var showing = Set([workspaces[w].activeTabID, workspaces[w].splitTabID].compactMap { $0 })
+            for v in views where v.workspaceID == id {
+                showing.formUnion([v.activeTabID, v.splitTabID].compactMap { $0 })
+            }
+            var stale: [FolderTab] = []
+            for i in workspaces[w].tabs.indices where !workspaces[w].tabs[i].pinned {
+                let tab = workspaces[w].tabs[i]
+                if showing.contains(tab.id) || tab.lastUsed == nil {
+                    if tab.lastUsed != stamp { workspaces[w].tabs[i].lastUsed = stamp }
+                } else if let used = tab.lastUsed, used < cutoff {
+                    stale.append(tab)
+                }
+            }
+            for tab in stale {
+                if closeTab(tab.id, in: id, at: now) { closed += 1 }
+            }
+        }
+        return closed
+    }
+
+    /// Moves one of a workspace's own folders to another workspace, like moving a browser tab to another space.
+    /// The folder keeps the place the moving window browsed to, with its history and selection, and goes to the end of
+    /// the target's own folders. Pinned favorites are in every workspace already, so they don't move. Returns whether it moved.
+    @discardableResult
+    mutating func moveTab(_ tabID: UUID, from sourceID: UUID, view viewID: UUID? = nil, to targetID: UUID) -> Bool {
+        guard sourceID != targetID,
+              let t = workspaces.firstIndex(where: { $0.id == targetID }),
+              let tab = workspace(sourceID, view: viewID)?.tabs.first(where: { $0.id == tabID }),
+              !tab.pinned else { return false }
+        updateWorkspace(sourceID, view: viewID) { $0.removeTab(tabID) }
+        // The source's other windows forget the folder: their place in it, and showing it in either pane
+        // (stored, so they don't jump back to it should it return later)
+        if let source = workspaces.first(where: { $0.id == sourceID }) {
+            for v in views.indices where views[v].workspaceID == sourceID {
+                var seen = source
+                views[v].apply(to: &seen)
+                views[v].take(from: seen)
+            }
+        }
+        workspaces[t].tabs.append(tab)
+        workspaces[t].fixActiveTabs()
+        // The target's further windows start where the folder was too, rather than back at its own folder
+        for v in views.indices where views[v].workspaceID == targetID {
+            views[v].positions.append(TabPosition(tabID: tab.id, currentPath: tab.currentPath, backStack: tab.backStack,
+                                                  forwardStack: tab.forwardStack, selection: tab.selection))
+        }
+        return true
+    }
+
+    /// Drops views no desktop uses any more (their desktop was unbound, or their workspace deleted).
+    /// Views of windows still open are kept: the window would otherwise fall back to the workspace's own place and mirror another desktop's window.
+    mutating func pruneViews(keeping open: Set<UUID> = []) {
+        let used = Set(bindings.compactMap(\.viewID)).union(open)
+        let workspaceIDs = Set(workspaces.map(\.id))
+        views.removeAll { !used.contains($0.id) || !workspaceIDs.contains($0.workspaceID) }
+    }
 }
 
 extension AppState {
@@ -98,12 +456,18 @@ extension AppState {
         ignoredSpaces = c.lenient(LossyArray<SpaceKey>.self, forKey: .ignoredSpaces)?.elements ?? []
         defaultFolders = c.lenient([String].self, forKey: .defaultFolders) ?? d.defaultFolders
         askOnUnboundDesktop = c.lenient(Bool.self, forKey: .askOnUnboundDesktop) ?? true
+        autoOpenWorkspaces = c.lenient(Bool.self, forKey: .autoOpenWorkspaces) ?? false
         var favorites = c.lenient([String].self, forKey: .favoriteFolders) ?? d.favoriteFolders
         // Older default folders are always in the favorites too
         for path in defaultFolders where !favorites.contains(path) { favorites.insert(path, at: 0) }
         favoriteFolders = favorites
+        favoriteSymbols = c.lenient([String: String].self, forKey: .favoriteSymbols) ?? [:]
         // People who were already using the app before the tour shipped (they have workspaces) don't need to see it
         onboardingVersion = c.lenient(Int.self, forKey: .onboardingVersion) ?? (workspaces.isEmpty ? nil : 1)
+        views = c.lenient(LossyArray<WorkspaceView>.self, forKey: .views)?.elements ?? []
+        autoCloseHours = c.lenient(Int.self, forKey: .autoCloseHours)
+        recentlyClosed = c.lenient(LossyArray<ClosedFolder>.self, forKey: .recentlyClosed)?.elements ?? []
+        pruneViews()
     }
 }
 
@@ -160,6 +524,8 @@ extension FolderTab {
         backStack = c.lenient([String].self, forKey: .backStack) ?? []
         forwardStack = c.lenient([String].self, forKey: .forwardStack) ?? []
         selection = c.lenient([String].self, forKey: .selection) ?? []
+        pinned = c.lenient(Bool.self, forKey: .pinned) ?? false
+        lastUsed = c.lenient(Date.self, forKey: .lastUsed)
     }
 }
 
@@ -167,7 +533,7 @@ extension Workspace {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id) // Bindings are matched by id; a workspace without an id is unusable
-        name = c.lenient(String.self, forKey: .name) ?? L("工作區")
+        name = c.lenient(String.self, forKey: .name) ?? L("Workspace")
         tabs = c.lenient(LossyArray<FolderTab>.self, forKey: .tabs)?.elements ?? []
         let tabIDs = Set(tabs.map(\.id))
         let active = c.lenient(UUID.self, forKey: .activeTabID)
@@ -187,5 +553,6 @@ extension SpaceBinding {
         workspaceID = try c.decode(UUID.self, forKey: .workspaceID)
         key = try c.decode(SpaceKey.self, forKey: .key)
         lastSeen = c.lenient(Date.self, forKey: .lastSeen) ?? Date()
+        viewID = c.lenient(UUID.self, forKey: .viewID)
     }
 }

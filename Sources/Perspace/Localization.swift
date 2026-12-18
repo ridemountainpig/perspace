@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
 
-/// All UI text goes through L(). Keys are the original Traditional Chinese text (the development language); translations live in Resources/Localization/<language>.lproj/Localizable.strings.
-/// When no translation is found, the Traditional Chinese text is shown as is.
+/// All UI text goes through L(). Keys are the English text (English is the development language); translations live in Resources/Localization/<language>.lproj/Localizable.strings.
+/// When no translation is found, the English key is shown as is.
+/// When the same English text needs different translations, the key gets a context suffix, e.g. L("Open [status]"), and en.lproj maps it back to "Open".
 ///
-/// With arguments, String(format:) is used: %@ for strings, %ld for integers, e.g. L("已選取 %ld 個", count).
+/// With arguments, String(format:) is used: %@ for strings, %ld for integers, e.g. L("%ld selected", count).
 /// Without arguments no formatting is done, so a "%" in the string is fine.
 func L(_ key: String) -> String {
     (LanguagePreview.bundle ?? Bundle.main).localizedString(forKey: key, value: key, table: nil)
@@ -15,7 +16,7 @@ enum LanguagePreview {
     /// nil means use the normal language
     static var bundle: Bundle?
 
-    /// Translation bundle for a language; Traditional Chinese is the development language with an empty translation file, so missing keys show the key itself (Traditional Chinese)
+    /// Translation bundle for a language; English is the development language, so missing keys show the key itself (English)
     static func bundle(for language: AppLanguage) -> Bundle? {
         guard language != .system,
               let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj") else { return nil }
@@ -40,7 +41,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// Each language is shown in its own script, so people who can't read the current language can still find theirs
     var title: String {
         switch self {
-        case .system: return L("跟隨系統")
+        case .system: return L("System")
         case .traditionalChinese: return "繁體中文"
         case .english: return "English"
         case .simplifiedChinese: return "简体中文"

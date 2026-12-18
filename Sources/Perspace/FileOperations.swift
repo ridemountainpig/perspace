@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import SwiftUI
 
 /// A file job running in the background (copy, move, compress…). The status capsule shows its progress, and it can be cancelled.
 final class FileJob: ObservableObject, Identifiable {
@@ -27,7 +28,7 @@ final class FileJob: ObservableObject, Identifiable {
 
     func cancel() {
         lock.lock(); _cancelled = true; lock.unlock()
-        detail = L("正在取消…")
+        detail = L("Canceling…")
     }
 }
 
@@ -88,7 +89,7 @@ final class FileOperationCenter: ObservableObject {
             let sameDir = src.deletingLastPathComponent().path == dir.path
             if sameDir && !copy { continue }
             if dir.path == src.path || dir.path.hasPrefix(src.path + "/") {
-                failures.append(L("「%@」：不能放進它自己裡面", src.lastPathComponent))
+                failures.append(L("“%@”: can't be moved into itself", src.lastPathComponent))
                 continue
             }
             var dst = dir.appendingPathComponent(src.lastPathComponent)
@@ -111,7 +112,7 @@ final class FileOperationCenter: ObservableObject {
                 switch choice {
                 case .replace:
                     if src.path.hasPrefix(dst.path + "/") {
-                        failures.append(L("「%@」：無法取代，因為它包含要搬移的項目", src.lastPathComponent))
+                        failures.append(L("“%@”: can't be replaced because it contains an item being moved", src.lastPathComponent))
                         continue plan
                     }
                     replacing.append(dst)
@@ -128,10 +129,10 @@ final class FileOperationCenter: ObservableObject {
             pairs.append(Pair(source: src, destination: dst))
         }
         if !failures.isEmpty {
-            Prompt.info(copy ? L("有些項目無法拷貝") : L("有些項目無法搬移"), message: failures.joined(separator: "\n"))
+            Prompt.info(copy ? L("Some items couldn't be copied") : L("Some items couldn't be moved"), message: failures.joined(separator: "\n"))
         }
         guard !pairs.isEmpty else { completion?([]); return }
-        run(pairs, copy: copy, replacing: replacing, actionName: copy ? L("拷貝") : L("搬移"), completion: completion)
+        run(pairs, copy: copy, replacing: replacing, actionName: copy ? L("Copy") : L("Move"), completion: completion)
     }
 
     /// Runs a batch of "source → explicit destination". Destinations must not exist (those in replacing are moved to Trash first).
@@ -143,14 +144,14 @@ final class FileOperationCenter: ObservableObject {
         let dirName = destDir.map { FolderPicker.displayName($0.path) } ?? ""
         let title: String
         if pairs.count == 1 {
-            title = copy ? L("正在拷貝「%@」到「%@」", pairs[0].source.lastPathComponent, dirName)
-                         : L("正在搬移「%@」到「%@」", pairs[0].source.lastPathComponent, dirName)
+            title = copy ? L("Copying “%@” to “%@”", pairs[0].source.lastPathComponent, dirName)
+                         : L("Moving “%@” to “%@”", pairs[0].source.lastPathComponent, dirName)
         } else {
-            title = copy ? L("正在拷貝 %ld 個項目到「%@」", pairs.count, dirName)
-                         : L("正在搬移 %ld 個項目到「%@」", pairs.count, dirName)
+            title = copy ? L("Copying %ld items to “%@”", pairs.count, dirName)
+                         : L("Moving %ld items to “%@”", pairs.count, dirName)
         }
         let job = FileJob(title: title)
-        job.detail = L("準備中…")
+        job.detail = L("Preparing…")
         start(job)
         let replaceSet = Set(replacing.map(\.path))
         queue.async { [weak self] in
@@ -179,7 +180,7 @@ final class FileOperationCenter: ObservableObject {
                     self.registerTransferUndo(done: outcome.done, restored: outcome.restored, copy: copy, actionName: actionName)
                 }
                 if !outcome.failures.isEmpty {
-                    Prompt.info(copy ? L("有些項目無法拷貝") : L("有些項目無法搬移"),
+                    Prompt.info(copy ? L("Some items couldn't be copied") : L("Some items couldn't be moved"),
                                 message: outcome.failures.joined(separator: "\n"))
                 }
                 completion?(outcome.done.map(\.destination))
@@ -219,7 +220,7 @@ final class FileOperationCenter: ObservableObject {
                     try fm.trashItem(at: dst, resultingItemURL: &trashed)
                     if let trashed = trashed as URL? { trashedOriginal = Restored(original: dst, trashed: trashed) }
                 } catch {
-                    outcome.failures.append(L("%@：%@", dst.lastPathComponent, error.localizedDescription))
+                    outcome.failures.append(L("%@: %@", dst.lastPathComponent, error.localizedDescription))
                     continue
                 }
             } else if fm.fileExists(atPath: dst.path) {
@@ -234,7 +235,7 @@ final class FileOperationCenter: ObservableObject {
                     try fm.moveItem(at: t.trashed, to: t.original)
                     trashedOriginal = nil
                 } catch {
-                    outcome.failures.append(L("「%@」還在垃圾桶裡，可以用 ⌘Z 還原：%@",
+                    outcome.failures.append(L("“%@” is still in the Trash. You can restore it with ⌘Z: %@",
                                               t.original.lastPathComponent, error.localizedDescription))
                 }
             }
@@ -243,7 +244,15 @@ final class FileOperationCenter: ObservableObject {
                     try copyWithProgress(src, to: dst, job: job) { bytes in
                         progress.report(base + min(bytes, sizes[i]))
                     }
-                    if !copy { try fm.removeItem(at: src) }
+                    if !copy {
+                        // Cancelled (e.g. ⌘Z) after the data was copied but before the source is deleted: drop the copy instead,
+                        // so nothing has moved, rather than starting a long delete that can't stop halfway without leaving the item in two places
+                        if job.isCancelled {
+                            try? fm.removeItem(at: dst)
+                            throw CocoaError(.userCancelled)
+                        }
+                        try fm.removeItem(at: src)
+                    }
                 } else {
                     try fm.moveItem(at: src, to: dst)
                 }
@@ -258,7 +267,7 @@ final class FileOperationCenter: ObservableObject {
                 // if a complete copy is already there (only deleting the source failed), the original stays in the Trash and can be restored with ⌘Z
                 putBackOriginal()
                 if let t = trashedOriginal { outcome.restored.append(t) }
-                outcome.failures.append(L("%@：%@", src.lastPathComponent, error.localizedDescription))
+                outcome.failures.append(L("%@: %@", src.lastPathComponent, error.localizedDescription))
             }
             base += sizes[i]
             progress.report(base)
@@ -355,7 +364,7 @@ final class FileOperationCenter: ObservableObject {
             last = now
             let fraction = min(1, Double(bytes) / Double(total))
             let detail = total > 1
-                ? L("%@／%@", Self.formatter.string(fromByteCount: bytes), Self.formatter.string(fromByteCount: total))
+                ? L("%1$@ of %2$@", Self.formatter.string(fromByteCount: bytes), Self.formatter.string(fromByteCount: total))
                 : ""
             DispatchQueue.main.async { [job] in
                 job.fraction = fraction
@@ -387,22 +396,21 @@ final class FileOperationCenter: ObservableObject {
     enum ConflictChoice { case replace, keepBoth, skip, stop }
 
     private static func askConflict(name: String, copy: Bool, remaining: Int) -> (ConflictChoice, Bool) {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = L("這個位置已經有名為「%@」的項目", name)
+        alert.messageText = L("An item named “%@” already exists in this location", name)
         alert.informativeText = copy
-            ? L("要用拷貝過來的項目取代它嗎？取代時，原本的項目會丟到垃圾桶，可以用 ⌘Z 還原。")
-            : L("要用搬過來的項目取代它嗎？取代時，原本的項目會丟到垃圾桶，可以用 ⌘Z 還原。")
-        alert.addButton(withTitle: L("保留兩者"))
-        alert.addButton(withTitle: L("取代"))
-        alert.addButton(withTitle: L("略過"))
-        let stop = alert.addButton(withTitle: L("停止"))
+            ? L("Do you want to replace it with the one you're copying? The existing item will be moved to the Trash, and you can undo with ⌘Z.")
+            : L("Do you want to replace it with the one you're moving? The existing item will be moved to the Trash, and you can undo with ⌘Z.")
+        alert.addButton(withTitle: L("Keep Both"))
+        alert.addButton(withTitle: L("Replace"))
+        alert.addButton(withTitle: L("Skip"))
+        let stop = alert.addButton(withTitle: L("Stop"))
         stop.keyEquivalent = "\u{1b}"
         if remaining > 1 {
             alert.showsSuppressionButton = true
-            alert.suppressionButton?.title = L("其他 %ld 個同名項目也這樣處理", remaining - 1)
+            alert.suppressionButton?.title = L("Apply to %ld other items with the same name", remaining - 1)
         }
-        let response = alert.runModal()
+        let response = Prompt.runModal(alert)
         let all = alert.suppressionButton?.state == .on
         switch response {
         case .alertFirstButtonReturn: return (.keepBoth, all)
@@ -441,7 +449,7 @@ final class FileOperationCenter: ObservableObject {
                     restored.forEach { FolderSizer.shared.invalidate($0.original.deletingLastPathComponent()) }
                     self.registerTrashUndo(restored)
                 }
-                if let error { Prompt.info(L("無法丟到垃圾桶"), message: error.localizedDescription) }
+                if let error { Prompt.info(L("Couldn't Move to Trash"), message: error.localizedDescription) }
                 completion?()
             }
         }
@@ -458,9 +466,9 @@ final class FileOperationCenter: ObservableObject {
 
     func createFolder(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
-        registerUndo(L("新增資料夾")) { center in
+        registerUndo(L("New Folder")) { center in
             center.trashSilently([url])
-            center.registerUndo(L("新增資料夾")) { c in
+            center.registerUndo(L("New Folder")) { c in
                 try? c.createFolder(url)
             }
         }
@@ -550,16 +558,41 @@ final class FileOperationCenter: ObservableObject {
         if let outcome = box.get() { return (outcome, false) }
         box.job?.cancel()
         if box.abandonIfQueued() { return (Outcome(), true) }
-        box.wait()
+        // A cancelled job usually stops within moments; if it doesn't (a big file mid-copy, a slow volume),
+        // say so instead of leaving the window frozen
+        if !box.wait(timeout: 0.3) { Self.waitShowingProgress(box) }
         return (box.get() ?? Outcome(), false)
     }
 
+    /// Undo has to finish before it returns (its own undo is registered as part of it), so this waits, but in a small modal panel:
+    /// windows keep drawing, and nothing else (another ⌘Z, a new drop) can start meanwhile
+    private static func waitShowingProgress(_ box: OutcomeBox) {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 64),
+                            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.standardWindowButton(.closeButton)?.isHidden = true
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
+        panel.contentView = NSHostingView(rootView: HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(L("Stopping and undoing…"))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea())
+        panel.center()
+        let session = NSApp.beginModalSession(for: panel)
+        while !box.wait(timeout: 0.05) { _ = NSApp.runModalSession(session) }
+        NSApp.endModalSession(session)
+        panel.orderOut(nil)
+    }
+
     private func registerTrashUndo(_ restored: [Restored]) {
-        registerUndo(L("丟到垃圾桶")) { center in
+        registerUndo(L("Move to Trash")) { center in
             // Only redo the items that were actually put back; for those that weren't (an item with the same name was there), something else is at that location and must not be trashed
             let back = center.putBack(restored)
             // Move to Trash synchronously during redo (it's just a move into the Trash, so it's fast), so the undo step can be registered within the redo without clearing other redos
-            center.registerUndo(L("丟到垃圾桶")) { c in
+            center.registerUndo(L("Move to Trash")) { c in
                 let again = c.trashNow(back.map(\.original))
                 if !again.isEmpty { c.registerTrashUndo(again) }
             }
@@ -567,10 +600,10 @@ final class FileOperationCenter: ObservableObject {
     }
 
     private func registerRenameUndo(from old: URL, to new: URL) {
-        registerUndo(L("重新命名")) { center in
-            center.silently(L("無法還原重新命名")) { try FileManager.default.moveItem(at: new, to: old) }
-            center.registerUndo(L("重新命名")) { c in
-                c.silently(L("無法重新命名")) { try c.rename(old, to: new) }
+        registerUndo(L("Rename")) { center in
+            center.silently(L("Couldn't Undo Rename")) { try FileManager.default.moveItem(at: new, to: old) }
+            center.registerUndo(L("Rename")) { c in
+                c.silently(L("Couldn't Rename")) { try c.rename(old, to: new) }
             }
         }
     }
@@ -595,10 +628,10 @@ final class FileOperationCenter: ObservableObject {
                 if let trashed = trashed as URL? { restored.append(Restored(original: url, trashed: trashed)) }
                 FolderSizer.shared.invalidate(url.deletingLastPathComponent())
             } catch {
-                failures.append(L("%@：%@", url.lastPathComponent, error.localizedDescription))
+                failures.append(L("%@: %@", url.lastPathComponent, error.localizedDescription))
             }
         }
-        if !failures.isEmpty { Prompt.info(L("無法丟到垃圾桶"), message: failures.joined(separator: "\n")) }
+        if !failures.isEmpty { Prompt.info(L("Couldn't Move to Trash"), message: failures.joined(separator: "\n")) }
         return restored
     }
 
@@ -618,10 +651,10 @@ final class FileOperationCenter: ObservableObject {
         var failures: [String] = []
         for url in urls where FileManager.default.fileExists(atPath: url.path) {
             do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch {
-                failures.append(L("%@：%@", url.lastPathComponent, error.localizedDescription))
+                failures.append(L("%@: %@", url.lastPathComponent, error.localizedDescription))
             }
         }
-        if !failures.isEmpty { Prompt.info(L("無法還原"), message: failures.joined(separator: "\n")) }
+        if !failures.isEmpty { Prompt.info(L("Couldn't Undo"), message: failures.joined(separator: "\n")) }
     }
 
     /// Puts items back from the Trash and returns those actually restored
@@ -629,7 +662,7 @@ final class FileOperationCenter: ObservableObject {
     private func putBack(_ restored: [Restored]) -> [Restored] {
         let (back, failures) = Self.putBackItems(restored)
         back.forEach { FolderSizer.shared.invalidate($0.original.deletingLastPathComponent()) }
-        if !failures.isEmpty { Prompt.info(L("有些項目無法放回原處"), message: failures.joined(separator: "\n")) }
+        if !failures.isEmpty { Prompt.info(L("Some items couldn't be put back"), message: failures.joined(separator: "\n")) }
         return back
     }
 
@@ -639,7 +672,7 @@ final class FileOperationCenter: ObservableObject {
         var failures: [String] = []
         for item in restored {
             if FileManager.default.fileExists(atPath: item.original.path) {
-                failures.append(L("「%@」：原本的位置已經有同名的項目", item.original.lastPathComponent))
+                failures.append(L("“%@”: an item with the same name already exists in the original location", item.original.lastPathComponent))
                 continue
             }
             do {
@@ -647,7 +680,7 @@ final class FileOperationCenter: ObservableObject {
                 // Don't update the folder size cache here: this function runs in the background, and the cache may only be touched on the main thread
                 back.append(item)
             } catch {
-                failures.append(L("%@：%@", item.original.lastPathComponent, error.localizedDescription))
+                failures.append(L("%@: %@", item.original.lastPathComponent, error.localizedDescription))
             }
         }
         return (back, failures)
@@ -675,9 +708,9 @@ final class FileOperationCenter: ObservableObject {
             return path.hasPrefix(dirPrefix) ? String(path.dropFirst(dirPrefix.count)) : url.lastPathComponent
         }
         let single = urls.count == 1
-        let baseName = single ? urls[0].lastPathComponent : L("封存")
+        let baseName = single ? urls[0].lastPathComponent : L("Archive")
         let target = Self.uniqueDestination(for: baseName + ".zip", in: dir)
-        let title = single ? L("正在壓縮「%@」", urls[0].lastPathComponent) : L("正在壓縮 %ld 個項目", urls.count)
+        let title = single ? L("Compressing “%@”", urls[0].lastPathComponent) : L("Compressing %ld items", urls.count)
         let args: [String]
         let tool: String
         if single {
@@ -688,7 +721,7 @@ final class FileOperationCenter: ObservableObject {
             // Prefix with "./" so files whose names start with - aren't treated as options by zip
             args = ["-r", "-y", "-q", target.path] + urls.map { "./" + relative($0) } + ["-x", "*.DS_Store"]
         }
-        runTool(tool, args, in: dir, title: title, output: target, actionName: L("壓縮"), completion: completion)
+        runTool(tool, args, in: dir, title: title, output: target, actionName: L("Compress"), completion: completion)
     }
 
     static let archiveExtensions: Set<String> = ["zip", "tar", "tgz", "gz", "bz2", "xz", "tbz", "txz"]
@@ -727,11 +760,11 @@ final class FileOperationCenter: ObservableObject {
             singleFileCopy = nil
         }
         do { try fm.createDirectory(at: staging, withIntermediateDirectories: false) } catch {
-            Prompt.info(L("無法解壓縮"), message: error.localizedDescription)
+            Prompt.info(L("Couldn't Decompress"), message: error.localizedDescription)
             return
         }
         produced?.begin()
-        let job = FileJob(title: L("正在解壓縮「%@」", name))
+        let job = FileJob(title: L("Decompressing “%@”", name))
         start(job)
         queue.async { [weak self] in
             var result: URL?
@@ -750,7 +783,7 @@ final class FileOperationCenter: ObservableObject {
             if job.isCancelled {
                 failure = nil
             } else if status != 0 {
-                failure = L("解壓縮失敗（代碼 %ld）", Int(status))
+                failure = L("Decompression failed (code %ld)", Int(status))
             } else {
                 let items = ((try? fm.contentsOfDirectory(atPath: staging.path)) ?? []).filter { $0 != "__MACOSX" && $0 != ".DS_Store" }
                 do {
@@ -778,13 +811,13 @@ final class FileOperationCenter: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.finish(job)
-                if let failure { Prompt.info(L("無法解壓縮「%@」", name), message: failure) }
+                if let failure { Prompt.info(L("Couldn't decompress “%@”", name), message: failure) }
                 // During redo, registerReversible has already registered synchronously, so don't register again here;
                 // just record where this decompression actually went (a redo may end up as 「名稱 2」 ("Name 2")) so undo trashes the right thing
                 if let produced, let leftover = produced.end(with: result) { self.trashSilently([leftover]) }
                 if let result, registerUndo {
                     let made = Produced(result)
-                    self.registerReversible(L("解壓縮"), undo: { [weak self] in self?.trashProduced(made) },
+                    self.registerReversible(L("Decompress"), undo: { [weak self] in self?.trashProduced(made) },
                                             redo: { [weak self] in self?.extract(archive, registerUndo: false, produced: made) })
                 }
                 completion?(result.map { [$0] } ?? [])
@@ -806,7 +839,7 @@ final class FileOperationCenter: ObservableObject {
                     guard let self else { return }
                     self.finish(job)
                     _ = produced?.end(with: nil) // That file wasn't produced by this job, so undo must not trash it
-                    Prompt.info(L("無法壓縮"), message: L("「%@」已經存在", output.lastPathComponent))
+                    Prompt.info(L("Couldn't Compress"), message: L("An item named “%@” already exists.", output.lastPathComponent))
                     completion?([])
                 }
                 return
@@ -818,7 +851,7 @@ final class FileOperationCenter: ObservableObject {
                 if job.isCancelled || status != 0 {
                     try? FileManager.default.removeItem(at: output)
                     _ = produced?.end(with: nil)
-                    if !job.isCancelled { Prompt.info(L("無法壓縮"), message: L("壓縮失敗（代碼 %ld）", Int(status))) }
+                    if !job.isCancelled { Prompt.info(L("Couldn't Compress"), message: L("Compression failed (code %ld)", Int(status))) }
                     completion?([])
                     return
                 }
@@ -858,21 +891,42 @@ final class FileOperationCenter: ObservableObject {
 
     /// Toggles a tag: remove it if every item has it, otherwise add it to all
     func toggleTag(_ tag: String, on urls: [URL]) {
-        let before = urls.map { ($0, Self.tags(of: $0)) }
         let same = FinderTags.equivalentNames(of: tag)
-        let allHave = before.allSatisfy { $0.1.contains(where: same.contains) }
-        for (url, tags) in before {
-            var next = tags.filter { !same.contains($0) }
-            if !allHave { next.append(tag) }
-            Self.setTags(next, on: url)
+        Self.writeTags(count: urls.count, {
+            let before = urls.map { ($0, Self.tags(of: $0)) }
+            let allHave = before.allSatisfy { $0.1.contains(where: same.contains) }
+            for (url, tags) in before {
+                var next = tags.filter { !same.contains($0) }
+                if !allHave { next.append(tag) }
+                Self.setTags(next, on: url)
+            }
+            return (before, urls.map { ($0, Self.tags(of: $0)) })
+        }) { [weak self] before, after in
+            NotificationCenter.default.post(name: Self.tagsDidChange, object: urls)
+            self?.registerReversible(L("Tags"),
+                undo: { Self.writeTags(count: urls.count, { before.forEach { Self.setTags($0.1, on: $0.0) }; return ([], []) }) { _, _ in
+                    NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) } },
+                redo: { Self.writeTags(count: urls.count, { after.forEach { Self.setTags($0.1, on: $0.0) }; return ([], []) }) { _, _ in
+                    NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) } })
         }
-        let after = urls.map { ($0, Self.tags(of: $0)) }
-        NotificationCenter.default.post(name: Self.tagsDidChange, object: urls)
-        registerReversible(L("標籤"),
-                           undo: { before.forEach { Self.setTags($0.1, on: $0.0) }
-                                   NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) },
-                           redo: { after.forEach { Self.setTags($0.1, on: $0.0) }
-                                   NotificationCenter.default.post(name: Self.tagsDidChange, object: urls) })
+    }
+
+    private typealias TagState = [(URL, [String])]
+    /// Tags are written one file at a time (extended attributes): instant for a few files, but seconds for 20,000.
+    /// Large selections are written in the background, in order, so the window doesn't freeze.
+    private static let tagQueue = DispatchQueue(label: "Perspace.tags", qos: .userInitiated)
+
+    private static func writeTags(count: Int, _ work: @escaping () -> (TagState, TagState),
+                                  then done: @escaping (TagState, TagState) -> Void) {
+        guard count > 200 else {
+            let (before, after) = work()
+            done(before, after)
+            return
+        }
+        tagQueue.async {
+            let (before, after) = work()
+            DispatchQueue.main.async { done(before, after) }
+        }
     }
 
     /// object is the [URL] whose tags changed
@@ -998,10 +1052,11 @@ private final class OutcomeBox: @unchecked Sendable {
 
     func get() -> FileOperationCenter.Outcome? { lock.lock(); defer { lock.unlock() }; return value }
 
-    /// Waits until set is called
-    func wait() {
-        finished.wait()
+    /// Waits until set is called, or until the timeout; returns whether it was set
+    func wait(timeout: TimeInterval) -> Bool {
+        guard finished.wait(timeout: .now() + timeout) == .success else { return false }
         finished.signal() // Stays "finished", so later waits never block
+        return true
     }
 }
 

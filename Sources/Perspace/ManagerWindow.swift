@@ -25,7 +25,7 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 820, height: 560),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
-        window.title = L("管理工作區")
+        window.title = L("Manage Workspaces")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -90,6 +90,8 @@ final class ManagerWindowController: NSWindowController, NSWindowDelegate {
         }
         // Show the app in the Dock while the manager window is open, for easy switching; back to menu-bar-only once it's closed.
         NSApp.setActivationPolicy(.regular)
+        // Bring the window to this desktop first: activating while no window of ours is here would switch to another desktop
+        window.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -127,44 +129,33 @@ struct ManagerSidebar: View {
 
     var body: some View {
         List(selection: $state.selection) {
-            Section(L("工作區")) {
+            Section(L("Workspace")) {
                 ForEach(store.state.workspaces) { ws in
                     ManagerWorkspaceRow(workspace: ws)
                         .tag(ManagerSelection.workspace(ws.id))
                         .contextMenu {
-                            Button(L("在目前桌面使用")) { WindowCoordinator.shared.useWorkspaceHere(ws.id) }
+                            Button(L("Use on Current Desktop")) { WindowCoordinator.shared.useWorkspaceHere(ws.id) }
                             if store.binding(for: ws.id) != nil {
-                                Button(L("解除綁定")) {
+                                Button(store.bindings(for: ws.id).count > 1 ? L("Unassign All") : L("Unassign")) {
                                     store.unbind(ws.id)
                                     WindowCoordinator.shared.refreshTitles()
                                 }
                             }
                             Divider()
-                            Button(L("刪除這個工作區…"), role: .destructive) { state.deleteWorkspace(ws.id, store: store) }
+                            Button(L("Delete This Workspace…"), role: .destructive) { state.deleteWorkspace(ws.id, store: store) }
                         }
                 }
                 .onMove { store.moveWorkspaces(from: $0, to: $1) }
                 if store.state.workspaces.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L("還沒有工作區"))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Button(action: addWorkspace) {
-                            Label(L("新增工作區"), systemImage: "plus")
-                                .font(.system(size: 12))
-                        }
-                        .controlSize(.small)
-                    }
-                    .padding(.vertical, 4)
-                    .nonSelectable()
+                    EmptyWorkspacesCard(action: addWorkspace)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .nonSelectable()
                 }
             }
             Section(L("App")) {
-                Label(L("一般設定"), systemImage: "gearshape")
-                    .font(.system(size: 13))
+                SidebarAppRow(title: L("General Settings"), systemImage: "gearshape.fill")
                     .tag(ManagerSelection.settings)
-                Label(L("鍵盤快捷鍵"), systemImage: "command")
-                    .font(.system(size: 13))
+                SidebarAppRow(title: L("Keyboard Shortcuts"), systemImage: "command")
                     .tag(ManagerSelection.shortcuts)
             }
         }
@@ -176,23 +167,78 @@ struct ManagerSidebar: View {
         // Don't scale with "System Settings › Sidebar icon size"; stay at the standard 13pt
         .modifier(MediumSidebarRows())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Button(action: addWorkspace) {
-                    Label(L("新增工作區"), systemImage: "plus")
-                        .font(.system(size: 12.5))
+            // With no workspaces the empty-state card above is the add button; don't show a second one
+            if !store.state.workspaces.isEmpty {
+                HStack {
+                    Button(action: addWorkspace) {
+                        Label(L("New Workspace"), systemImage: "plus")
+                            .font(.system(size: 12.5))
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
                 }
-                .buttonStyle(.borderless)
-                Spacer()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
         }
     }
 
     private func addWorkspace() {
-        let ws = store.addWorkspace(named: store.uniqueName(L("新工作區")))
+        let ws = store.addWorkspace(named: store.uniqueName(L("New Workspace [default name]")))
         state.selection = .workspace(ws.id)
         state.focusNameFor = ws.id
+    }
+}
+
+/// An App item in the sidebar: grey icon tile + title, lined up with the workspace badges above
+private struct SidebarAppRow: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SettingsIconTile(systemImage: systemImage)
+            Text(title).font(.system(size: 13, weight: .medium))
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// Sidebar placeholder when there are no workspaces: a dashed card that is itself the "Add workspace" button
+private struct EmptyWorkspacesCard: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.accentColor.opacity(hovering ? 0.2 : 0.12)))
+                VStack(spacing: 2) {
+                    Text(L("No Workspaces Yet"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(L("New Workspace"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(hovering ? 0.06 : 0.03)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
@@ -240,15 +286,16 @@ struct ManagerWorkspaceRow: View {
                 Circle()
                     .fill(Color.green)
                     .frame(width: 6, height: 6)
-                    .help(L("視窗已開啟"))
+                    .help(L("Window is open"))
             }
         }
         .padding(.vertical, 2)
     }
 
+    /// One line in a narrow list: several desktops are counted instead of listed
     private var bindingText: String {
-        guard let binding = store.binding(for: workspace.id) else { return L("未綁定桌面") }
-        return SpaceReader.label(for: binding.key, in: SpaceReader.snapshotForLabels())
+        let count = store.bindings(for: workspace.id).count
+        return count > 1 ? L("On %d desktops", count) : store.bindingLabels(for: workspace.id) ?? L("Not Assigned to a Desktop")
     }
 }
 
@@ -273,7 +320,7 @@ struct ManagerDetail: View {
                     Image(systemName: "rectangle.stack")
                         .font(.system(size: 40, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text(L("選擇左邊的工作區，或新增一個")).foregroundStyle(.secondary)
+                    Text(L("Select a workspace on the left, or add one")).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -295,9 +342,9 @@ struct ManagerDetail: View {
 
     private var title: String {
         switch state.selection {
-        case .workspace: return L("工作區") // the page itself shows the name big; don't repeat it
-        case .settings: return L("一般設定")
-        case .shortcuts: return L("鍵盤快捷鍵")
+        case .workspace: return L("Workspace") // the page itself shows the name big; don't repeat it
+        case .settings: return L("General Settings")
+        case .shortcuts: return L("Keyboard Shortcuts")
         case nil: return ""
         }
     }
@@ -310,48 +357,63 @@ struct WorkspaceDetail: View {
     @ObservedObject var store: Store
     @FocusState private var nameFocused: Bool
     @State private var draftName = ""
+    @State private var draggingTab: UUID?
 
     private var workspace: Workspace? { store.workspace(workspaceID) }
 
     var body: some View {
-        Form {
-            Section {
+        SettingsPage {
+            SettingsCard {
                 HStack(spacing: 14) {
-                    WorkspaceBadge(theme: theme, size: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("", text: $draftName, prompt: Text(L("工作區名稱")))
+                    WorkspaceBadge(theme: theme, size: 48)
+                    VStack(alignment: .leading, spacing: 3) {
+                        TextField("", text: $draftName, prompt: Text(L("Workspace Name")))
                             .labelsHidden()
                             .textFieldStyle(.plain)
-                            .font(.title2.weight(.semibold))
+                            .font(.system(size: 20, weight: .semibold))
                             .focused($nameFocused)
                             .onSubmit { commitName() }
                         if isDuplicateName {
-                            Text(L("已經有同名的工作區，建議換個名字比較好分辨。"))
+                            Text(L("A workspace with this name already exists. A different name will be easier to tell apart."))
                                 .font(.caption)
                                 .foregroundStyle(.orange)
+                        } else {
+                            Text(bindingShortText)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
+                    Spacer(minLength: 8)
+                    let open = coordinator.openIDs.contains(workspaceID)
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(open ? Color.green : Color.secondary.opacity(0.35))
+                            .frame(width: 7, height: 7)
+                        Text(open ? L("Open [status]") : L("Not Open"))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.vertical, 6)
+                .padding(16)
             }
 
-            Section {
-                LabeledContent(L("顏色")) {
-                    HStack(spacing: 7) {
+            SettingsSection(title: L("Style"), note: L("The color tints this workspace's window border, so you can recognize it at a glance when switching desktops. Raise the transparency to see the desktop through the window.")) {
+                SettingsRow(title: L("Color")) {
+                    HStack(spacing: 5) {
                         ForEach(WorkspaceTheme.presets, id: \.hex) { preset in
                             ColorSwatch(hex: preset.hex, selected: theme.hex.caseInsensitiveCompare(preset.hex) == .orderedSame) {
                                 store.updateWorkspace(workspaceID) { $0.colorHex = preset.hex }
                             }
                             .help(WorkspaceTheme.displayName(ofPreset: preset.name))
                         }
-                        // Any color other than the swatches: open the system color picker
-                        ColorPicker("", selection: customColor, supportsOpacity: false)
-                            .labelsHidden()
-                            .help(L("自訂顏色"))
+                        // Any color other than the swatches: open the system color picker (a round button, like the swatches)
+                        CustomColorButton(hex: customHex,
+                                          isCustom: !WorkspaceTheme.presets.contains { $0.hex.caseInsensitiveCompare(theme.hex) == .orderedSame })
                     }
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L("圖示"))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L("Icons")).font(.system(size: 13))
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 6)], alignment: .leading, spacing: 6) {
                         ForEach(WorkspaceTheme.symbols, id: \.self) { name in
                             SymbolSwatch(name: name, selected: theme.symbol == name, tint: theme.color) {
@@ -360,109 +422,90 @@ struct WorkspaceDetail: View {
                         }
                     }
                 }
-            }
-
-            Section {
-                LabeledContent(L("濃度")) {
+                .settingsRowPadding()
+                SettingsRow(title: L("Intensity")) {
                     HStack(spacing: 8) {
                         Image(systemName: "circle.lefthalf.filled").font(.caption).foregroundStyle(.secondary)
                         Slider(value: strength, in: 0...1)
+                            .controlSize(.small)
                             .frame(width: 180)
                         Image(systemName: "circle.fill").font(.caption).foregroundStyle(theme.color)
                     }
                 }
-                LabeledContent(L("透明度")) {
+                SettingsRow(title: L("Transparency")) {
                     HStack(spacing: 8) {
                         Image(systemName: "square.fill").font(.caption).foregroundStyle(.secondary)
                         Slider(value: transparency, in: 0...1)
+                            .controlSize(.small)
                             .frame(width: 180)
                         Image(systemName: "square.dashed").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            } header: {
-                Text(L("外觀"))
-            } footer: {
-                Text(L("顏色會染在這個工作區的視窗外框上，切到桌面時一眼就能認出來。透明度調高時，可以透過視窗看到後面的桌面。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Section {
-                LabeledContent(L("綁定在")) {
-                    Text(bindingText).foregroundStyle(.secondary)
-                }
-                LabeledContent(L("視窗")) {
-                    let open = coordinator.openIDs.contains(workspaceID)
+            SettingsSection(title: L("Desktop")) {
+                SettingsRow(title: L("Assigned To"), subtitle: bindingText) {
                     HStack(spacing: 6) {
-                        Circle()
-                            .fill(open ? Color.green : Color.secondary.opacity(0.35))
-                            .frame(width: 7, height: 7)
-                        Text(open ? L("已開啟") : L("尚未開啟"))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } header: {
-                Text(L("桌面"))
-            } footer: {
-                HStack(spacing: 8) {
-                    Spacer()
-                    if store.binding(for: workspaceID) != nil {
-                        Button(L("解除綁定")) {
-                            store.unbind(workspaceID)
-                            WindowCoordinator.shared.refreshTitles()
+                        if store.binding(for: workspaceID) != nil {
+                            Button(store.bindings(for: workspaceID).count > 1 ? L("Unassign All") : L("Unassign")) {
+                                store.unbind(workspaceID)
+                                WindowCoordinator.shared.refreshTitles()
+                            }
                         }
+                        Button(L("Use on Current Desktop")) { WindowCoordinator.shared.useWorkspaceHere(workspaceID) }
                     }
-                    Button(L("在目前桌面使用")) { WindowCoordinator.shared.useWorkspaceHere(workspaceID) }
+                    .buttonStyle(.settings)
                 }
             }
 
-            Section {
-                if let tabs = workspace?.tabs, !tabs.isEmpty {
+            // Only this workspace's own folders: the favorites pinned above them are the same everywhere and edited under General Settings
+            SettingsSection(title: L("Folders"), note: L("Favorite folders are pinned at the top of every workspace and set in General Settings. These are this workspace's own folders: drag to reorder, or drag folders here from Finder.")) {
+                if let tabs = workspace?.ownTabs, !tabs.isEmpty {
                     ForEach(tabs) { tab in
-                        FolderRow(path: tab.rootPath) {
+                        FolderRow(path: tab.currentPath) {
                             store.updateWorkspace(workspaceID) { $0.removeTab(tab.id) }
                         }
-                    }
-                    .onMove { from, to in
-                        store.updateWorkspace(workspaceID) { $0.tabs.move(fromOffsets: from, toOffset: to) }
+                        .settingsRowPadding()
+                        .contentShape(Rectangle())
+                        .opacity(draggingTab == tab.id ? 0.4 : 1)
+                        .onDrag {
+                            draggingTab = tab.id
+                            return NSItemProvider(object: tab.rootPath as NSString)
+                        }
+                        .onDrop(of: [.text, .fileURL], delegate: ReorderDropDelegate(
+                            target: tab.id, dragging: $draggingTab, move: moveTab, onExternal: dropFolders))
                     }
                 } else {
-                    Text(L("還沒有資料夾")).foregroundStyle(.secondary)
+                    SettingsRow(title: L("No Folders Yet")).foregroundStyle(.secondary)
                 }
-                AddFolderMenu(existing: Set(workspace?.tabs.map(\.rootPath) ?? []), onAdd: addFolders) {
-                    Label(L("加入資料夾…"), systemImage: "plus")
+                HStack {
+                    AddFolderMenu(existing: Set(workspace?.tabs.map(\.rootPath) ?? []), onAdd: addFolders) {
+                        Label(L("Add Folder…"), systemImage: "plus")
+                    }
+                    // A Menu ignores ButtonStyle: draw the same grey pill as the other buttons around a borderless menu
+                    .menuStyle(.borderlessButton)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
+                    Spacer()
                 }
-            } header: {
-                Text(L("資料夾"))
-            } footer: {
-                Text(L("可以拖曳調整順序，也可以把資料夾從 Finder 拖到這個視窗。"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                .settingsRowPadding()
             }
 
-            Section {
-            } footer: {
-                HStack(alignment: .center, spacing: 12) {
-                    Text(L("只會刪除工作區設定，不會動到任何檔案。"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button(role: .destructive, action: deleteWorkspace) {
-                        Text(L("刪除這個工作區…")).foregroundStyle(.red)
-                    }
-                }
-                .padding(.top, 8)
+            HStack(alignment: .center, spacing: 12) {
+                Text(L("Only the workspace settings are deleted. No files are affected."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(L("Delete This Workspace…"), action: deleteWorkspace)
+                    .buttonStyle(SettingsButtonStyle(destructive: true))
             }
+            .padding(.horizontal, 16)
         }
-        .formStyle(.grouped)
         .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
-            for provider in providers {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    DispatchQueue.main.async { addFolders([url]) }
-                }
-            }
+            dropFolders(providers)
             return true
         }
         .onAppear {
@@ -490,11 +533,11 @@ struct WorkspaceDetail: View {
 
     private var theme: WorkspaceTheme { WorkspaceTheme.of(id: workspaceID) }
 
-    private var customColor: Binding<Color> {
+    private var customHex: Binding<String> {
         Binding(
-            get: { theme.color },
-            set: { color in
-                guard let hex = NSColor(color).hexString, hex != theme.hex else { return }
+            get: { theme.hex },
+            set: { hex in
+                guard hex.caseInsensitiveCompare(theme.hex) != .orderedSame else { return }
                 store.updateWorkspace(workspaceID) { $0.colorHex = hex }
             })
     }
@@ -516,9 +559,14 @@ struct WorkspaceDetail: View {
         return store.state.workspaces.contains { $0.id != workspaceID && $0.name == name }
     }
 
+    /// Under the name in the header: just the desktop, or "Not bound"
+    private var bindingShortText: String {
+        let count = store.bindings(for: workspaceID).count
+        return count > 1 ? L("On %d desktops", count) : store.bindingLabels(for: workspaceID) ?? L("Not Assigned to a Desktop")
+    }
+
     private var bindingText: String {
-        guard let binding = store.binding(for: workspaceID) else { return L("未綁定（切到想用的桌面後按「在目前桌面使用」）") }
-        return SpaceReader.label(for: binding.key, in: SpaceReader.snapshotForLabels())
+        store.bindingLabels(for: workspaceID) ?? L("Not assigned (switch to the desktop you want, then click “Use on Current Desktop”)")
     }
 
     private func commitName(live: Bool = false) {
@@ -538,11 +586,30 @@ struct WorkspaceDetail: View {
             for url in dirs {
                 let path = url.standardizedFileURL.path
                 // A folder dragged in or chosen via 「其他…」 ("Other…") that's already added: don't add it twice
-                guard !ws.tabs.contains(where: { $0.rootPath == path }) else { continue }
+                guard !ws.ownTabs.contains(where: { $0.rootPath == path }) else { continue }
                 let tab = FolderTab(path: path)
                 ws.tabs.append(tab)
                 if ws.activeTabID == nil { ws.activeTabID = tab.id }
             }
+        }
+    }
+
+    private func dropFolders(_ providers: [NSItemProvider]) {
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                DispatchQueue.main.async { addFolders([url]) }
+            }
+        }
+    }
+
+    private func moveTab(_ from: UUID, _ to: UUID) {
+        store.updateWorkspace(workspaceID) { ws in
+            guard let f = ws.tabs.firstIndex(where: { $0.id == from }),
+                  let t = ws.tabs.firstIndex(where: { $0.id == to }) else { return }
+            let (source, destination) = [FolderTab].reorderOffsets(from: f, to: t)
+            ws.tabs.move(fromOffsets: source, toOffset: destination)
+            ws.keepPinnedFirst()
         }
     }
 
@@ -553,7 +620,7 @@ extension ManagerState {
     /// Asks, then deletes the workspace (settings only, never files) and selects its neighbour
     func deleteWorkspace(_ id: UUID, store: Store) {
         guard let ws = store.workspace(id),
-              Prompt.confirm(L("刪除「%@」？", ws.name), message: L("只會刪除工作區設定，不會動到任何檔案。"), ok: L("刪除")) else { return }
+              Prompt.confirm(L("Delete “%@”?", ws.name), message: L("Only the workspace settings are deleted. No files are affected."), ok: L("Delete")) else { return }
         let index = store.state.workspaces.firstIndex { $0.id == id } ?? 0
         WindowCoordinator.shared.closeWindow(id)
         store.deleteWorkspace(id)
@@ -604,6 +671,8 @@ struct SymbolSwatch: View {
     let name: String
     let selected: Bool
     let tint: Color
+    /// nil: share the row's width with the other swatches, so a row lines up with the fields above and below it
+    var width: CGFloat? = 30
     let action: () -> Void
     @State private var hovering = false
 
@@ -612,7 +681,8 @@ struct SymbolSwatch: View {
             Image(systemName: name)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
-                .frame(width: 30, height: 28)
+                .frame(width: width, height: 28)
+                .frame(maxWidth: width == nil ? .infinity : nil)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(selected ? tint : Color.primary.opacity(hovering ? 0.1 : 0.05)))
                 .contentShape(Rectangle())
@@ -637,7 +707,7 @@ struct FolderRow: View {
                 .opacity(exists ? 1 : 0.4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(FolderPicker.displayName(path)).lineLimit(1)
-                Text(exists ? abbreviated : L("找不到：%@", abbreviated))
+                Text(exists ? abbreviated : L("Not found: %@", abbreviated))
                     .font(.caption)
                     .foregroundStyle(exists ? Color.secondary : Color.orange)
                     .lineLimit(1)
@@ -649,7 +719,7 @@ struct FolderRow: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help(L("移除（不會刪除資料夾本身）"))
+            .help(L("Remove (doesn't delete the folder itself)"))
         }
     }
 
@@ -665,154 +735,194 @@ struct SettingsDetail: View {
     @State private var otherMode = FolderPicker.otherMode
     @State private var language = AppLanguage.current
     @State private var needsRelaunch = false
+    @State private var draggingFavorite: String?
     /// Language setting at this launch; switching back to it doesn't need a restart
     private static let launchLanguage = AppLanguage.current
 
+    static func autoCloseTitle(_ hours: Int) -> String {
+        switch hours {
+        case 0: return L("Never")
+        case ..<24: return L("After %ld hours", hours)
+        case 24: return L("After 1 day")
+        default: return L("After %ld days", hours / 24)
+        }
+    }
+
     var body: some View {
-        Form {
-            // No header: the page title already says "General Settings"
-            Section {
-                Toggle(L("切到新桌面時，詢問要用哪個工作區"), isOn: Binding(
+        SettingsPage {
+            // No title on the first cards: the page title already says "General Settings"
+            WelcomeTourCard()
+
+            SettingsSection(note: L("When “Always Show in Dock” is off, the app appears in the Dock only while this window is open.")) {
+                SettingsToggleRow(title: L("Ask which workspace to use when switching to a new desktop"), isOn: Binding(
                     get: { store.state.askOnUnboundDesktop },
                     set: { value in store.update { $0.askOnUnboundDesktop = value } }))
-                Toggle(L("登入時自動啟動"), isOn: Binding(
-                    get: { loginEnabled },
-                    set: { _ in
-                        LoginItem.toggle()
-                        loginEnabled = LoginItem.isEnabled
-                    }))
-                if LoginItem.needsApproval {
-                    Text(L("請到「系統設定 › 一般 › 登入項目」允許 Perspace 在登入時啟動。"))
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                SettingsToggleRow(title: L("Open the Workspace When Switching to Its Desktop"),
+                                  subtitle: L("When off, press %@ to bring it up when you need it.", GlobalShortcut.toggle.display), isOn: Binding(
+                    get: { store.state.autoOpenWorkspaces },
+                    set: { value in store.update { $0.autoOpenWorkspaces = value } }))
+                SettingsRow(title: L("Open at Login"),
+                            subtitle: LoginItem.needsApproval ? L("Go to System Settings › General › Login Items and allow Perspace to open at login.") : nil) {
+                    Toggle(L("Open at Login"), isOn: Binding(
+                        get: { loginEnabled },
+                        set: { _ in
+                            LoginItem.toggle()
+                            loginEnabled = LoginItem.isEnabled
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
                 }
-                Toggle(L("一直在 Dock 顯示"), isOn: Binding(
+                SettingsToggleRow(title: L("Always Show in Dock"), isOn: Binding(
                     get: { dockAlways },
                     set: { value in
                         DockPreference.alwaysShow = value
                         dockAlways = value
                     }))
-                Picker(L("語言"), selection: Binding(
-                    get: { language },
-                    set: { value in
-                        language = value
-                        // Read before set(): the static is initialized lazily, and reading it afterwards would capture the new language
-                        let launch = Self.launchLanguage
-                        if AppLanguage.set(value) { needsRelaunch = value != launch }
-                    })) {
-                    ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
-                }
-                if needsRelaunch {
-                    HStack {
-                        Text(L("重新啟動 Perspace 後才會換成新的語言。"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L("立即重新啟動")) { AppLanguage.relaunch() }
+                SettingsRow(title: L("Language"), subtitle: needsRelaunch ? L("The new language takes effect after Perspace restarts.") : nil) {
+                    HStack(spacing: 8) {
+                        if needsRelaunch {
+                            Button(L("Restart Now")) { AppLanguage.relaunch() }
+                                .buttonStyle(.settings)
+                        }
+                        SettingsMenuPicker(title: L("Language"), selection: Binding(
+                            get: { language },
+                            set: { value in
+                                language = value
+                                // Read before set(): the static is initialized lazily, and reading it afterwards would capture the new language
+                                let launch = Self.launchLanguage
+                                if AppLanguage.set(value) { needsRelaunch = value != launch }
+                            }), options: AppLanguage.allCases.map { ($0, $0.title) })
                     }
                 }
-            } footer: {
-                SectionNote(L("關閉「一直在 Dock 顯示」時，App 只在這個視窗開著時出現在 Dock。"))
             }
 
-            Section(L("檔案瀏覽")) {
-                Toggle(L("在檔案區右側顯示預覽欄"), isOn: Binding(
-                    get: { previewPanel },
-                    set: { value in
-                        PreviewPanelPreference.isEnabled = value
-                        previewPanel = value
-                    }))
-                    .help(L("選取檔案時顯示大縮圖和資訊。檔案區太窄時（例如分割畫面）會自動收起來。"))
-                Picker(L("加入「其他資料夾」時"), selection: Binding(
-                    get: { otherMode },
-                    set: { FolderPicker.otherMode = $0; otherMode = $0 })) {
-                    ForEach(FolderPicker.OtherMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            SettingsSection(title: L("File Browsing")) {
+                SettingsToggleRow(title: L("Show preview pane beside files"),
+                                  subtitle: L("Shows a large thumbnail and details for the selected file. Hidden automatically when the file area is narrow (for example in split view)."),
+                                  isOn: Binding(
+                                    get: { previewPanel },
+                                    set: { value in
+                                        PreviewPanelPreference.isEnabled = value
+                                        previewPanel = value
+                                    }))
+                SettingsRow(title: L("When Adding “Other Folder”")) {
+                    SettingsChips(selection: Binding(
+                        get: { otherMode },
+                        set: { FolderPicker.otherMode = $0; otherMode = $0 }),
+                        options: FolderPicker.OtherMode.allCases.map { ($0, $0.title) })
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
+                SettingsRow(title: L("Close Unused Folders Automatically"),
+                            subtitle: L("Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders.")) {
+                    SettingsMenuPicker(title: L("Close Unused Folders Automatically"), selection: Binding(
+                        get: { store.state.autoCloseHours ?? 0 },
+                        set: { store.setAutoCloseHours($0) }),
+                        options: AppState.autoCloseChoices.map { ($0, Self.autoCloseTitle($0)) })
+                }
             }
 
-            Section {
+            SettingsSection(title: L("Favorite Folders"), note: L("Pinned at the top of the sidebar in every workspace. Each workspace remembers where you browsed to; click it again in the sidebar to go back to where it starts. Click an icon to change it; drag to reorder.")) {
                 ForEach(store.state.favoriteFolders, id: \.self) { path in
-                    FavoriteRow(path: path, isDefault: store.state.defaultFolders.contains(path),
-                                setDefault: { store.setDefault(path, $0) },
-                                onRemove: { store.removeFavorite(path) })
+                    FavoriteRow(path: path, onRemove: { store.removeFavorite(path) })
+                        .settingsRowPadding()
+                        .contentShape(Rectangle())
+                        .opacity(draggingFavorite == path ? 0.4 : 1)
+                        .onDrag {
+                            draggingFavorite = path
+                            return NSItemProvider(object: path as NSString)
+                        }
+                        .onDrop(of: [.text, .fileURL], delegate: ReorderDropDelegate(
+                            target: path, dragging: $draggingFavorite, move: moveFavorite, onExternal: dropFavorites))
                 }
-                .onMove { store.moveFavorites(from: $0, to: $1) }
-                Button {
-                    store.addFavorites(FolderPicker.chooseOther())
-                } label: {
-                    Label(L("加入常用資料夾…"), systemImage: "plus")
+                HStack {
+                    Button {
+                        store.addFavorites(FolderPicker.chooseOther())
+                    } label: {
+                        Label(L("Add Favorite Folder…"), systemImage: "plus")
+                    }
+                    .buttonStyle(.settings)
+                    Spacer()
                 }
-            } header: {
-                Text(L("常用資料夾"))
-            } footer: {
-                SectionNote(L("在工作區按「＋」或 ⌘T 加入資料夾時，會先列出這些資料夾。勾選「新工作區帶入」的會在建立新工作區時自動加入。可以拖曳調整順序。"))
+                .settingsRowPadding()
             }
 
-            Section(L("桌面")) {
-                LabeledContent(L("設為「不需要工作區」的桌面")) {
-                    HStack {
-                        Text(L("%ld 個", store.state.ignoredSpaces.count)).foregroundStyle(.secondary)
-                        Button(L("重設")) { store.update { $0.ignoredSpaces = [] } }
+            SettingsSection(title: L("Desktop")) {
+                SettingsRow(title: L("Desktops You Won't Be Asked About")) {
+                    HStack(spacing: 10) {
+                        Text(L("%ld", store.state.ignoredSpaces.count)).foregroundStyle(.secondary)
+                        Button(L("Reset")) { store.update { $0.ignoredSpaces = [] } }
+                            .buttonStyle(.settings)
                             .disabled(store.state.ignoredSpaces.isEmpty)
                     }
                 }
             }
 
-            Section {
-                LabeledContent(L("歡迎導覽")) {
-                    Button(L("開啟")) { OnboardingController.shared.show() }
-                }
-                Toggle(L("開場動畫音效"), isOn: Binding(
-                    get: { introSoundOn },
-                    set: { IntroSound.isEnabled = $0; introSoundOn = $0 }))
-            } header: {
-                Text(L("歡迎導覽"))
-            } footer: {
-                SectionNote(L("開場動畫播放時按 Esc 或點一下就能略過。重看導覽時，這個桌面已有的工作區會直接拿來編輯，不會重複建立。"))
+            if AppUpdater.shared.isRunning {
+                UpdateSettingsSection()
             }
 
-            Section {
-                LabeledContent(L("開場動畫")) {
-                    Button(L("播放")) { IntroController.shared.play() }
+            SettingsSection(title: L("Intro Animation"), note: L("Press Esc or click to skip the intro animation. When you replay the tour, this desktop's existing workspace is edited instead of creating a duplicate.")) {
+                SettingsToggleRow(title: L("Intro Animation Sound"), isOn: Binding(
+                    get: { introSoundOn },
+                    set: { IntroSound.isEnabled = $0; introSoundOn = $0 }))
+            }
+
+            SettingsSection(title: L("Advanced"), note: L("Previewing another language only affects that one playback and doesn't change the app's language.")) {
+                SettingsRow(title: L("Intro Animation")) {
+                    Button(L("Play")) { IntroController.shared.play() }.buttonStyle(.settings)
                 }
-                LabeledContent(L("第一次啟動的完整流程")) {
-                    Button(L("播放")) {
+                SettingsRow(title: L("Full First-Launch Flow")) {
+                    Button(L("Play")) {
                         IntroController.shared.play(handoff: { OnboardingController.shared.show(startHidden: true) })
                     }
+                    .buttonStyle(.settings)
                 }
-                LabeledContent(L("用其他語言預覽開場動畫")) {
-                    HStack(spacing: 6) {
+                SettingsRow(title: L("Preview Intro in Another Language")) {
+                    Menu(L("Play")) {
                         ForEach(AppLanguage.allCases.filter { $0 != .system }) { language in
                             Button(language.title) { IntroController.shared.play(language: language) }
                         }
                     }
-                    .controlSize(.small)
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                 }
-                LabeledContent(L("目前位置")) {
+                SettingsRow(title: L("Current Location")) {
                     Text(currentSpaceText).foregroundStyle(.secondary)
                 }
-                LabeledContent(L("設定檔")) {
-                    Button(L("在 Finder 中顯示")) {
+                SettingsRow(title: L("Settings File")) {
+                    Button(L("Show in Finder")) {
                         store.saveNow()
                         NSWorkspace.shared.activateFileViewerSelecting([store.fileURL])
                     }
+                    .buttonStyle(.settings)
                 }
-                LabeledContent(L("版本")) {
+                SettingsRow(title: L("Version")) {
                     Text(appVersion).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                LabeledContent(L("結束 App")) {
-                    Button(L("結束 Perspace")) { NSApp.terminate(nil) }
+                SettingsRow(title: L("Quit App")) {
+                    Button(L("Quit Perspace")) { NSApp.terminate(nil) }
+                        .buttonStyle(SettingsButtonStyle(destructive: true))
                 }
-            } header: {
-                Text(L("進階"))
-            } footer: {
-                SectionNote(L("用其他語言預覽只影響這一次播放，不會改變 App 的語言。"))
             }
         }
-        .formStyle(.grouped)
         .onAppear { loginEnabled = LoginItem.isEnabled }
+    }
+
+    private func moveFavorite(_ from: String, _ to: String) {
+        let folders = store.state.favoriteFolders
+        guard let f = folders.firstIndex(of: from), let t = folders.firstIndex(of: to) else { return }
+        let (source, destination) = [String].reorderOffsets(from: f, to: t)
+        store.moveFavorites(from: source, to: destination)
+    }
+
+    /// Folders dropped from Finder onto the list become favorites
+    private func dropFavorites(_ providers: [NSItemProvider]) {
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return }
+                DispatchQueue.main.async { store.addFavorites([url]) }
+            }
+        }
     }
 
     private var appVersion: String {
@@ -823,9 +933,71 @@ struct SettingsDetail: View {
     }
 
     private var currentSpaceText: String {
-        guard let snapshot = SpaceReader.snapshotForLabels() else { return L("無法辨識桌面") }
-        if snapshot.current.isFullscreen { return L("全螢幕 App") }
+        guard let snapshot = SpaceReader.snapshotForLabels() else { return L("Unrecognized Desktop") }
+        if snapshot.current.isFullscreen { return L("Full-Screen App") }
         return SpaceReader.label(for: snapshot.current.key, in: snapshot)
+    }
+}
+
+/// Software Update: Sparkle's own preferences (stored by Sparkle in user defaults) plus a manual check
+private struct UpdateSettingsSection: View {
+    @State private var autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+    @State private var autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+
+    var body: some View {
+        SettingsSection(title: L("Software Update"), note: L("Perspace checks GitHub for a new version once a day. Every update is signature-checked, and Perspace relaunches itself after installing it.")) {
+            SettingsToggleRow(title: L("Automatically Check for Updates"), isOn: Binding(
+                get: { autoCheck },
+                set: { value in
+                    AppUpdater.shared.automaticallyChecksForUpdates = value
+                    autoCheck = value
+                }))
+            SettingsToggleRow(title: L("Automatically Download and Install Updates"), isOn: Binding(
+                get: { autoDownload },
+                set: { value in
+                    AppUpdater.shared.automaticallyDownloadsUpdates = value
+                    autoDownload = value
+                }))
+                .disabled(!autoCheck)
+            SettingsRow(title: L("Check for Updates")) {
+                Button(L("Check Now")) { AppUpdater.shared.checkForUpdates() }
+                    .buttonStyle(.settings)
+            }
+        }
+        .onAppear {
+            autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
+            autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates
+        }
+    }
+}
+
+/// Top of General Settings: a banner that opens the welcome tour
+private struct WelcomeTourCard: View {
+    var body: some View {
+        SettingsCard {
+            HStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.05)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 84, height: 54)
+                    .overlay(
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .frame(width: 38, height: 38))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Welcome Tour")).font(.system(size: 14, weight: .medium))
+                    Text(L("A quick tour of Perspace's main features."))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 12)
+                Button(L("Open [action]")) { OnboardingController.shared.show() }
+                    .buttonStyle(.settings)
+            }
+            // Same side insets as the settings rows below, so the button lines up with their switches
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+        }
     }
 }
 
@@ -841,21 +1013,6 @@ struct SectionNote: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Built-in hotkeys; explains why when registration fails
-struct BuiltInShortcutLabel: View {
-    let keys: String
-    let failed: Bool
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if failed {
-                Text(L("無法使用，可能和其他 App 衝突")).font(.caption).foregroundStyle(.orange)
-            }
-            ShortcutText(keys)
-        }
     }
 }
 
@@ -905,108 +1062,138 @@ enum DockPreference {
 
 /// Overview of all hotkeys
 struct ShortcutsDetail: View {
-    /// This page must update after hotkeys are changed in Settings
-    @ObservedObject private var pickerShortcut = PickerShortcut.shared
     private var groups: [(String, [(String, String)])] { [
-        (L("切換工作區的資料夾"), [
-            ("⌃ ⇥　／　⇧ ⌘ ]", L("下一個資料夾")),
-            ("⌃ ⇧ ⇥　／　⇧ ⌘ [", L("上一個資料夾")),
-            ("⌥ ⌘ 1 … 9", L("直接切到第 1～9 個資料夾")),
-            ("⌥ ⌘ ↑", L("回到資料夾的起點")),
-            ("⌘ T", L("加入資料夾（先列出常用資料夾）")),
-            ("⌃ ⌘ T", L("把所選資料夾（或目前資料夾）加入工作區")),
+        (L("Switch workspace folders"), [
+            ("⌃ ⇥　／　⇧ ⌘ ]", L("Next folder")),
+            ("⌃ ⇧ ⇥　／　⇧ ⌘ [", L("Previous folder")),
+            ("⌥ ⌘ 1 … 9", L("Jump to folders 1–9")),
+            ("⌥ ⌘ ↑", L("Return to the folder's starting point")),
+            ("⌘ T", L("New folder tab (starts at Downloads)")),
+            ("⌃ ⌘ T", L("Add selected folder (or current folder) to the workspace")),
+            ("⇧ ⌘ T", L("Reopen the last closed folder")),
         ]),
-        (L("瀏覽（和 Finder 相同）"), [
-            ("⌘ [　／　⌘ ]", L("上一頁／下一頁")),
-            ("⌘ ↑", L("上層資料夾")),
-            ("⌘ ↓　／　⌘ O", L("打開所選項目")),
-            ("⇧ ⌘ G", L("前往資料夾（可輸入 ~/ 開頭的路徑）")),
-            ("⇧ ⌘ O / D / H", L("文件／桌面／個人專屬")),
-            ("⇧ ⌘ A / U", L("應用程式／工具程式")),
-            ("⌥ ⌘ L", L("下載項目")),
-            ("⌘ F", L("搜尋這個資料夾（Esc 清除，Return 跳到結果）")),
+        (L("Browsing (same as Finder)"), [
+            ("⌘ [　／　⌘ ]", L("Back/Forward")),
+            ("⌘ ↑", L("Enclosing Folder")),
+            ("⌘ ↓　／　⌘ O", L("Open Selection")),
+            ("⇧ ⌘ G", L("Go to folder (accepts paths starting with ~/)")),
+            ("⇧ ⌘ O / D / H", L("Documents/Desktop/Home")),
+            ("⇧ ⌘ A / U", L("Applications/Utilities")),
+            ("⌥ ⌘ L", L("Downloads")),
+            ("⌘ F", L("Search this folder (Esc to clear, Return to jump to results)")),
         ]),
-        (L("檔案（和 Finder 相同）"), [
-            ("Return", L("重新命名（Esc 取消）")),
-            (L("空白鍵") + "　／　⌘ Y", L("快速查看")),
-            ("⌘ I", L("取得資訊")),
-            ("⇧ ⌘ N", L("新增資料夾（建立後直接命名）")),
-            ("⌘ D", L("製作複本")),
-            ("⌘ C　／　⌘ V", L("拷貝／貼上")),
-            ("⌘ Z　／　⇧ ⌘ Z", L("還原／重做檔案動作（拷貝、搬移、丟到垃圾桶、重新命名…）")),
-            ("⇧ ⌘ R", L("用 AirDrop 傳送所選項目")),
-            ("⌥ ⌘ V", L("將項目搬移到這裡")),
-            ("⌥ ⌘ C", L("拷貝路徑名稱")),
-            ("⌘ ⌫", L("丟到垃圾桶")),
-            ("⌘ R", L("在 Finder 中顯示")),
+        (L("File (same as Finder)"), [
+            ("Return", L("Rename (Esc to cancel)")),
+            (L("Space") + "　／　⌘ Y", L("Quick Look")),
+            ("⌘ I", L("Get Info")),
+            ("⇧ ⌘ N", L("New folder (name it right away)")),
+            ("⌘ D", L("Duplicate")),
+            ("⌘ C　／　⌘ V", L("Copy/Paste")),
+            ("⌘ Z　／　⇧ ⌘ Z", L("Undo/redo file actions (copy, move, Move to Trash, rename…)")),
+            ("⇧ ⌘ R", L("Send selected items with AirDrop")),
+            ("⌥ ⌘ V", L("Move Item Here")),
+            ("⌥ ⌘ C", L("Copy Pathname")),
+            ("⌘ ⌫", L("Move to Trash")),
+            ("⌘ R", L("Show in Finder")),
         ]),
-        (L("顯示（和 Finder 相同）"), [
-            ("⌘ 1　／　⌘ 2", L("圖示／列表")),
-            ("⌘ +　／　⌘ −", L("放大／縮小圖示")),
-            ("⌘ /", L("顯示／隱藏狀態列")),
-            ("⌃ ⌘ S", L("顯示／隱藏側邊欄")),
-            ("⇧ ⌘ .", L("顯示隱藏檔案")),
-            ("⌘ ?", L("這個快捷鍵一覽")),
+        (L("View (same as Finder)"), [
+            ("⌘ 1　／　⌘ 2", L("Icons/List")),
+            ("⌘ +　／　⌘ −", L("Bigger/smaller icons")),
+            ("⌘ /", L("Show/hide status bar")),
+            ("⌃ ⌘ S", L("Show/Hide Sidebar")),
+            ("⇧ ⌘ .", L("Show Hidden Files")),
+            ("⌘ ?", L("This shortcut list")),
         ]),
     ] }
 
     var body: some View {
-        Form {
-            // Work from any app; the picker one can be changed by clicking it and pressing a new combination
-            Section {
-                LabeledContent(L("叫出／隱藏目前桌面的工作區")) { BuiltInShortcutLabel(keys: "⌥ Space", failed: BuiltInShortcuts.toggleFailed) }
-                LabeledContent(L("打開這個管理視窗")) { BuiltInShortcutLabel(keys: "⇧ ⌥ Space", failed: BuiltInShortcuts.managerFailed) }
-                LabeledContent(L("叫出「這個桌面要用哪個工作區？」")) { ShortcutRecorder() }
-            } header: {
-                Text(L("任何地方"))
-            } footer: {
-                SectionNote(L("選擇工作區時按「暫不需要」後，可以用上面的快捷鍵再叫出選擇視窗；點快捷鍵按鈕即可錄製新的組合。"))
+        SettingsPage {
+            // Work from any app; click a shortcut button and press a new combination to change it
+            SettingsSection(title: L("Anywhere"), note: L("Click a shortcut to record a new combination. If one clashes with another app, just pick a different one.")) {
+                SettingsRow(title: L("Show/hide the current desktop's workspace")) { ShortcutRecorder(shortcut: .toggle).buttonStyle(.settings) }
+                SettingsRow(title: L("Open this manager window")) { ShortcutRecorder(shortcut: .manager).buttonStyle(.settings) }
+                SettingsRow(title: L("Show “Which workspace for this desktop?”")) { ShortcutRecorder(shortcut: .picker).buttonStyle(.settings) }
             }
             ForEach(groups, id: \.0) { group in
-                Section(group.0) {
+                SettingsSection(title: group.0) {
                     ForEach(group.1, id: \.0) { key, desc in
-                        LabeledContent(desc) { ShortcutText(key) }
+                        SettingsRow(title: desc) { ShortcutText(key) }
                     }
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
-/// A favorite-folder row: icon, name, path, "include in new workspaces", remove
+/// A favorite-folder row: icon, name, path, remove
 struct FavoriteRow: View {
     let path: String
-    let isDefault: Bool
-    let setDefault: (Bool) -> Void
     let onRemove: () -> Void
     @ObservedObject private var places = PlacesMonitor.shared
+    @ObservedObject private var store = Store.shared
+    @State private var picking = false
 
     var body: some View {
         let exists = places.folderExists(path)
         HStack(spacing: 10) {
-            Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: path)))
-                .resizable()
-                .frame(width: 22, height: 22)
+            iconButton
                 .opacity(exists ? 1 : 0.4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(FolderPicker.displayName(path)).lineLimit(1)
-                Text(exists ? (path as NSString).abbreviatingWithTildeInPath : L("找不到：%@", (path as NSString).abbreviatingWithTildeInPath))
+                Text(exists ? (path as NSString).abbreviatingWithTildeInPath : L("Not found: %@", (path as NSString).abbreviatingWithTildeInPath))
                     .font(.caption)
                     .foregroundStyle(exists ? Color.secondary : Color.orange)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer()
-            Toggle(L("新工作區帶入"), isOn: Binding(get: { isDefault }, set: setDefault))
-                .toggleStyle(.checkbox)
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Button(action: onRemove) {
                 Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help(L("從常用資料夾移除（不會刪除資料夾本身）"))
+            .help(L("Removes it from every workspace's sidebar (the folder itself isn't deleted)"))
+        }
+    }
+
+    /// The icon the sidebar tile shows; click to pick another
+    private var iconButton: some View {
+        let custom = store.state.favoriteSymbols[path]
+        let symbol = FolderSymbol.symbol(for: path, custom: store.state.favoriteSymbols)
+        return Button { picking = true } label: {
+            Group {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: path)))
+                        .resizable()
+                        .frame(width: 22, height: 22)
+                }
+            }
+            .frame(width: 30, height: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(picking ? 0.1 : 0.05)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("Change the icon shown in the sidebar"))
+        .popover(isPresented: $picking, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 4), count: 6), spacing: 4) {
+                    ForEach(FolderSymbol.choices, id: \.self) { name in
+                        SymbolSwatch(name: name, selected: name == symbol, tint: .accentColor) {
+                            store.setFavoriteSymbol(name, for: path)
+                            picking = false
+                        }
+                    }
+                }
+                Button(L("Use Default Icon")) {
+                    store.setFavoriteSymbol(nil, for: path)
+                    picking = false
+                }
+                .disabled(custom == nil)
+            }
+            .padding(12)
         }
     }
 }

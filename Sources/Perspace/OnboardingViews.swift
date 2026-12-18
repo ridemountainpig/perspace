@@ -4,9 +4,9 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Onboarding screens: five steps, with progress dots and "繼續" (Continue) at the bottom. The background glow follows the workspace color.
+/// Onboarding screens: three steps, with progress dots and "繼續" (Continue) at the bottom. The background glow follows the workspace color.
 struct OnboardingView: View {
-    static let size = NSSize(width: 920, height: 800)
+    static let size = NSSize(width: 920, height: 760)
     /// Shared left/right margins for every page: content, the language menu at top right, and the bottom buttons all align to this line
     static let margin: CGFloat = 40
 
@@ -28,6 +28,9 @@ struct OnboardingView: View {
                         .id(model.step)
                         .transition(transition)
                 }
+                // Full size before the overlay, so the language menu sits at the window's right margin (lined up with 「繼續」),
+                // not at the edge of whatever width the page's content happens to have
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .topTrailing) {
                     if model.step == .welcome {
                         LanguageMenu()
@@ -47,8 +50,7 @@ struct OnboardingView: View {
 
     @ViewBuilder private var stepView: some View {
         switch model.step {
-        case .welcome: WelcomeStep(tint: Brand.pink)
-        case .concept: ConceptStep(model: model)
+        case .welcome: WelcomeStep(model: model)
         case .setup: SetupStep(model: model)
         case .shortcuts: ShortcutsStep(model: model)
         }
@@ -80,14 +82,14 @@ struct OnboardingView: View {
 
             HStack {
                 if model.step == .welcome {
-                    Button(L("略過導覽"), action: onSkip)
-                        .help(L("之後可以從選單列重新觀看"))
+                    Button(L("Skip Tour"), action: onSkip)
+                        .help(L("You can watch it again from the menu bar"))
                         .padding(.leading, -8)
                 } else {
                     Button {
                         withAnimation(animation) { model.back() }
                     } label: {
-                        Label(L("上一步"), systemImage: "chevron.left")
+                        Label(L("Back [onboarding step]"), systemImage: "chevron.left")
                     }
                     .keyboardShortcut("[", modifiers: .command)
                     .padding(.leading, -8)
@@ -99,7 +101,7 @@ struct OnboardingView: View {
                     if finished { onFinish() }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(model.isLastStep ? L("開始使用") : L("繼續"))
+                        Text(model.isLastStep ? L("Get Started") : L("Continue"))
                         Image(systemName: model.isLastStep ? "checkmark" : "arrow.right")
                             .font(.system(size: 11, weight: .bold))
                     }
@@ -157,66 +159,62 @@ private struct LanguageMenu: View {
         .frame(height: 26)
         .background(Capsule().fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
         .onHover { hovering = $0 }
-        .help(L("切換後 Perspace 會重新開啟，並回到這個導覽"))
+        .help(L("Perspace will reopen in the new language and return to this tour"))
     }
 }
 
 // MARK: - Step 1: Welcome
 
+/// The first page shows what Perspace does instead of describing it: a one-line promise, then the desktop-switching demo,
+/// with the three things it fixes as short captions underneath.
 private struct WelcomeStep: View {
-    let tint: Color
+    @ObservedObject var model: OnboardingModel
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            ZStack {
-                Circle()
-                    .fill(tint)
-                    .frame(width: 130, height: 130)
-                    .blur(radius: 46)
-                    .opacity(appeared ? 0.55 : 0)
-                Image(nsImage: OnboardingArt.appIcon)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 112, height: 112)
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                    .scaleEffect(appeared || reduceMotion ? 1 : 0.8)
-                    .opacity(appeared ? 1 : 0)
-            }
-            .padding(.bottom, 20)
+            Image(nsImage: OnboardingArt.appIcon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 64, height: 64)
+                .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
+                .scaleEffect(appeared || reduceMotion ? 1 : 0.8)
+                .opacity(appeared ? 1 : 0)
+                .padding(.bottom, 14)
 
-            Text(L("每個桌面，一個工作區。"))
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .padding(.bottom, 10)
-            Text(L("你用好幾個桌面把工作分開，但 Finder 不會跟著分開。Perspace 讓每個桌面都有自己的一組資料夾，切到哪個桌面，那份工作就在那裡等你。"))
+            Text(L("One workspace for every desktop."))
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .padding(.bottom, 8)
+            Text(L("No pile of Finder windows, no moving windows around. Each desktop remembers its own folders."))
                 .font(.system(size: 14))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .lineSpacing(2)
                 .frame(maxWidth: 560)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 30)
+                .padding(.bottom, 26)
 
-            FeatureGrid(items: [
-                FeatureItem(symbol: "rectangle.stack.fill", hex: WorkspaceTheme.presets[0].hex,
-                            title: L("不會再被拉到別的桌面"),
-                            problem: L("在 Finder 打開資料夾，常常跳到另一個桌面的舊視窗。"),
-                            fix: L("每個桌面有自己的視窗，一直留在你現在的桌面。")),
-                FeatureItem(symbol: "arrow.clockwise", hex: WorkspaceTheme.presets[1].hex,
-                            title: L("重開機不用重新整理"),
-                            problem: L("重開機後，每個桌面都要重新打開 Finder、一個個排好。"),
-                            fix: L("切到哪個桌面，分頁和停留的位置就自動回來。")),
-                FeatureItem(symbol: "square.on.square.fill", hex: WorkspaceTheme.presets[2].hex,
-                            title: L("同一個資料夾，各開各的"),
-                            problem: L("同一個資料夾在 Finder 只有一個視窗，兩個桌面互相搶。"),
-                            fix: L("兩個桌面都開 Downloads，也是各自獨立的分頁。")),
-            ])
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared || reduceMotion ? 0 : 12)
+            ConceptDemo(display: model.snapshot?.current.key.displayUUID, screen: CGSize(width: 520, height: 325), thumbWidth: 124)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared || reduceMotion ? 0 : 12)
+
+            // The notice is only needed when desktops can't be identified
+            if model.snapshot == nil {
+                Label(L("Desktops can't be detected right now, so manual mode is used: press %@ to bring up a workspace.", GlobalShortcut.toggle.display),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .font(.system(size: 12))
+                    .padding(.top, 18)
+            } else {
+                HStack(spacing: 22) {
+                    benefit("rectangle.stack.fill", L("No more jumping to another desktop"))
+                    benefit("arrow.clockwise", L("Nothing to redo after a restart"))
+                    benefit("square.on.square.fill", L("Open the same folder on every desktop"))
+                }
+                .padding(.top, 24)
+                .opacity(appeared ? 1 : 0)
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, OnboardingView.margin)
@@ -226,118 +224,16 @@ private struct WelcomeStep: View {
             }
         }
     }
-}
 
-/// Content of one "Finder's problem → Perspace's approach" card
-private struct FeatureItem {
-    let symbol: String
-    let hex: String
-    let title: String
-    let problem: String
-    let fix: String
-}
-
-/// The three cards are laid out as a table: icon, title, Finder, and Perspace each take a row,
-/// so no matter which card has longer text, each section starts at the same height across all three cards.
-private struct FeatureGrid: View {
-    let items: [FeatureItem]
-    private let spacing: CGFloat = 12
-    private let inset: CGFloat = 16
-
-    var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: spacing, verticalSpacing: 12) {
-            GridRow {
-                ForEach(items.indices, id: \.self) { i in
-                    WorkspaceBadge(theme: WorkspaceTheme(hex: items[i].hex, strength: 0.5, symbol: items[i].symbol), size: 30)
-                        .cell(inset)
-                }
-            }
-            GridRow {
-                ForEach(items.indices, id: \.self) { i in
-                    Text(items[i].title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .cell(inset)
-                }
-            }
-            GridRow {
-                ForEach(items.indices, id: \.self) { i in
-                    line(icon: "xmark.circle.fill", color: .secondary, label: "Finder", text: items[i].problem)
-                        .cell(inset)
-                }
-            }
-            GridRow {
-                ForEach(items.indices, id: \.self) { i in
-                    line(icon: "checkmark.circle.fill", color: Brand.pink, label: "Perspace", text: items[i].fix)
-                        .cell(inset)
-                }
-            }
+    private func benefit(_ symbol: String, _ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(Brand.pink)
         }
-        .padding(.vertical, inset)
-        // Card backgrounds: three rounded cards as wide as the columns
-        .background(
-            HStack(spacing: spacing) {
-                ForEach(items.indices, id: \.self) { _ in
-                    Color.clear
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .glassCard()
-                }
-            }
-        )
-    }
-
-    private func line(icon: String, color: Color, label: String, text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: icon)
-                .font(.system(size: 11.5))
-                .foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(color)
-                Text(text)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(1.5)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-private extension View {
-    /// One cell of the table: columns share the width equally, with the card's padding on both sides
-    func cell(_ inset: CGFloat) -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, inset)
-    }
-}
-
-// MARK: - Step 2: Concept demo
-
-private struct ConceptStep: View {
-    @ObservedObject var model: OnboardingModel
-
-    var body: some View {
-        VStack(spacing: 0) {
-            StepHeader(eyebrow: L("運作方式"),
-                       title: L("切換桌面，工作區就跟著換"),
-                       subtitle: L("不用開一堆 Finder，也不用搬視窗。每個桌面記得自己的資料夾。"),
-                       centered: true)
-                .padding(.bottom, 24)
-            ConceptDemo(display: model.snapshot?.current.key.displayUUID)
-            // The notice is only needed when desktops can't be identified; the desktop count is listed on the next page
-            if model.snapshot == nil {
-                Label(L("目前無法辨識桌面，會改用手動模式：按 ⌥ Space 叫出工作區。"),
-                      systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .font(.system(size: 12))
-                    .padding(.top, 18)
-            }
-        }
-        // Slightly below dead center, which balances better with the space above
-        .padding(.top, 24)
-        .frame(maxHeight: .infinity, alignment: .center)
+        .font(.system(size: 12.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
 }
 
@@ -346,9 +242,10 @@ private struct ConceptStep: View {
 private struct ConceptDemo: View {
     /// UUID of the current screen: both the thumbnails and the large view use this Mac's real wallpaper
     let display: String?
+    var screen = CGSize(width: 600, height: 375)
+    var thumbWidth: CGFloat = 146
 
     private let desks = IntroDesk.all
-    private let screen = CGSize(width: 600, height: 375)
 
     @State private var index = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -362,12 +259,12 @@ private struct ConceptDemo: View {
                     let selected = i == index
                     let color = Color(nsColor: NSColor(hex: desks[i].hex) ?? .systemBlue)
                     VStack(spacing: 6) {
-                        MiniDesktop(wallpaper: desks[i].wallpaper, display: display,
+                        MiniDesktop(wallpaper: desks[i].wallpaper, variant: i, display: display,
                                     workspace: (desks[i].name, desks[i].hex, desks[i].symbol),
-                                    folders: desks[i].folders, ring: selected ? color : nil, width: 146)
+                                    folders: desks[i].folders, ring: selected ? color : nil, width: thumbWidth)
                             .scaleEffect(selected ? 1.04 : 1)
                             .opacity(selected ? 1 : 0.75)
-                        Text(L("桌面 %ld", i + 1))
+                        Text(L("Desktop %ld", i + 1))
                             .font(.system(size: 11, weight: selected ? .semibold : .regular))
                             .foregroundStyle(selected ? Color.primary : Color.secondary)
                     }
@@ -379,7 +276,7 @@ private struct ConceptDemo: View {
             ZStack(alignment: .top) {
                 let desk = desks[index]
                 ZStack {
-                    wallpaper(for: desk)
+                    wallpaper(for: desk, variant: index)
                     MiniWorkspaceWindow(name: desk.name, hex: desk.hex, symbol: desk.symbol, folders: desk.folders,
                                         scale: screen.width * 0.62 / 330)
                         .frame(width: screen.width * 0.62, height: screen.width * 0.62 * 210 / 330)
@@ -405,10 +302,10 @@ private struct ConceptDemo: View {
         }
     }
 
-    /// This Mac's real wallpaper; falls back to this illustrated desktop's own gradient when it can't be read
+    /// The illustrated wallpaper for this desktop; falls back to its own gradient when the file is missing
     @ViewBuilder
-    private func wallpaper(for desk: IntroDesk) -> some View {
-        if let display, let image = DesktopWallpaper.image(forDisplayUUID: display) {
+    private func wallpaper(for desk: IntroDesk, variant: Int) -> some View {
+        if let image = DesktopWallpaper.image(variant: variant) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
@@ -498,6 +395,7 @@ struct MiniWorkspaceWindow: View {
                     Text(name.isEmpty ? " " : name)
                         .font(.system(size: 11 * u, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75) // Longer names (e.g. "Development") shrink a little before being cut off
                 }
                 .padding(.bottom, 6 * u)
                 ForEach(Array(folders.prefix(5).enumerated()), id: \.offset) { i, folder in
@@ -557,6 +455,7 @@ private struct WorkspaceEditor: View {
     /// Whether suggested folders exist is checked in the background; redraw once the check finishes
     @ObservedObject private var places = PlacesMonitor.shared
     @State private var dropTargeted = false
+    @State private var customizing = false
 
     private var tint: Color { Color(nsColor: NSColor(hex: model.colorHex) ?? .systemPurple) }
 
@@ -565,9 +464,9 @@ private struct WorkspaceEditor: View {
             HStack(alignment: .top, spacing: 22) {
                 // Left: grouped cards like System Settings, labels on the left and content on the right
                 VStack(spacing: 0) {
-                    SettingRow(title: L("名稱")) {
+                    SettingRow(title: L("Name")) {
                         VStack(alignment: .leading, spacing: 9) {
-                            TextField(L("例如：工作"), text: $model.name)
+                            TextField(L("e.g. Work"), text: $model.name)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14, weight: .semibold))
                                 .padding(.horizontal, 10)
@@ -586,44 +485,68 @@ private struct WorkspaceEditor: View {
                         }
                     }
                     RowDivider()
-                    SettingRow(title: L("顏色")) {
-                        HStack(spacing: 2) {
-                            ForEach(WorkspaceTheme.presets, id: \.hex) { preset in
-                                BigColorSwatch(hex: preset.hex,
-                                               selected: model.colorHex.caseInsensitiveCompare(preset.hex) == .orderedSame) {
-                                    model.colorHex = preset.hex
+                    // Color and icon start from sensible picks (a color no other workspace uses, the suggestion's icon),
+                    // so they stay folded away until asked for
+                    SettingRow(title: L("Style")) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                WorkspaceBadge(theme: WorkspaceTheme(hex: model.colorHex, strength: 0.5, symbol: model.symbol), size: 28)
+                                Button {
+                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { customizing.toggle() }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(L("Customize color and icon"))
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .rotationEffect(.degrees(customizing ? 180 : 0))
+                                    }
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .contentShape(Rectangle())
                                 }
-                                .help(WorkspaceTheme.displayName(ofPreset: preset.name))
+                                .buttonStyle(.plain)
                             }
-                            CustomColorButton(hex: $model.colorHex, isCustom: !isPreset)
+                            if customizing {
+                                HStack(spacing: 2) {
+                                    ForEach(WorkspaceTheme.presets, id: \.hex) { preset in
+                                        BigColorSwatch(hex: preset.hex,
+                                                       selected: model.colorHex.caseInsensitiveCompare(preset.hex) == .orderedSame) {
+                                            model.colorHex = preset.hex
+                                        }
+                                        .help(WorkspaceTheme.displayName(ofPreset: preset.name))
+                                    }
+                                    CustomColorButton(hex: $model.colorHex, isCustom: !isPreset)
+                                }
+                                HStack(spacing: 3) {
+                                    ForEach(symbolChoices, id: \.self) { name in
+                                        IconChoice(name: name, selected: model.symbol == name, tint: tint) { model.symbol = name }
+                                    }
+                                }
+                            }
                         }
                     }
                     RowDivider()
-                    SettingRow(title: L("圖示")) {
-                        HStack(spacing: 3) {
-                            ForEach(symbolChoices, id: \.self) { name in
-                                IconChoice(name: name, selected: model.symbol == name, tint: tint) { model.symbol = name }
-                            }
-                        }
-                    }
-                    RowDivider()
-                    SettingRow(title: L("資料夾")) {
+                    SettingRow(title: L("Folders")) {
                         folderList
                     }
                 }
                 .padding(.vertical, 4)
-                .frame(width: 430)
+                .frame(width: 480)
                 .glassCard(cornerRadius: 16)
 
                 // Right: preview, like a small desktop
                 ZStack(alignment: .bottom) {
-                    DeskWallpaper()
+                    if let image = DesktopWallpaper.image(variant: model.selected.wallpaperVariant) {
+                        WallpaperFill(image: image)
+                    } else {
+                        DeskWallpaper()
+                    }
                     MiniWorkspaceWindow(name: model.name, hex: model.colorHex, symbol: model.symbol,
-                                        folders: model.folders.map(FolderPicker.displayName))
+                                        folders: (model.pinnedFolders + model.folders).map(FolderPicker.displayName))
                         .frame(width: 232, height: 196)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.bottom, 26)
-                    Label(model.selected.label.isEmpty ? L("預覽") : model.selected.label, systemImage: "menubar.dock.rectangle")
+                    Label(model.selected.label.isEmpty ? L("Preview") : model.selected.label, systemImage: "menubar.dock.rectangle")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -652,24 +575,26 @@ private struct WorkspaceEditor: View {
         return list
     }
 
-    /// Folders laid out as tiles (four per row): selected folders, frequent-folder suggestions filling out the row, then "加入" (Add) last
+    /// Folders laid out as tiles (four per row): the favorite folders pinned in every workspace (fixed), this workspace's own, then "加入" (Add) last
     private var folderList: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-        let used = model.folders.count + 1
-        let ghostCount = min(2, (4 - used % 4) % 4)
-        let ghosts = Array(model.folderSuggestions.prefix(ghostCount))
-        let rows = Int(ceil(Double(used + ghosts.count) / 4))
-        let tiles = model.folders.map(FolderTileKind.folder) + ghosts.map(FolderTileKind.suggestion) + [.add]
+        // The same folder can be listed twice (two tabs there): number repeats so each tile keeps its own identity
+        var seen: [String: Int] = [:]
+        let own = model.folders.map { path -> FolderTileKind in
+            seen[path, default: 0] += 1
+            return .folder(path, occurrence: seen[path]!)
+        }
+        let tiles = model.pinnedFolders.map(FolderTileKind.pinned) + own + [.add]
+        let rows = Int(ceil(Double(tiles.count) / 4))
         return ScrollView {
             LazyVGrid(columns: columns, spacing: 8) {
-                // Selected and suggested tiles use different ids, so a folder only switches to the right look when it goes from suggested to selected
                 ForEach(tiles, id: \.id) { tile in
                     switch tile {
-                    case .folder(let path):
+                    case .pinned(let path):
+                        FolderTile(path: path, tint: tint, onRemove: nil)
+                    case .folder(let path, _):
                         FolderTile(path: path, tint: tint) { model.removeFolder(path) }
                             .transition(.scale(scale: 0.85).combined(with: .opacity))
-                    case .suggestion(let path):
-                        SuggestedFolderTile(path: path) { model.addFolders([URL(fileURLWithPath: path)]) }
                     case .add:
                         AddFolderTile(highlighted: dropTargeted, tint: tint) {
                             model.addFolders(Prompt.chooseFolders())
@@ -680,6 +605,7 @@ private struct WorkspaceEditor: View {
             .padding(2)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.folders)
         }
+        // Up to two rows show at once; more scroll
         .frame(height: rows > 1 ? 156 : 76)
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             for provider in providers {
@@ -746,14 +672,14 @@ private struct IconChoice: View {
 }
 
 private enum FolderTileKind {
-    case folder(String)
-    case suggestion(String)
+    case pinned(String)
+    case folder(String, occurrence: Int)
     case add
 
     var id: String {
         switch self {
-        case .folder(let path): return "folder:" + path
-        case .suggestion(let path): return "suggestion:" + path
+        case .pinned(let path): return "pinned:" + path
+        case .folder(let path, let occurrence): return "folder:\(occurrence):" + path
         case .add: return "add"
         }
     }
@@ -762,7 +688,8 @@ private enum FolderTileKind {
 private struct FolderTile: View {
     let path: String
     let tint: Color
-    let onRemove: () -> Void
+    /// nil for a pinned favorite: it's in every workspace and edited in Settings, so it can't be removed here
+    let onRemove: (() -> Void)?
     @State private var hovering = false
 
     var body: some View {
@@ -771,7 +698,7 @@ private struct FolderTile: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 30, height: 30)
-            Text(path == NSHomeDirectory() ? L("個人專屬") : FolderPicker.displayName(path))
+            Text(path == NSHomeDirectory() ? L("Home") : FolderPicker.displayName(path))
                 .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -784,7 +711,13 @@ private struct FolderTile: View {
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
             .strokeBorder(hovering ? tint.opacity(0.6) : Color.primary.opacity(0.08)))
         .overlay(alignment: .topTrailing) {
-            if hovering {
+            if onRemove == nil {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(45))
+                    .padding(6)
+            } else if hovering, let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
@@ -792,55 +725,18 @@ private struct FolderTile: View {
                 }
                 .buttonStyle(.plain)
                 .padding(4)
-                .help(L("移除（不會刪除資料夾本身）"))
+                .help(L("Remove (doesn't delete the folder itself)"))
                 .transition(.opacity)
             }
         }
-        .help((path as NSString).abbreviatingWithTildeInPath)
+        .help(onRemove == nil ? L("%@\nFavorite folder: pinned in every workspace; change it in Settings", (path as NSString).abbreviatingWithTildeInPath)
+                              : (path as NSString).abbreviatingWithTildeInPath)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
     }
 }
 
 /// A frequently used folder not yet added: a faint dashed tile; click to add it
-private struct SuggestedFolderTile: View {
-    let path: String
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: path)))
-                    .resizable()
-                    .frame(width: 30, height: 30)
-                    .opacity(hovering ? 0.9 : 0.45)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white, Color.accentColor)
-                            .offset(x: 4, y: 3)
-                    }
-                Text(path == NSHomeDirectory() ? L("個人專屬") : FolderPicker.displayName(path))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
-            .frame(height: 70)
-            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(hovering ? 0.06 : 0.02)))
-            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(L("加入 %@", (path as NSString).abbreviatingWithTildeInPath))
-        .onHover { hovering = $0 }
-    }
-}
-
 private struct AddFolderTile: View {
     let highlighted: Bool
     let tint: Color
@@ -853,7 +749,7 @@ private struct AddFolderTile: View {
                 Image(systemName: highlighted ? "tray.and.arrow.down.fill" : "plus")
                     .font(.system(size: 16, weight: .medium))
                     .frame(height: 28)
-                Text(highlighted ? L("放開以加入") : L("加入資料夾"))
+                Text(highlighted ? L("Drop to Add") : L("Add Folder"))
                     .font(.system(size: 11))
                     .lineLimit(1)
             }
@@ -868,14 +764,14 @@ private struct AddFolderTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("可以直接把資料夾從 Finder 拖進來"))
+        .help(L("You can drag folders in from Finder"))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.15), value: highlighted)
     }
 }
 
-private struct SuggestionChip: View {
+struct SuggestionChip: View {
     let suggestion: OnboardingModel.Suggestion
     let selected: Bool
     let tint: Color
@@ -923,7 +819,7 @@ private struct BigColorSwatch: View {
 }
 
 /// Rainbow dot: opens the system color panel to pick any color
-private struct CustomColorButton: View {
+struct CustomColorButton: View {
     @Binding var hex: String
     let isCustom: Bool
     @StateObject private var bridge = ColorPanelBridge()
@@ -949,7 +845,7 @@ private struct CustomColorButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(L("自訂顏色"))
+        .help(L("Custom Color"))
     }
 }
 
@@ -992,11 +888,11 @@ private struct SetupStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            StepHeader(eyebrow: L("設定你的桌面"),
-                       title: L("替每個桌面安排工作區"),
+            StepHeader(eyebrow: L("Set up your desktops"),
+                       title: L("Give each desktop a workspace"),
                        subtitle: model.snapshot == nil
-                           ? L("目前無法辨識桌面，按 ⌥ Space 就能叫出這個工作區。")
-                           : L("先設定你現在所在的桌面。點上面其他桌面，也可以現在一起設定；沒設定的桌面，切過去時再問。"))
+                           ? L("Desktops can't be detected right now. Press %@ to bring up this workspace.", GlobalShortcut.toggle.display)
+                           : L("Start with the desktop you're on. Click other desktops above to set them up too; any you skip will ask when you switch to them."))
             if model.plans.count > 1 {
                 DesktopStrip(model: model)
             }
@@ -1022,7 +918,7 @@ private struct SetupStep: View {
 /// Thumbnails of all desktops, grouped by screen in a single row (scrolls horizontally when there are too many)
 private struct DesktopStrip: View {
     @ObservedObject var model: OnboardingModel
-    private let thumbWidth: CGFloat = 112
+    private let thumbWidth: CGFloat = 104
     private let inset: CGFloat = 14
 
     private struct Group: Identifiable {
@@ -1049,14 +945,19 @@ private struct DesktopStrip: View {
     var body: some View {
         let groups = self.groups
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 30) {
+            HStack(alignment: .top, spacing: 22) {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { g, group in
+                    if g > 0 {
+                        // Each screen numbers its desktops from 1, so a divider keeps two "桌面 1" (Desktop 1) from reading as the same desktop
+                        Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1).padding(.vertical, 4)
+                    }
                     VStack(alignment: .leading, spacing: 8) {
                         if groups.count > 1 { DisplayHeader(name: group.name) }
                         HStack(alignment: .top, spacing: 14) {
                             ForEach(group.plans) { plan in
                                 StripItem(model: model, plan: plan, display: group.id,
-                                          wallpaper: IntroDesk.wallpapers[g % IntroDesk.wallpapers.count], width: thumbWidth)
+                                          wallpaper: IntroDesk.wallpapers[g % IntroDesk.wallpapers.count],
+                                          variant: plan.wallpaperVariant, width: thumbWidth)
                             }
                         }
                     }
@@ -1076,6 +977,7 @@ private struct StripItem: View {
     let plan: OnboardingModel.DesktopPlan
     let display: String
     let wallpaper: [Color]
+    let variant: Int
     let width: CGFloat
     @State private var hovering = false
 
@@ -1084,18 +986,18 @@ private struct StripItem: View {
         let color = Color(nsColor: NSColor(hex: plan.draft.colorHex) ?? .systemGray)
         Button { model.select(plan.id) } label: {
             VStack(alignment: .leading, spacing: 5) {
-                MiniDesktop(wallpaper: wallpaper, display: display,
+                MiniDesktop(wallpaper: wallpaper, variant: variant, display: display,
                             workspace: plan.hasWorkspace ? (plan.draft.name, plan.draft.colorHex, plan.draft.symbol) : nil,
                             folders: plan.draft.folders.isEmpty ? MiniDesktop.sampleFolders
                                 : plan.draft.folders.map(FolderPicker.displayName),
                             ring: selected ? Brand.pink : nil, hovering: hovering, width: width, showsCreateHint: false)
-                Text(L("桌面 %ld", plan.index))
+                Text(L("Desktop %ld", plan.index))
                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
                     .lineLimit(1)
                     .padding(.top, 2)
                 Group {
                     if plan.isCurrent {
-                        Label(L("你在這裡"), systemImage: "location.fill")
+                        Label(L("You are here"), systemImage: "location.fill")
                             .foregroundStyle(Brand.pink)
                     } else if plan.hasWorkspace {
                         HStack(spacing: 4) {
@@ -1104,7 +1006,7 @@ private struct StripItem: View {
                         }
                         .foregroundStyle(.secondary)
                     } else {
-                        Text(L("切過去時再問")).foregroundStyle(.tertiary)
+                        Text(L("Ask Later")).foregroundStyle(.tertiary)
                     }
                 }
                 .font(.system(size: 10.5, weight: .medium))
@@ -1115,7 +1017,7 @@ private struct StripItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(L("按一下設定這個桌面"))
+        .help(L("Click to set up this desktop"))
     }
 }
 
@@ -1127,11 +1029,11 @@ private struct ModeBar: View {
         let plan = model.selected
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(plan.label.isEmpty ? L("這個桌面") : plan.label)
+                Text(plan.label.isEmpty ? L("This desktop") : plan.label)
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                 if plan.isCurrent {
-                    Text(L("你現在所在的桌面")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L("The desktop you're on now")).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 12)
@@ -1139,11 +1041,11 @@ private struct ModeBar: View {
             if !plan.isCurrent || !model.availableWorkspaces.isEmpty {
             HStack(spacing: 2) {
                 if !plan.isCurrent {
-                    ModeButton(title: L("切過去時再問"), symbol: "clock", selected: plan.mode == .later) {
+                    ModeButton(title: L("Ask Later"), symbol: "clock", selected: plan.mode == .later) {
                         model.setMode(.later)
                     }
                 }
-                ModeButton(title: L("建立新的工作區"), symbol: "plus", selected: plan.mode == .create) {
+                ModeButton(title: L("New Workspace [create option]"), symbol: "plus", selected: plan.mode == .create) {
                     model.setMode(.create)
                 }
                 if !model.availableWorkspaces.isEmpty {
@@ -1162,7 +1064,7 @@ private struct ModeBar: View {
         if case .existing(let id) = plan.mode { current = Store.shared.workspace(id) }
         // Not using SwiftUI's Menu: on macOS the borderlessButton style drops the custom padding, capsule background, and chevron,
         // so it doesn't line up with the neighboring buttons. Use the same button style instead and pop up the menu manually on press.
-        return ModeButton(title: current.map { L("使用「%@」", $0.name) } ?? L("使用現有的"),
+        return ModeButton(title: current.map { L("Use “%@”", $0.name) } ?? L("Use Existing"),
                           symbol: "square.stack", selected: current != nil, showsChevron: true) {
             let menu = NSMenu()
             for ws in model.availableWorkspaces {
@@ -1216,9 +1118,9 @@ private struct LaterPlaceholder: View {
             Image(systemName: "rectangle.dashed")
                 .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.secondary)
-            Text(L("這個桌面先不設定"))
+            Text(L("Leave this desktop for now"))
                 .font(.system(size: 16, weight: .semibold))
-            Text(L("切到這個桌面時，Perspace 會問你要用哪個工作區。也可以現在就替它建立一個。"))
+            Text(L("When you switch to this desktop, Perspace will ask which workspace to use. You can also create one now."))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -1229,7 +1131,7 @@ private struct LaterPlaceholder: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                    Text(L("建立新的工作區"))
+                    Text(L("New Workspace [create option]"))
                 }
             }
             .buttonStyle(OnboardingPrimaryButtonStyle(colors: Brand.button))
@@ -1241,27 +1143,44 @@ private struct LaterPlaceholder: View {
     }
 }
 
-/// This Mac's real wallpaper and screen aspect ratio, so the desktop thumbnails in onboarding look like the user's own screen
+/// The illustrated desktops' wallpapers (Resources/Wallpapers, rendered by scripts/make-wallpapers.mjs): the website footer's
+/// soft aurora with the Perspace wordmark, each in its own colors. Used instead of the user's own wallpaper, whose file can sit in
+/// a protected folder (Desktop, Documents, iCloud Drive…) where reading it would interrupt the intro with a permission prompt.
+/// Also gives the screen's aspect ratio, so the thumbnails are shaped like the user's screen.
 enum DesktopWallpaper {
-    private static var cache: [String: NSImage?] = [:]
+    static let count = 4
+    private static var thumbnails: [Int: NSImage?] = [:]
 
-    static func image(forDisplayUUID uuid: String) -> NSImage? {
-        let uuid = String(uuid.split(separator: "#").first ?? Substring(uuid)) // Fake screen used in tests
-        if let cached = cache[uuid] { return cached }
+    /// Packaged builds read from the app's Resources/Wallpapers; running directly (swift run, Xcode) reads the project's files
+    static func url(_ variant: Int) -> URL? {
+        let name = "wallpaper-\(variant % count + 1)"
+        if let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Wallpapers") { return url }
+        #if DEBUG
+        // Debug only, so release binaries don't embed the build machine's source path
+        let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let local = project.appendingPathComponent("Resources/Wallpapers/\(name).jpg")
+        if FileManager.default.fileExists(atPath: local.path) { return local }
+        #endif
+        return nil
+    }
+
+    /// A small copy for thumbnails and the onboarding illustrations
+    static func image(variant: Int) -> NSImage? {
+        let key = variant % count
+        if let cached = thumbnails[key] { return cached }
         var image: NSImage?
-        if let screen = SpaceReader.screen(forDisplayUUID: uuid),
-           let url = NSWorkspace.shared.desktopImageURL(for: screen),
-           let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+        if let url = url(key), let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 560,
+                kCGImageSourceThumbnailMaxPixelSize: 1200,
             ]
             if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
             }
         }
-        cache[uuid] = .some(image)
+        thumbnails[key] = .some(image)
         return image
     }
 
@@ -1294,8 +1213,11 @@ private struct MiniDesktop: View {
     static let sampleFolders = ["Desktop", "Documents", "Downloads"]
     private static let corner: CGFloat = 7
 
+    /// Fallback gradient when the illustrated wallpaper is missing
     let wallpaper: [Color]
-    /// The screen's UUID; used to get the real wallpaper and aspect ratio
+    /// Which illustrated wallpaper (DesktopWallpaper) this desktop shows
+    var variant = 0
+    /// The screen's UUID; used for the aspect ratio
     var display: String? = nil
     /// Name, color, icon; nil means this desktop has no workspace yet
     let workspace: (name: String, hex: String, symbol: String)?
@@ -1349,7 +1271,7 @@ private struct MiniDesktop: View {
             } else if showsCreateHint {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                    Text(L("建立工作區")).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    Text(L("New Workspace [create button]")).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
@@ -1369,7 +1291,7 @@ private struct MiniDesktop: View {
 
     @ViewBuilder
     private func wallpaperView(width: CGFloat, height: CGFloat) -> some View {
-        if let display, let image = DesktopWallpaper.image(forDisplayUUID: display) {
+        if let image = DesktopWallpaper.image(variant: variant) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
@@ -1390,20 +1312,25 @@ private struct MiniDesktop: View {
 
 private struct ShortcutsStep: View {
     @ObservedObject var model: OnboardingModel
+    @ObservedObject private var toggle = GlobalShortcut.toggle
+    @ObservedObject private var manager = GlobalShortcut.manager
+    @ObservedObject private var picker = GlobalShortcut.picker
 
     private var tint: Color { Brand.pink }
 
     var body: some View {
         VStack(spacing: 0) {
-            StepHeader(eyebrow: L("最後一步"),
-                       title: L("記住一個快捷鍵就夠了"),
-                       subtitle: L("在任何桌面按 ⌥ Space，叫出或收起這個桌面的工作區。"),
+            StepHeader(eyebrow: L("Last step"),
+                       title: L("Just remember one shortcut"),
+                       subtitle: L("On any desktop, press %@ to show or hide that desktop's workspace.", toggle.display),
                        centered: true)
                 .padding(.bottom, 24)
 
             HStack(spacing: 10) {
-                BigKey(text: "⌥", caption: "option", width: 70, lit: model.hotKeyTried, tint: tint)
-                BigKey(text: "", caption: "space", width: 200, lit: model.hotKeyTried, tint: tint)
+                ForEach(Array(toggle.keycaps.enumerated()), id: \.offset) { _, cap in
+                    BigKey(text: cap.face, caption: cap.caption, width: cap.caption == "space" ? 200 : 70,
+                           lit: model.hotKeyTried, tint: tint)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if model.hotKeyTried {
@@ -1418,38 +1345,59 @@ private struct ShortcutsStep: View {
             .scaleEffect(model.hotKeyTried ? 1.03 : 1)
             .animation(.spring(response: 0.35, dampingFraction: 0.6), value: model.hotKeyTried)
 
-            Text(model.hotKeyTried ? L("就是這樣！之後在任何桌面都能這樣叫出工作區。")
-                 : (BuiltInShortcuts.toggleFailed ? L("⌥ Space 已被其他 App 使用，可以從選單列的圖示叫出工作區。") : L("現在按一下試試看")))
+            Text(model.hotKeyTried ? L("That's it! Do this on any desktop to bring up its workspace.")
+                 : (toggle.registrationFailed ? L("%@ is taken by another app. Pick a combination that works for you.", toggle.display) : L("Try pressing it now")))
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(model.hotKeyTried ? Color.green : (BuiltInShortcuts.toggleFailed ? Color.orange : Color.secondary))
+                .foregroundStyle(model.hotKeyTried ? Color.green : (toggle.registrationFailed ? Color.orange : Color.secondary))
                 .padding(.top, 14)
-                .padding(.bottom, 24)
                 .animation(.easeOut(duration: 0.2), value: model.hotKeyTried)
 
+            // Changing it right here matters most when it clashes with another app that also uses it
+            HStack(spacing: 6) {
+                Text(toggle.registrationFailed ? L("Click to record a new one:") : L("Prefer a different shortcut?"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+                ShortcutRecorder(shortcut: toggle)
+                    .controlSize(.small)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 22)
+
             VStack(alignment: .leading, spacing: 0) {
-                ShortcutLine(keys: "⇧ ⌥ Space", text: L("管理工作區與設定"))
-                Divider().padding(.vertical, 8)
-                if let picker = PickerShortcut.shared.combo?.display {
-                    ShortcutLine(keys: picker, text: L("選擇這個桌面要用的工作區"))
+                if manager.combo != nil {
+                    ShortcutLine(keys: manager.display, text: L("Manage workspaces and settings"))
+                    Divider().padding(.vertical, 8)
+                }
+                if picker.combo != nil {
+                    ShortcutLine(keys: picker.display, text: L("Choose the workspace for this desktop"))
                     Divider().padding(.vertical, 8)
                 }
                 HStack(spacing: 14) {
-                    IconCap(symbol: "menubar.rectangle")
+                    Image(nsImage: StatusMenuController.icon)
+                        .renderingMode(.template)
+                        .frame(width: 30, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.15)))
                         .frame(width: ShortcutLine.slot, alignment: .leading)
-                    Text(L("選單列的資料夾圖示：所有工作區都在這裡"))
+                    Text(L("The Perspace icon in the menu bar: all your workspaces live there"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                Divider().padding(.vertical, 8)
-                HStack(spacing: 14) {
-                    IconCap(symbol: "power")
-                        .frame(width: ShortcutLine.slot, alignment: .leading)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(width: 520)
+            .glassCard()
+            .padding(.bottom, 12)
+
+            // Preferences get their own card: they're switches, not things to memorize
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("登入時自動啟動")).font(.system(size: 12.5, weight: .medium))
+                        Text(L("Open at Login")).font(.system(size: 12.5, weight: .medium))
                         if !model.canUseLoginItem {
-                            Text(L("要先把 Perspace 放到「應用程式」資料夾，這個選項才會生效。"))
+                            Text(L("Move Perspace to the Applications folder first for this option to work."))
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(.tertiary)
                         }
@@ -1463,12 +1411,10 @@ private struct ShortcutsStep: View {
                         .disabled(!model.canUseLoginItem)
                 }
                 Divider().padding(.vertical, 8)
-                HStack(spacing: 14) {
-                    IconCap(symbol: "questionmark.square.dashed")
-                        .frame(width: ShortcutLine.slot, alignment: .leading)
+                HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("切到還沒設定的桌面時，詢問要用哪個工作區")).font(.system(size: 12.5, weight: .medium))
-                        Text(L("關掉的話，那些桌面就保持空白，按 ⌥ Space 時再選。"))
+                        Text(L("Ask which workspace to use on desktops that aren't set up")).font(.system(size: 12.5, weight: .medium))
+                        Text(L("If off, those desktops stay empty until you press %@.", toggle.display))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.tertiary)
                     }
@@ -1537,18 +1483,6 @@ private struct ShortcutLine: View {
     static let slot: CGFloat = 104
 }
 
-/// An icon tile with the same look as KeyCap, so the shortcuts and icons in the left column read as one set
-private struct IconCap: View {
-    let symbol: String
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .medium))
-            .frame(width: 30, height: 22)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color.secondary.opacity(0.15)))
-    }
-}
-
 // MARK: - Shared components
 
 enum OnboardingArt {
@@ -1608,7 +1542,8 @@ enum Brand {
     static let pink = Color(red: 0.92, green: 0.47, blue: 0.57)
     static let peach = Color(red: 1.0, green: 0.80, blue: 0.62)
     static var glow: [Color] { [amber, pink, peach] }
-    static var button: [Color] { [amber, pink] }
+    /// Deeper than the glow colors: white button text on the light amber didn't have enough contrast
+    static var button: [Color] { [Color(red: 0.88, green: 0.52, blue: 0.20), Color(red: 0.84, green: 0.33, blue: 0.47)] }
 }
 
 /// Colorful background glow: the first color at top left, the second at bottom right, the third at top right
@@ -1727,5 +1662,32 @@ struct FlowLayout: Layout {
             rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
         }
         return rows
+    }
+}
+
+/// Fills a panel with a wallpaper. A panel narrower than the wallpaper (a small window) would crop its sides, cutting the
+/// "Perspace" wordmark down to a few huge letters; there the wallpaper fits the width at the bottom instead, over a blurred copy of itself.
+struct WallpaperFill: View {
+    let image: NSImage
+
+    var body: some View {
+        GeometryReader { geo in
+            let imageAspect = image.size.width / max(image.size.height, 1)
+            let panelAspect = geo.size.width / max(geo.size.height, 1)
+            ZStack(alignment: .bottom) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .blur(radius: panelAspect < imageAspect ? 28 : 0)
+                    .clipped()
+                if panelAspect < imageAspect {
+                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                        .frame(width: geo.size.width)
+                        // Fades in from the blurred fill, so there's no visible top edge
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.4)],
+                                             startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
     }
 }
