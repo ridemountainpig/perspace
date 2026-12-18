@@ -35,6 +35,8 @@ final class ChromeState: ObservableObject {
     var selectTab: (UUID, Bool) -> Void = { _, _ in }
     /// Move a folder to another workspace (folder id, workspace id)
     var moveTab: (UUID, UUID) -> Void = { _, _ in }
+    /// Close every temporary folder of the workspace (the divider's 「清除」 ("Clear"))
+    var clearTemporaryTabs: () -> Void = {}
     var showActionMenu: () -> Void = {}
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
@@ -175,6 +177,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.focusPane = { [weak self] in self?.focus($0, makeFirstResponder: true) }
         chrome.selectTab = { [weak self] id, reset in self?.selectTabFromUI(id, resetIfActive: reset) }
         chrome.moveTab = { [weak self] id, workspaceID in self?.moveTab(id, toWorkspace: workspaceID) }
+        chrome.clearTemporaryTabs = { [weak self] in
+            // The right pane's folder may be closed too: save a selection it hasn't saved yet first
+            self?.secondaryModel?.flushSelectionSave()
+            self?.primaryModel.closeTemporaryTabs()
+        }
 
         // Store's $state fires before the value changes, so read the new value on the next run loop pass
         splitSubscription = Store.shared.$state
@@ -469,10 +476,12 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         }?.workspaceID
     }
 
-    /// Sidebar display order: the two folders in a split are grouped together (left pane on top)
+    /// Sidebar display order: the two folders in a split are grouped together (left pane on top), and each group is listed in
+    /// its section (a split pairing a favorite with a temporary folder is stored first but shown among the temporary ones)
     private var sidebarSlots: [[FolderTab]] {
-        BrowserModel.sidebarSlots(primaryModel.tabs, primary: primaryModel.activeTab?.id,
-                                  secondary: primaryModel.workspace?.splitTabID)
+        let slots = BrowserModel.sidebarSlots(primaryModel.tabs, primary: primaryModel.activeTab?.id,
+                                              secondary: primaryModel.workspace?.splitTabID)
+        return slots.enumerated().sorted { (Self.section($0.element), $0.offset) < (Self.section($1.element), $1.offset) }.map(\.element)
     }
 
     /// Cursor over a sidebar folder row (or the split group): upper half drops before it, lower half after.
@@ -1282,7 +1291,7 @@ struct WorkspaceSidebar: View {
             workspaceHeader
             ForEach(keptSlots, id: \.first!.id) { slotRow($0) }
             if !ownSlots.isEmpty {
-                SidebarSectionDivider(canClear: model.workspace?.temporaryTabs.isEmpty == false) { model.closeTemporaryTabs() }
+                SidebarSectionDivider(canClear: model.workspace?.temporaryTabs.isEmpty == false) { chrome.clearTemporaryTabs() }
                     .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -1366,7 +1375,11 @@ struct WorkspaceSidebar: View {
         let focused = self.focused
         var items: [SidebarMenuEntry] = []
         if tab.anchored, tab.currentPath != tab.rootPath {
-            items += [.item(L("Back to “%@”", tab.rootTitle)) { focused.resetTab(tab.id) }, .separator]
+            // Same as the row's ↩: select it first (switching panes if it's in the other one), then go back to its starting point
+            items += [.item(L("Back to “%@”", tab.rootTitle)) {
+                chrome.selectTab(tab.id, true)
+                if !isActive { (chrome.focusedModel ?? model).resetTab(tab.id) }
+            }, .separator]
         }
         if !splitOpen, tab.id != model.activeTab?.id {
             items += [.item(L("Open in Split on the Right")) { chrome.openSplit(tab.id, false) }, .separator]

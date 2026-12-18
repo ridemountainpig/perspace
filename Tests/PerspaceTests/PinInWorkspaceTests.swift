@@ -94,6 +94,15 @@ final class PinInWorkspaceTests: XCTestCase {
         XCTAssertEqual(s.closeTemporaryTabs(in: UUID(), at: now), 0)
     }
 
+    func testClearKeepsEveryFolderReopenablePastTheLimit() {
+        var (s, a) = state()
+        let count = AppState.recentlyClosedLimit + 5
+        s.updateWorkspace(a.id) { ws in ws.tabs += (0..<count).map { FolderTab(path: "/t\($0)") } }
+        XCTAssertEqual(s.closeTemporaryTabs(in: a.id, at: now), count + 3)
+        XCTAssertEqual(s.recentlyClosed.count, count + 3)
+        XCTAssertEqual(s.recentlyClosed.first?.tab.rootPath, "/a", "The top folder comes back first")
+    }
+
     func testPinnedFolderReopensPinned() {
         var (s, a) = state()
         let b = a.tabs[2].id
@@ -103,6 +112,16 @@ final class PinInWorkspaceTests: XCTestCase {
         s.reopenClosedFolder(in: a.id, at: now)
         XCTAssertEqual(tab(s, a.id, "/b")?.kept, true)
         XCTAssertEqual(paths(s, a.id), ["/fav", "/b", "/a", "/c"], "Back among the pinned ones")
+    }
+
+    func testMovedPinnedFolderStaysAmongThePinnedOnes() {
+        var (s, a) = state()
+        var b = Workspace(name: "B")
+        b.tabs = [FolderTab(path: "/fav", pinned: true), FolderTab(path: "/t")]
+        s.workspaces.append(b)
+        s.updateWorkspace(a.id) { $0.setKept(a.tabs[2].id, true) }
+        XCTAssertTrue(s.moveTab(a.tabs[2].id, from: a.id, to: b.id))
+        XCTAssertEqual(paths(s, b.id), ["/fav", "/b", "/t"])
     }
 
     func testReorderKeepsSectionsInOrder() {

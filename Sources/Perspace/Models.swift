@@ -350,7 +350,8 @@ extension AppState {
     /// (pinned favorites aren't closed this way). The workspace's other windows store where they are now,
     /// so they don't jump back to the folder should it be reopened later.
     @discardableResult
-    mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Bool {
+    mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date(),
+                           keeping limit: Int = AppState.recentlyClosedLimit) -> Bool {
         guard let tab = workspaces.first(where: { $0.id == workspaceID })?.tabs.first(where: { $0.id == tabID }),
               !tab.pinned else { return false }
         let places = views.filter { $0.workspaceID == workspaceID }.compactMap { v in
@@ -358,7 +359,7 @@ extension AppState {
         }
         updateWorkspace(workspaceID, view: viewID) { $0.removeTab(tabID) }
         settleViews(of: workspaceID)
-        recordClosed(tab, from: workspaceID, places: places, at: now)
+        recordClosed(tab, from: workspaceID, places: places, at: now, keeping: limit)
         return true
     }
 
@@ -368,16 +369,19 @@ extension AppState {
     mutating func closeTemporaryTabs(in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Int {
         guard let ws = workspaces.first(where: { $0.id == workspaceID }) else { return 0 }
         var closed = 0
-        for tab in ws.temporaryTabs.reversed() where closeTab(tab.id, in: workspaceID, view: viewID, at: now) { closed += 1 }
+        // However many there are, every folder of one Clear stays reopenable (the usual limit applies again at the next close)
+        let limit = max(Self.recentlyClosedLimit, ws.temporaryTabs.count)
+        for tab in ws.temporaryTabs.reversed() where closeTab(tab.id, in: workspaceID, view: viewID, at: now, keeping: limit) { closed += 1 }
         return closed
     }
 
     /// Keeps a closed folder for reopening, newest first, up to recentlyClosedLimit
-    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date()) {
+    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date(),
+                               keeping limit: Int = AppState.recentlyClosedLimit) {
         guard !tab.pinned else { return }
         recentlyClosed.removeAll { $0.id == tab.id }
         recentlyClosed.insert(ClosedFolder(tab: tab, workspaceID: workspaceID, closedAt: FolderTab.stamp(now), viewPositions: places), at: 0)
-        if recentlyClosed.count > Self.recentlyClosedLimit { recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit) }
+        if recentlyClosed.count > limit { recentlyClosed.removeLast(recentlyClosed.count - limit) }
     }
 
     /// Stores each of a workspace's further windows as it now sees the workspace, dropping folders that left it
@@ -485,6 +489,7 @@ extension AppState {
             }
         }
         workspaces[t].tabs.append(tab)
+        workspaces[t].keepPinnedFirst() // A folder pinned in its workspace stays pinned, at the end of the target's pinned ones
         workspaces[t].fixActiveTabs()
         // The target's further windows start where the folder was too, rather than back at its own folder
         for v in views.indices where views[v].workspaceID == targetID {
