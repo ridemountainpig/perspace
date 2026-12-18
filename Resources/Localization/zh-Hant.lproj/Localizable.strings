@@ -78,8 +78,6 @@
 "No results for “%2$@” in “%1$@” and its subfolders" = "在「%@」和子資料夾裡找不到「%@」";
 "This folder is empty" = "這個資料夾是空的";
 "No items match “%@”" = "沒有符合「%@」的項目";
-"Go to Folder" = "前往資料夾";
-"Couldn't find “%@”" = "找不到「%@」";
 "untitled folder" = "未命名資料夾";
 "Calculating…" = "計算中…";
 "(This Folder)" = "（這一層）";
@@ -228,7 +226,6 @@
 "Add selected folder (or current folder) to the workspace" = "把所選資料夾（或目前資料夾）加入工作區";
 "Browsing (same as Finder)" = "瀏覽（和 Finder 相同）";
 "Back/Forward" = "上一頁／下一頁";
-"Go to folder (accepts paths starting with ~/)" = "前往資料夾（可輸入 ~/ 開頭的路徑）";
 "Documents/Desktop/Home" = "文件／桌面／個人專屬";
 "Applications/Utilities" = "應用程式／工具程式";
 "Search this folder (Esc to clear, Return to jump to results)" = "搜尋這個資料夾（Esc 清除，Return 跳到結果）";
@@ -492,3 +489,11 @@
 "Automatically Download and Install Updates" = "自動下載並安裝更新";
 "Check for Updates" = "檢查更新";
 "Check Now" = "立即檢查";
+
+"Copy Current Folder Path" = "拷貝目前資料夾路徑";
+"%ld Paths Copied" = "已拷貝 %ld 個路徑";
+"Click to type a path (⌘L)" = "按一下以輸入路徑（⌘L）";
+"Edit Path" = "編輯路徑";
+"Type a path in the path bar (Tab to autocomplete)" = "在路徑列輸入路徑（按 Tab 自動完成）";
+"Paste a copied path to go there (a file opens with it selected)" = "貼上拷貝的路徑直接前往（檔案會打開所在資料夾並選取）";
+"Path" = "路徑";

@@ -77,8 +77,6 @@
 "No results for “%2$@” in “%1$@” and its subfolders" = "在“%@”及其子文件夹中找不到“%@”";
 "This folder is empty" = "这个文件夹是空的";
 "No items match “%@”" = "没有符合“%@”的项目";
-"Go to Folder" = "前往文件夹";
-"Couldn't find “%@”" = "找不到“%@”";
 "untitled folder" = "未命名文件夹";
 "Calculating…" = "正在计算…";
 "(This Folder)" = "（这一层）";
@@ -227,7 +225,6 @@
 "Add selected folder (or current folder) to the workspace" = "将所选文件夹（或当前文件夹）添加到工作区";
 "Browsing (same as Finder)" = "浏览（与访达相同）";
 "Back/Forward" = "上一页／下一页";
-"Go to folder (accepts paths starting with ~/)" = "前往文件夹（可输入以 ~/ 开头的路径）";
 "Documents/Desktop/Home" = "文稿／桌面／个人";
 "Applications/Utilities" = "应用程序／实用工具";
 "Search this folder (Esc to clear, Return to jump to results)" = "搜索这个文件夹（Esc 清除，Return 跳到结果）";
@@ -491,3 +488,11 @@
 "Automatically Download and Install Updates" = "自动下载并安装更新";
 "Check for Updates" = "检查更新";
 "Check Now" = "立即检查";
+
+"Copy Current Folder Path" = "拷贝当前文件夹路径";
+"%ld Paths Copied" = "已拷贝 %ld 个路径";
+"Click to type a path (⌘L)" = "点按以输入路径（⌘L）";
+"Edit Path" = "编辑路径";
+"Type a path in the path bar (Tab to autocomplete)" = "在路径栏输入路径（按 Tab 自动补全）";
+"Paste a copied path to go there (a file opens with it selected)" = "粘贴拷贝的路径直接前往（文件会打开所在文件夹并选中）";
+"Path" = "路径";
