@@ -482,7 +482,10 @@
 "After 1 day" = "超過 1 天";
 "After %ld days" = "超過 %ld 天";
 "Close Unused Folders Automatically" = "自動關閉沒在用的資料夾";
-"Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "常用資料夾和正在顯示的資料夾不會被關閉。關掉的可以按 ⇧⌘T 或從「工作區 › 最近關閉的資料夾」打開回來。";
+"Favorites, folders pinned in the workspace, and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "常用資料夾、固定在工作區的資料夾和正在顯示的資料夾不會被關閉。關掉的可以按 ⇧⌘T 或從「工作區 › 最近關閉的資料夾」打開回來。";
+"Pin in This Workspace" = "固定在這個工作區";
+"Unpin from This Workspace" = "從這個工作區取消固定";
+"Close the folders that aren't pinned in this workspace (⇧⌘T reopens them)" = "關閉沒有固定在這個工作區的資料夾（⇧⌘T 可以打開回來）";
 "Reopen the last closed folder" = "重新打開剛關閉的資料夾";
 "Install Version %@…" = "安裝新版本 %@…";
 "Check for Updates…" = "檢查更新…";

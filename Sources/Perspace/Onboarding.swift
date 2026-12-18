@@ -343,6 +343,7 @@ final class OnboardingModel: ObservableObject {
             return FolderTab(path: path)
         }
         ws.tabs = ws.tabs.filter(\.pinned) + own
+        ws.keepPinnedFirst() // A folder pinned in the workspace stays above the temporary ones
         let ids = Set(ws.tabs.map(\.id))
         if ws.activeTabID.map({ !ids.contains($0) }) ?? true { ws.activeTabID = ws.tabs.first?.id }
         if let split = ws.splitTabID, !ids.contains(split) || split == ws.activeTabID { ws.splitTabID = nil }

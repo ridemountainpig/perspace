@@ -813,7 +813,7 @@ struct SettingsDetail: View {
                         options: FolderPicker.OtherMode.allCases.map { ($0, $0.title) })
                 }
                 SettingsRow(title: L("Close Unused Folders Automatically"),
-                            subtitle: L("Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders.")) {
+                            subtitle: L("Favorites, folders pinned in the workspace, and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders.")) {
                     SettingsMenuPicker(title: L("Close Unused Folders Automatically"), selection: Binding(
                         get: { store.state.autoCloseHours ?? 0 },
                         set: { store.setAutoCloseHours($0) }),

@@ -481,7 +481,10 @@
 "After 1 day" = "1 日後";
 "After %ld days" = "%ld 日後";
 "Close Unused Folders Automatically" = "使っていないフォルダを自動で閉じる";
-"Favorites and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "よく使うフォルダと表示中のフォルダは閉じられません。閉じたフォルダは ⇧⌘T か「ワークスペース › 最近閉じたフォルダ」から開き直せます。";
+"Favorites, folders pinned in the workspace, and folders on screen are never closed. Bring a closed folder back with ⇧⌘T or Workspace › Recently Closed Folders." = "よく使うフォルダ、ワークスペースに固定したフォルダ、表示中のフォルダは閉じられません。閉じたフォルダは ⇧⌘T か「ワークスペース › 最近閉じたフォルダ」から開き直せます。";
+"Pin in This Workspace" = "このワークスペースに固定";
+"Unpin from This Workspace" = "このワークスペースへの固定を解除";
+"Close the folders that aren't pinned in this workspace (⇧⌘T reopens them)" = "このワークスペースに固定していないフォルダを閉じます（⇧⌘T で開き直せます）";
 "Reopen the last closed folder" = "最後に閉じたフォルダを開き直す";
 "Install Version %@…" = "バージョン %@ をインストール…";
 "Check for Updates…" = "アップデートを確認…";
