@@ -1178,22 +1178,31 @@ struct FavoriteRow: View {
         .buttonStyle(.plain)
         .help(L("Change the icon shown in the sidebar"))
         .popover(isPresented: $picking, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 10) {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 4), count: 6), spacing: 4) {
-                    ForEach(FolderSymbol.choices, id: \.self) { name in
-                        SymbolSwatch(name: name, selected: name == symbol, tint: .accentColor) {
-                            store.setFavoriteSymbol(name, for: path)
-                            picking = false
-                        }
-                    }
-                }
-                Button(L("Use Default Icon")) {
-                    store.setFavoriteSymbol(nil, for: path)
-                    picking = false
-                }
-                .disabled(custom == nil)
+            FolderSymbolGrid(selected: symbol, canReset: custom != nil) { name in
+                store.setFavoriteSymbol(name, for: path)
+                picking = false
             }
-            .padding(12)
         }
+    }
+}
+
+/// Icon choices for a folder (a favorite in settings, or a workspace's folder in the sidebar); picking nil means the default icon
+struct FolderSymbolGrid: View {
+    let selected: String?
+    let canReset: Bool
+    var tint: Color = .accentColor
+    let onPick: (String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 4), count: 6), spacing: 4) {
+                ForEach(FolderSymbol.choices, id: \.self) { name in
+                    SymbolSwatch(name: name, selected: name == selected, tint: tint) { onPick(name) }
+                }
+            }
+            Button(L("Use Default Icon")) { onPick(nil) }
+                .disabled(!canReset)
+        }
+        .padding(12)
     }
 }

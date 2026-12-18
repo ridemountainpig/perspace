@@ -1208,6 +1208,16 @@ final class BrowserModel: ObservableObject {
         }
     }
 
+    /// Names a folder in the sidebar; nil or empty goes back to the folder's own name
+    func renameTab(_ id: UUID, to name: String?) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setCustomName(id, name) }
+    }
+
+    /// Picks a folder's sidebar icon; nil goes back to the folder's own icon
+    func setTabSymbol(_ id: UUID, _ symbol: String?) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setSymbol(id, symbol) }
+    }
+
     /// Arc's "Clear": closes every temporary folder of the workspace (⇧⌘T brings them back)
     func closeTemporaryTabs() {
         flushSelectionSave()
