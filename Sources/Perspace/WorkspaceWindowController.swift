@@ -715,7 +715,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
     @objc func sfReveal(_ sender: Any?) { content.revealSelection() }
     @objc func sfCopyPath(_ sender: Any?) { content.copySelectionPaths() }
-    @objc func sfGoToFolder(_ sender: Any?) { content.goToFolderPrompt() }
+    @objc func sfGoToFolder(_ sender: Any?) { content.beginPathEditing() }
+    /// ⇧⌘C: the current folder's path, whatever is selected (like Arc's Copy URL)
+    @objc func sfCopyFolderPath(_ sender: Any?) {
+        if let url = model.currentURL { model.copyPaths([url]) }
+    }
     @objc func sfBiggerIcons(_ sender: Any?) { model.iconSize = min(160, model.iconSize + 16) }
     @objc func sfSmallerIcons(_ sender: Any?) { model.iconSize = max(32, model.iconSize - 16) }
     @objc func sfShortcuts(_ sender: Any?) {
@@ -752,7 +756,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfExtract(_:)):
             let urls = content.targetURLs()
             return !urls.isEmpty && urls.allSatisfy(FileOperationCenter.isArchive)
-        case #selector(sfPaste(_:)), #selector(sfPasteMove(_:)): return content.canPaste
+        case #selector(sfPasteMove(_:)): return content.canPaste
+        // ⌘V also goes to a path copied as text
+        case #selector(sfPaste(_:)): return content.canPaste || PathInput.pastedPath() != nil
         case #selector(sfGetInfo(_:)): return hasFolder
         case #selector(sfToggleStatusBar(_:)):
             item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")
@@ -787,8 +793,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             guard let tab = model.activeTab else { return false }
             item.title = L("Back to “%@”", tab.title)
             return tab.currentPath != tab.rootPath
-        case #selector(sfAddAsFolder(_:)), #selector(sfCopyPath(_:)), #selector(sfGoToFolder(_:)):
+        case #selector(sfAddAsFolder(_:)), #selector(sfCopyPath(_:)), #selector(sfCopyFolderPath(_:)):
             return hasFolder
+        // Typing a path also gets out of a folder that has gone missing
+        case #selector(sfGoToFolder(_:)): return model.activeTab != nil
         case #selector(sfDuplicate(_:)), #selector(sfReveal(_:)):
             return hasSelection && hasFolder
         case #selector(sfBiggerIcons(_:)): return model.viewMode == .icons && model.iconSize < 160
