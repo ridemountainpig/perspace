@@ -24,15 +24,17 @@ If you split your work across desktops (one for a project, one for design, one f
 
 ## Features
 
-- **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look.
+- **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look. Move a folder tab to another workspace from its right-click menu or by dragging it onto that workspace.
 - **Remembered across restarts.** Bring up a desktop's workspace and its tabs and scroll positions are as you left them. Nothing to reassign. (Turn on “Open the Workspace When Switching to Its Desktop” in Settings to have it open by itself.)
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
+- **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
 - **Localized** in English, Traditional Chinese, Simplified Chinese, and Japanese.
 
 ## Requirements
 
+- A Mac with Apple silicon (release builds are arm64 only)
 - macOS 13 Ventura or later
 - To build: Xcode 15+ or the Command Line Tools (Swift 5.9+)
 
@@ -45,7 +47,7 @@ Grab the latest `Perspace-x.y.z.dmg` from [Releases](https://github.com/ridemoun
 From then on Perspace updates itself: it checks GitHub once a day, and **Check for Updates…** in the menu bar checks right away.
 
 > [!NOTE]
-> If the build is not notarized, macOS will refuse to open it the first time. Right-click the app and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/Perspace.app`.
+> Release builds are signed with a Developer ID and notarized by Apple, so macOS opens them without any Gatekeeper warning.
 
 ### Build from source
 
@@ -63,7 +65,7 @@ For a quick try without packaging, run `swift run` (quit with Ctrl-C). **Open at
 
 1. After launch, the Perspace icon appears in the menu bar.
 2. On any desktop, choose **New Workspace…** from the menu bar and give it a name (for example, *Development*). It is bound to the current desktop and starts with your favorite folders pinned at the top of the sidebar; they are shared by every workspace, and each workspace remembers where you browsed to in them.
-3. Press <kbd>⌘</kbd> <kbd>T</kbd> (or **+** in the sidebar) to open a new folder tab at Downloads and browse from there, or drag folders from Finder onto the sidebar. Right-click a folder and choose **Pin to Favorites** to pin it in every workspace.
+3. Press <kbd>⌘</kbd> <kbd>T</kbd> (or **+** in the sidebar) to open a new folder tab at Downloads and browse from there, or drag folders from Finder onto the sidebar. Right-click a folder and choose **Add to Favorite Folders** to pin it in every workspace.
 4. When you switch to another desktop, Perspace asks which workspace it should use. Pick one, create one, or choose **Don't Ask Again**. A workspace can be on several desktops at once (say, one on each display): they share its folders, and each window keeps its own place.
 5. Turn on **Open at Login** in the last step of the welcome tour, or later under **Manage Workspaces & Settings…** › **General Settings**.
 
@@ -79,9 +81,10 @@ The first three work from any app and can be changed under **Keyboard Shortcuts*
 | Choose a workspace for this desktop | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | Edit workspaces and settings | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | Back / Forward / Enclosing folder | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
+| New folder tab / reopen closed folder | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
 | Next / previous folder in the workspace | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
 | Jump to folder 1–9 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
-| Filter the current folder | <kbd>⌘</kbd> <kbd>F</kbd> |
+| Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | Undo / Redo file actions | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
 | AirDrop the selection | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
