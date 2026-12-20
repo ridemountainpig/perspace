@@ -16,10 +16,6 @@
 
 **Perspace** gives every macOS desktop (Space) its own folder workspace. Instead of juggling Finder windows that jump between desktops, each desktop gets one window with the folders that piece of work needs — and it comes back exactly where it was after a restart.
 
-## Watch the intro
-
-The animation Perspace plays the first time you open it. Every desktop gets its own folders, switching desktops brings your work along, a restart puts everything back, and ⌥ Space shows or hides the workspace on any desktop.
-
 https://github.com/user-attachments/assets/c02ce86e-7182-4502-aed6-fc7a951901ac
 
 ## Why
