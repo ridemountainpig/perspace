@@ -24,12 +24,15 @@ enum PathInput {
         }
         var forms: [String]
         if s.lowercased().hasPrefix("file://") {
+            // Only this Mac: file://server/share is another machine's /share
+            func isLocal(_ host: String?) -> Bool { host.map { $0.isEmpty || $0.lowercased() == "localhost" } ?? true }
             if let url = URL(string: s), url.isFileURL {
+                guard isLocal(url.host) else { return [] }
                 forms = [url.path]
             } else {
                 // Not a valid URL (e.g. contains raw spaces): drop the scheme and host by hand
                 var rest = String(s.dropFirst("file://".count))
-                guard let slash = rest.firstIndex(of: "/") else { return [] }
+                guard let slash = rest.firstIndex(of: "/"), isLocal(String(rest[..<slash])) else { return [] }
                 rest = String(rest[slash...])
                 forms = [rest.removingPercentEncoding ?? rest]
             }

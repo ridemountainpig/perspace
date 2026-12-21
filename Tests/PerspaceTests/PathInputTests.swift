@@ -25,6 +25,8 @@ final class PathInputTests: XCTestCase {
         XCTAssertEqual(PathInput.parse("file://localhost/tmp/a.txt"), "/tmp/a.txt")
         XCTAssertEqual(PathInput.parse("file:///Users/me/My Folder"), "/Users/me/My Folder", "Raw spaces aren't a valid URL but are still accepted")
         XCTAssertEqual(PathInput.parse("FILE:///tmp"), "/tmp")
+        XCTAssertNil(PathInput.parse("file://server/share/dir"), "Another machine's path isn't a local one")
+        XCTAssertNil(PathInput.parse("file://server/share/My Folder"))
     }
 
     func testShellEscaped() {
