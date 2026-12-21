@@ -205,8 +205,11 @@ final class Store: ObservableObject {
     func pinTab(_ tabID: UUID, in workspaceID: UUID, view: UUID? = nil) {
         update { s in
             // Already a favorite: syncPinned would keep the existing pinned tab and drop this one with its history
-            guard let path = s.workspace(workspaceID, view: view)?.tabs.first(where: { $0.id == tabID })?.currentPath,
-                  !s.favoriteFolders.contains(path) else { return }
+            guard let tab = s.workspace(workspaceID, view: view)?.tabs.first(where: { $0.id == tabID }),
+                  !s.favoriteFolders.contains(tab.currentPath) else { return }
+            let path = tab.currentPath
+            // The icon picked for it in the sidebar becomes the favorite's icon (its custom name is dropped: a favorite is named after its folder)
+            if let symbol = tab.symbol, s.favoriteSymbols[path] == nil { s.favoriteSymbols[path] = symbol }
             s.updateWorkspace(workspaceID, view: view) { ws in
                 guard let t = ws.tabs.firstIndex(where: { $0.id == tabID }) else { return }
                 ws.tabs[t].rootPath = path
