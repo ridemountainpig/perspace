@@ -1163,7 +1163,9 @@ extension FileContentViewController: NSMenuDelegate {
             menu.addItem(paste)
             // Existence isn't checked here (a slow volume would hold up the menu); going there beeps if it's gone
             if model.activeTab != nil, let text = PathInput.pastedPathText(), let path = PathInput.parse(text) {
-                let title = L("Go to “%@”", FolderPicker.displayName(path))
+                // The plain last component, not the localized display name: looking that up can block on a slow volume too
+                let name = (path as NSString).lastPathComponent
+                let title = L("Go to “%@”", name.isEmpty ? "/" : name)
                 let go = NSMenuItem(title: title, action: #selector(menuGoToPastedPath), keyEquivalent: "")
                 go.target = self
                 go.representedObject = text
