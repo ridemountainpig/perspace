@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Shortcuts match Finder's wherever possible
         menu(L("File")) { m in
             add(m, L("New Folder"), #selector(W.sfNewFolder(_:)), "n", [.command, .shift])
+            add(m, L("New Folder with Selection"), #selector(W.sfNewFolderWithSelection(_:)), "n", [.command, .control])
             m.addItem(.separator())
             add(m, L("Open"), #selector(W.sfOpenSelection(_:)), "o")
             add(m, L("Get Info"), #selector(W.sfGetInfo(_:)), "i")

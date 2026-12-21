@@ -204,6 +204,60 @@ final class FileOperationTests: XCTestCase {
         XCTAssertThrowsError(try center.createFolder(folder), "Fails if it already exists instead of overwriting")
     }
 
+    func testNewFolderWithSelectionUndoesInOneStep() throws {
+        try Data("other".utf8).write(to: src.appendingPathComponent("b.txt"))
+        let folder = src.appendingPathComponent("New Folder With Items")
+        let moved = center.createFolder(folder, moving: [src.appendingPathComponent("a.txt"), src.appendingPathComponent("folder")])
+        XCTAssertEqual(moved?.map(\.lastPathComponent), ["a.txt", "folder"])
+        XCTAssertEqual(text(folder.appendingPathComponent("a.txt")), "hello")
+        XCTAssertTrue(exists(folder.appendingPathComponent("folder/inner.txt")))
+        XCTAssertFalse(exists(src.appendingPathComponent("a.txt")))
+        XCTAssertTrue(exists(src.appendingPathComponent("b.txt")), "Items that weren't selected stay put")
+
+        center.undoManager.undo()
+        XCTAssertEqual(text(src.appendingPathComponent("a.txt")), "hello")
+        XCTAssertTrue(exists(src.appendingPathComponent("folder/inner.txt")))
+        XCTAssertFalse(exists(folder), "One undo also removes the folder")
+        XCTAssertFalse(center.undoManager.canUndo)
+
+        center.undoManager.redo()
+        XCTAssertEqual(text(folder.appendingPathComponent("a.txt")), "hello")
+        XCTAssertFalse(exists(src.appendingPathComponent("a.txt")))
+    }
+
+    /// Naming the folder right after it's made is part of the same step
+    func testNamingTheNewFolderIsFoldedIntoItsUndo() throws {
+        let folder = src.appendingPathComponent("New Folder With Items"), named = src.appendingPathComponent("Notes")
+        center.createFolder(folder, moving: [src.appendingPathComponent("a.txt")])
+        try center.rename(folder, to: named)
+        XCTAssertEqual(text(named.appendingPathComponent("a.txt")), "hello")
+
+        center.undoManager.undo()
+        XCTAssertEqual(text(src.appendingPathComponent("a.txt")), "hello")
+        XCTAssertFalse(exists(named))
+        XCTAssertFalse(exists(folder))
+        XCTAssertFalse(center.undoManager.canUndo)
+
+        center.undoManager.redo()
+        XCTAssertEqual(text(named.appendingPathComponent("a.txt")), "hello", "Redo brings back the named folder")
+
+        // A later rename is a step of its own again
+        let renamed = src.appendingPathComponent("Archive")
+        try center.rename(named, to: renamed)
+        center.undoManager.undo()
+        XCTAssertTrue(exists(named.appendingPathComponent("a.txt")))
+        XCTAssertFalse(exists(renamed))
+    }
+
+    func testNewFolderWithSelectionKeepsFolderThatGotOtherItems() throws {
+        let folder = src.appendingPathComponent("New Folder With Items")
+        center.createFolder(folder, moving: [src.appendingPathComponent("a.txt")])
+        try Data("new".utf8).write(to: folder.appendingPathComponent("added later.txt"))
+        center.undoManager.undo()
+        XCTAssertEqual(text(src.appendingPathComponent("a.txt")), "hello")
+        XCTAssertEqual(text(folder.appendingPathComponent("added later.txt")), "new", "Undo never deletes what it didn't move")
+    }
+
     func testCompressAndExtract() throws {
         let zipped = expectation(description: "compress")
         var archive: URL?

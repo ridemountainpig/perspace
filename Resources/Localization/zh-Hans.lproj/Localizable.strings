@@ -491,3 +491,8 @@
 "Automatically Download and Install Updates" = "自动下载并安装更新";
 "Check for Updates" = "检查更新";
 "Check Now" = "立即检查";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "用所选项目新建文件夹";
+"New Folder With Items" = "包含项目的新建文件夹";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "用所选项目新建文件夹（⌘Z 一次即可放回原处）";

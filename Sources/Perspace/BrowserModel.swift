@@ -1337,10 +1337,31 @@ final class BrowserModel: ObservableObject {
 
     /// Creates a folder, selects it once loaded, and calls completion (used to start renaming next)
     func createFolder(named name: String, then completion: ((URL) -> Void)? = nil) {
+        makeFolder(named: name, then: completion) { try FileOperationCenter.shared.createFolder($0); return true }
+    }
+
+    /// New Folder with Selection works only on items directly in the current folder
+    /// (not on results from subfolders), so the folder goes where they all are
+    func canCreateFolder(with urls: [URL]) -> Bool {
+        guard let dir = currentURL?.standardizedFileURL, missingPath == nil, !urls.isEmpty else { return false }
+        return urls.allSatisfy { $0.standardizedFileURL.deletingLastPathComponent().path == dir.path }
+    }
+
+    /// New Folder with Selection (⌃⌘N, same as Finder): makes a folder, moves the items into it,
+    /// selects the folder once loaded and calls completion (used to start renaming next). One ⌘Z undoes it all.
+    func createFolder(with urls: [URL], then completion: ((URL) -> Void)? = nil) {
+        guard canCreateFolder(with: urls) else { return }
+        makeFolder(named: L("New Folder With Items"), then: completion) {
+            FileOperationCenter.shared.createFolder($0, moving: urls) != nil
+        }
+    }
+
+    /// create returns false when it already reported why nothing was made
+    private func makeFolder(named name: String, then completion: ((URL) -> Void)?, create: (URL) throws -> Bool) {
         guard let dir = currentURL else { return }
         let target = Self.uniqueDestination(for: name, in: dir)
         do {
-            try FileOperationCenter.shared.createFolder(target)
+            guard try create(target) else { reload(); return }
             // A filter that hides the new folder would leave it invisible and skip the rename that follows: clear it
             let q = filter.trimmingCharacters(in: .whitespaces)
             if !q.isEmpty, isDeepSearch || !target.lastPathComponent.localizedCaseInsensitiveContains(q) { filter = "" }

@@ -460,6 +460,12 @@ final class FileOperationCenter: ObservableObject {
     func rename(_ url: URL, to target: URL) throws -> URL {
         try FileManager.default.moveItem(at: url, to: target)
         FolderSizer.shared.invalidate(url)
+        // Naming the folder New Folder with Selection just made is part of that step: one ⌘Z still puts everything back
+        if let folder = namingFolder, folder.url.path == url.standardizedFileURL.path {
+            namingFolder = nil
+            folder.url = target.standardizedFileURL
+            return target
+        }
         registerRenameUndo(from: url, to: target)
         return target
     }
@@ -474,9 +480,123 @@ final class FileOperationCenter: ObservableObject {
         }
     }
 
+    // MARK: - New Folder with Selection
+
+    /// Where a New Folder with Selection folder is now: renaming it right after it's made moves it,
+    /// and its undo and redo must follow
+    private final class FolderRef {
+        var url: URL
+        init(_ url: URL) { self.url = url }
+    }
+
+    /// The folder New Folder with Selection just made, until it's named or another action is registered
+    /// (only while its step is the last one can a rename be folded into it)
+    private var namingFolder: FolderRef?
+
+    /// New Folder with Selection: creates folder and moves the items (all in folder's parent) into it, as one undo step.
+    /// Within one folder a move is just a rename on the same volume, so this completes synchronously.
+    /// Returns the items' new locations, or nil if nothing was moved (then no folder is left behind).
+    @discardableResult
+    func createFolder(_ folder: URL, moving items: [URL]) -> [URL]? {
+        let ref = FolderRef(folder.standardizedFileURL)
+        let names = items.map { $0.standardizedFileURL.lastPathComponent }
+        let moved: [String]
+        do {
+            moved = try gather(names, into: ref.url)
+        } catch {
+            Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
+            return nil
+        }
+        guard !moved.isEmpty else {
+            removeIfEmpty(ref.url)
+            return nil
+        }
+        registerGatherUndo(ref, names: moved)
+        namingFolder = ref
+        return moved.map { ref.url.appendingPathComponent($0) }
+    }
+
+    private func registerGatherUndo(_ folder: FolderRef, names: [String]) {
+        let name = L("New Folder with Selection")
+        registerUndo(name) { center in
+            let back = center.scatter(names, from: folder.url)
+            center.registerUndo(name) { c in
+                do {
+                    let moved = try c.gather(back, into: folder.url)
+                    if moved.isEmpty {
+                        c.removeIfEmpty(folder.url)
+                    } else {
+                        c.registerGatherUndo(folder, names: moved)
+                    }
+                } catch {
+                    Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// Creates folder (unless it's already there) and moves the named items from its parent into it. Returns the names moved.
+    private func gather(_ names: [String], into folder: URL) throws -> [String] {
+        let fm = FileManager.default
+        let parent = folder.deletingLastPathComponent()
+        var isDir: ObjCBool = false
+        if !fm.fileExists(atPath: folder.path, isDirectory: &isDir) || !isDir.boolValue {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        var moved: [String] = []
+        var failures: [String] = []
+        for name in names {
+            do {
+                try fm.moveItem(at: parent.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+                moved.append(name)
+            } catch {
+                failures.append(L("%@: %@", name, error.localizedDescription))
+            }
+        }
+        FolderSizer.shared.invalidate(parent)
+        FolderSizer.shared.invalidate(folder)
+        if !failures.isEmpty { Prompt.info(L("Some items couldn't be moved"), message: failures.joined(separator: "\n")) }
+        return moved
+    }
+
+    /// Moves the named items from folder back to its parent, then removes folder if that left it empty.
+    /// An item whose old place has been taken stays in folder (and so does folder). Returns the names moved back.
+    private func scatter(_ names: [String], from folder: URL) -> [String] {
+        let fm = FileManager.default
+        let parent = folder.deletingLastPathComponent()
+        var back: [String] = []
+        var failures: [String] = []
+        for name in names {
+            let original = parent.appendingPathComponent(name)
+            if fm.fileExists(atPath: original.path) {
+                failures.append(L("“%@”: an item with the same name already exists in the original location", name))
+                continue
+            }
+            do {
+                try fm.moveItem(at: folder.appendingPathComponent(name), to: original)
+                back.append(name)
+            } catch {
+                failures.append(L("%@: %@", name, error.localizedDescription))
+            }
+        }
+        removeIfEmpty(folder)
+        FolderSizer.shared.invalidate(parent)
+        if !failures.isEmpty { Prompt.info(L("Some items couldn't be put back"), message: failures.joined(separator: "\n")) }
+        return back
+    }
+
+    /// Finder may have left a .DS_Store behind; anything else means the folder is in use, so it stays
+    private func removeIfEmpty(_ folder: URL) {
+        guard let left = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
+              left.allSatisfy({ $0 == ".DS_Store" }) else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     // MARK: - Undo
 
     private func registerUndo(_ name: String, _ handler: @escaping (FileOperationCenter) -> Void) {
+        // Any new step (or an undo or redo, which registers its opposite) ends the chance to fold a rename into New Folder with Selection
+        namingFolder = nil
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self, handler: handler)
         undoManager.setActionName(name)

@@ -492,3 +492,8 @@
 "Automatically Download and Install Updates" = "自動下載並安裝更新";
 "Check for Updates" = "檢查更新";
 "Check Now" = "立即檢查";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "用選取的項目新增資料夾";
+"New Folder With Items" = "含有項目的新資料夾";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "用選取的項目新增資料夾（⌘Z 一次就放回原位）";

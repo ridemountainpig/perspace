@@ -655,6 +655,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfGoUp(_ sender: Any?) { model.goUp() }
     @objc func sfOpenSelection(_ sender: Any?) { content.openSelection() }
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
+    @objc func sfNewFolderWithSelection(_ sender: Any?) { content.newFolderWithSelection() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfPasteMove(_ sender: Any?) { content.pasteFiles(move: true) }
@@ -746,6 +747,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
+        case #selector(sfNewFolderWithSelection(_:)): return content.canNewFolderWithSelection
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
         case #selector(sfShare(_:)): return hasFolder
         case #selector(sfCompress(_:)): return hasSelection
