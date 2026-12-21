@@ -831,6 +831,14 @@ final class WorkspaceWindow: NSWindow {
             if mods.contains(.shift) { controller.sfPreviousFolder(nil) } else { controller.sfNextFolder(nil) }
             return true
         }
+        // ⌘L edits the path, as in a browser's address bar. Handled here rather than by a hidden menu item:
+        // hidden menu items don't take part in key equivalent matching.
+        if event.type == .keyDown, mods.intersection([.command, .option, .control, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "l",
+           let controller = windowController as? WorkspaceWindowController, controller.model.activeTab != nil {
+            controller.sfGoToFolder(nil)
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 }
