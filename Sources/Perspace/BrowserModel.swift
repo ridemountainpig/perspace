@@ -1126,7 +1126,8 @@ final class BrowserModel: ObservableObject {
     /// shell-escaped paths (see PathInput); if it points to a file, opens its containing folder and selects it
     func goTo(path raw: String) -> Bool {
         var isDir: ObjCBool = false
-        guard let path = PathInput.parse(raw), FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return false }
+        guard activeTab != nil, let path = PathInput.existingPath(in: raw),
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return false }
         let url = URL(fileURLWithPath: path)
         if isDir.boolValue {
             navigate(to: url)

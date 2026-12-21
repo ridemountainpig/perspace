@@ -758,7 +758,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             return !urls.isEmpty && urls.allSatisfy(FileOperationCenter.isArchive)
         case #selector(sfPasteMove(_:)): return content.canPaste
         // ⌘V also goes to a path copied as text
-        case #selector(sfPaste(_:)): return content.canPaste || PathInput.pastedPath() != nil
+        // (only whether the text looks like a path: checking that it exists could stall on a slow volume)
+        case #selector(sfPaste(_:)): return content.canPaste || (model.activeTab != nil && PathInput.pastedPathText() != nil)
         case #selector(sfGetInfo(_:)): return hasFolder
         case #selector(sfToggleStatusBar(_:)):
             item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")

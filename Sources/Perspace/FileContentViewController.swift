@@ -840,8 +840,8 @@ final class FileContentViewController: NSViewController {
         if !urls.isEmpty {
             guard let dir = model.currentURL else { return }
             model.transfer(urls, into: dir, copy: !move)
-        } else if !move, let path = PathInput.pastedPath() {
-            _ = model.goTo(path: path)
+        } else if !move, let text = PathInput.pastedPathText() {
+            if !model.goTo(path: text) { NSSound.beep() }
         }
     }
 
@@ -1161,11 +1161,12 @@ extension FileContentViewController: NSMenuDelegate {
             let paste = item(L("Paste Item"), #selector(menuPaste), symbol: "doc.on.clipboard")
             paste.isEnabled = canPaste
             menu.addItem(paste)
-            if let path = PathInput.pastedPath() {
+            // Existence isn't checked here (a slow volume would hold up the menu); going there beeps if it's gone
+            if model.activeTab != nil, let text = PathInput.pastedPathText(), let path = PathInput.parse(text) {
                 let title = L("Go to “%@”", FolderPicker.displayName(path))
                 let go = NSMenuItem(title: title, action: #selector(menuGoToPastedPath), keyEquivalent: "")
                 go.target = self
-                go.representedObject = path
+                go.representedObject = text
                 go.image = NSImage(systemSymbolName: "arrow.right.circle", accessibilityDescription: nil)
                 go.toolTip = (path as NSString).abbreviatingWithTildeInPath
                 menu.addItem(go)
@@ -1308,7 +1309,7 @@ extension FileContentViewController: NSMenuDelegate {
     @objc private func menuNoop(_ sender: Any?) {}
     @objc private func menuPaste(_ sender: Any?) { pasteFiles() }
     @objc private func menuGoToPastedPath(_ sender: Any?) {
-        if let path = (sender as? NSMenuItem)?.representedObject as? String { _ = model.goTo(path: path) }
+        if let text = (sender as? NSMenuItem)?.representedObject as? String, !model.goTo(path: text) { NSSound.beep() }
     }
     @objc private func menuOpenInFinder(_ sender: Any?) { model.openCurrentInFinder() }
     @objc private func menuOpenInTerminal(_ sender: Any?) { model.openInTerminal(urls(sender).first) }
@@ -1437,11 +1438,13 @@ struct ContentHeader: View {
                 Breadcrumb(model: model)
                     .padding(.leading, 4)
                     .layoutPriority(1)
-                if let notice = model.copiedNotice {
-                    CopiedNotice(text: notice)
-                        .padding(.leading, 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
+            }
+            if let notice = model.copiedNotice {
+                CopiedNotice(text: notice)
+                    .padding(.leading, 6)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if !model.isEditingPath {
                 WindowDragArea().frame(minWidth: 12, maxWidth: .infinity)
             }
             if !model.filter.isEmpty {

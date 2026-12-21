@@ -9,31 +9,47 @@ enum PathInput {
         ("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’"), ("`", "`"), ("「", "」"),
     ]
 
-    /// The absolute, standardized path the text names, or nil if it doesn't look like a path.
+    /// The absolute, standardized paths the text could name, most literal first, or none if it doesn't look like a path.
+    /// A text with backslashes yields both the literal path and its shell-unescaped form (`My\ Folder` → `My Folder`),
+    /// since a backslash is also a legal character in a macOS file name.
     /// Doesn't touch the file system (except to expand `~user`).
-    static func parse(_ raw: String) -> String? {
+    static func candidates(_ raw: String) -> [String] {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         // A paragraph of text is not a path, even if its first line is one
-        guard !s.isEmpty, !s.contains(where: \.isNewline) else { return nil }
+        guard !s.isEmpty, !s.contains(where: \.isNewline) else { return [] }
         if s.count >= 2, let first = s.first, let last = s.last,
            quotePairs.contains(where: { $0.0 == first && $0.1 == last }) {
-            s = String(s.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            // Whitespace inside the quotes is part of the name
+            s = String(s.dropFirst().dropLast())
         }
+        var forms: [String]
         if s.lowercased().hasPrefix("file://") {
             if let url = URL(string: s), url.isFileURL {
-                s = url.path
+                forms = [url.path]
             } else {
                 // Not a valid URL (e.g. contains raw spaces): drop the scheme and host by hand
                 var rest = String(s.dropFirst("file://".count))
-                if let slash = rest.firstIndex(of: "/") { rest = String(rest[slash...]) } else { return nil }
-                s = rest.removingPercentEncoding ?? rest
+                guard let slash = rest.firstIndex(of: "/") else { return [] }
+                rest = String(rest[slash...])
+                forms = [rest.removingPercentEncoding ?? rest]
             }
-        } else if s.contains("\\") {
-            s = unescapeShell(s)
+        } else {
+            forms = [s]
+            if s.contains("\\") { forms.append(unescapeShell(s)) }
         }
-        if s.hasPrefix("~") { s = (s as NSString).expandingTildeInPath }
-        guard s.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: s).standardizedFileURL.path
+        var result: [String] = []
+        for var form in forms {
+            if form.hasPrefix("~") { form = (form as NSString).expandingTildeInPath }
+            guard form.hasPrefix("/") else { continue }
+            let path = URL(fileURLWithPath: form).standardizedFileURL.path
+            if !result.contains(path) { result.append(path) }
+        }
+        return result
+    }
+
+    /// The most likely path the text names (a shell-escaped text is read as escaped), without checking that it exists
+    static func parse(_ raw: String) -> String? {
+        candidates(raw).last
     }
 
     /// `My\ Folder` → `My Folder` (a backslash keeps the next character as is)
@@ -54,25 +70,29 @@ enum PathInput {
         return result
     }
 
-    /// The path in the text, if it names something that exists
+    /// The path in the text, if it names something that exists (the literal reading wins over the shell-unescaped one)
     static func existingPath(in raw: String) -> String? {
-        guard let path = parse(raw), FileManager.default.fileExists(atPath: path) else { return nil }
-        return path
+        candidates(raw).first { FileManager.default.fileExists(atPath: $0) }
     }
 
-    /// A path on the general pasteboard (as text, not as copied files), if it exists.
+    /// Text on the general pasteboard (not copied files) that looks like a path. Doesn't check that it exists:
+    /// this is used to validate menus, which mustn't wait on a slow or unresponsive volume.
     /// Copied files take precedence: those are pasted as files.
-    static func pastedPath(_ pasteboard: NSPasteboard = .general) -> String? {
+    static func pastedPathText(_ pasteboard: NSPasteboard = .general) -> String? {
         guard BrowserModel.fileURLs(on: pasteboard).isEmpty,
-              let text = pasteboard.string(forType: .string), text.count < 4096 else { return nil }
-        return existingPath(in: text)
+              let text = pasteboard.string(forType: .string), text.count < 4096,
+              !candidates(text).isEmpty else { return nil }
+        return text
     }
 
     /// Tab completion: completes the last component to the only matching folder, or to the common prefix of several.
     /// Returns nil when there's nothing to add (no match, or several matches that share nothing more).
-    static func complete(_ raw: String, fileManager: FileManager = .default) -> String? {
-        let expanded = (raw as NSString).expandingTildeInPath
-        let endsWithSlash = raw.hasSuffix("/")
+    static func complete(_ typed: String, fileManager: FileManager = .default) -> String? {
+        // Same syntax as Return accepts (quotes, file://, escaping); the trailing slash says whether to list the folder itself
+        guard let parsed = parse(typed) else { return nil }
+        let unquoted = typed.trimmingCharacters(in: CharacterSet(charactersIn: " \"'“”‘’`「」"))
+        let endsWithSlash = unquoted.hasSuffix("/")
+        let expanded = endsWithSlash && parsed != "/" ? parsed + "/" : parsed
         let dir = endsWithSlash ? expanded : (expanded as NSString).deletingLastPathComponent
         let partial = endsWithSlash ? "" : (expanded as NSString).lastPathComponent
         let names = ((try? fileManager.contentsOfDirectory(atPath: dir)) ?? [])

@@ -17,6 +17,7 @@ final class PathInputTests: XCTestCase {
         XCTAssertEqual(PathInput.parse("'/Users/me/My Folder'"), "/Users/me/My Folder")
         XCTAssertEqual(PathInput.parse("“~/Documents”"), home + "/Documents")
         XCTAssertEqual(PathInput.parse("`/tmp`"), "/tmp")
+        XCTAssertEqual(PathInput.parse("\"/tmp/report \""), "/tmp/report ", "Whitespace inside the quotes is part of the name")
     }
 
     func testFileURL() {
@@ -30,6 +31,16 @@ final class PathInputTests: XCTestCase {
         XCTAssertEqual(PathInput.parse("/Users/me/My\\ Folder"), "/Users/me/My Folder")
         XCTAssertEqual(PathInput.parse("~/a\\ \\(1\\)"), home + "/a (1)")
         XCTAssertEqual(PathInput.unescapeShell("ends\\"), "ends\\")
+    }
+
+    func testNativeBackslashWinsWhenItExists() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pathinput-\(UUID().uuidString)")
+        let literal = root.appendingPathComponent("a\\b")
+        try FileManager.default.createDirectory(at: literal, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertEqual(PathInput.existingPath(in: literal.path), literal.standardizedFileURL.path)
+        XCTAssertEqual(PathInput.candidates("/x/a\\ b"), ["/x/a\\ b", "/x/a b"])
+        XCTAssertEqual(PathInput.candidates("file:///tmp/a%5Cb"), ["/tmp/a\\b"], "A decoded file URL isn't unescaped again")
     }
 
     func testDotsAreResolved() {
@@ -66,6 +77,8 @@ final class PathInputTests: XCTestCase {
         XCTAssertNil(PathInput.complete(base + "/P"), "Nothing more in common")
         XCTAssertNil(PathInput.complete(base + "/zzz"))
         XCTAssertEqual(PathInput.complete(base + "/.h"), base + "/.hidden/", "Hidden folders only when asked for")
+        XCTAssertEqual(PathInput.complete("\"" + base + "/mu\""), base + "/Music/", "Quotes are accepted as on Return")
+        XCTAssertEqual(PathInput.complete("file://" + root.path + "/mu"), base + "/Music/")
     }
 
     func testCommonPrefix() {
