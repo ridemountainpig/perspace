@@ -653,7 +653,9 @@ private struct IntroStage: View {
         .fixedSize()
         .scaleEffect(max(0, pop), anchor: .bottomTrailing)
         .opacity(t < start ? 0 : on)
-        .position(x: w.maxX - 60, y: w.minY - 24)
+        // Right edge lined up with the window's right edge, whatever the badge's width in each language
+        .frame(width: w.width, alignment: .trailing)
+        .position(x: w.midX, y: w.minY - 24)
     }
 
     private func hotkeyCaps(t: Double) -> some View {

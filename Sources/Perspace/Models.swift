@@ -12,9 +12,21 @@ struct FolderTab: Codable, Identifiable, Equatable {
     /// One of the favorite folders, pinned to the top of the sidebar in every workspace (like a browser's pinned tab):
     /// its name stays the folder it was pinned at, and it can always go back there. Kept in sync by Workspace.syncPinned.
     var pinned = false
+    /// Pinned in this workspace only (like Arc's pinned tabs, as opposed to its Today tabs): listed above the workspace's
+    /// other folders, never closed for going unused, and named after the folder it starts at, with a way back there.
+    /// The workspace's other folders are temporary, like a browser's ordinary tabs. Unused (false) for pinned favorites.
+    var kept = false
+    /// A name the user gave it in the sidebar (nil: named after its folder). Not for pinned favorites.
+    var customName: String?
+    /// An icon the user picked for it in the sidebar (SF Symbol name; nil: the folder's own icon). Not for pinned favorites,
+    /// whose icon is AppState.favoriteSymbols.
+    var symbol: String?
     /// Last time the folder was selected or browsed in (for closing folders that haven't been used in a while).
     /// nil: not recorded yet, e.g. settings from before this was kept; it then counts as used at the next check.
     var lastUsed: Date?
+    /// The group it's listed in, among the workspace's temporary folders (see Workspace.groups). nil: not in a group.
+    /// Only for temporary folders; kept when the folder closes, so ⇧⌘T puts it back in its group.
+    var groupID: UUID?
 
     init(path: String, pinned: Bool = false) {
         rootPath = path
@@ -22,9 +34,13 @@ struct FolderTab: Codable, Identifiable, Equatable {
         self.pinned = pinned
     }
 
-    /// Name in the sidebar and menus: a pinned folder keeps the name it was pinned at;
-    /// a workspace's own folder is named after wherever it is now, like a browser tab
-    var title: String { pinned ? rootTitle : Self.name(of: currentPath) }
+    /// Name in the sidebar and menus: a pinned folder (favorite or pinned in the workspace) keeps the name it was pinned at;
+    /// a temporary folder is named after wherever it is now, like a browser tab
+    var title: String { customName ?? folderTitle }
+    /// The name it would have without a custom one
+    var folderTitle: String { anchored ? rootTitle : Self.name(of: currentPath) }
+    /// Named after the folder it starts at, which it can always go back to: pinned favorites and folders pinned in a workspace
+    var anchored: Bool { pinned || kept }
     var rootTitle: String { Self.name(of: rootPath) }
 
     /// Whole seconds: settings are saved with ISO 8601 dates, so a stored date reads back the same
@@ -36,6 +52,14 @@ struct FolderTab: Codable, Identifiable, Equatable {
         let name = (path as NSString).lastPathComponent
         return name.isEmpty ? path : name
     }
+}
+
+/// A group of temporary folders in the sidebar (like a folder of tabs in Arc). Its folders are listed under it, in the order
+/// they have in the workspace; groups come first among the temporary folders, in this order, then the folders in no group.
+struct TabGroup: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var collapsed = false
 }
 
 struct Workspace: Codable, Identifiable, Equatable {
@@ -53,6 +77,8 @@ struct Workspace: Codable, Identifiable, Equatable {
     var symbol: String?
     /// Window background transparency, 0...1 (0 is the original opaque look). nil means 0.
     var transparency: Double?
+    /// Groups of temporary folders, in sidebar order. A group stays (even empty) until it's ungrouped.
+    var groups: [TabGroup] = []
 
     /// The workspace's own folders, below the pinned favorites
     var ownTabs: [FolderTab] { tabs.filter { !$0.pinned } }
@@ -68,6 +94,11 @@ struct Workspace: Codable, Identifiable, Equatable {
                 ?? rest.firstIndex(where: { !$0.pinned && $0.rootPath == path }) {
                 var tab = rest.remove(at: i)
                 tab.pinned = true
+                tab.kept = false
+                tab.groupID = nil
+                // A favorite looks the same in every workspace: its icon is AppState.favoriteSymbols
+                tab.customName = nil
+                tab.symbol = nil
                 pinnedTabs.append(tab)
             } else {
                 pinnedTabs.append(FolderTab(path: path, pinned: true))
@@ -90,10 +121,117 @@ struct Workspace: Codable, Identifiable, Equatable {
         }
     }
 
-    /// Keeps pinned tabs ahead of the workspace's own ones after a reorder, without changing either group's own order
+    /// Names a folder in the sidebar (like renaming a pinned tab in Arc); nil, empty, or its folder's own name goes back to that
+    mutating func setCustomName(_ id: UUID, _ name: String?) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned else { return }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        tabs[i].customName = trimmed.isEmpty || trimmed == tabs[i].folderTitle ? nil : trimmed
+    }
+
+    /// Picks a folder's sidebar icon (SF Symbol name); nil goes back to the folder's own icon
+    mutating func setSymbol(_ id: UUID, _ symbol: String?) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned else { return }
+        tabs[i].symbol = symbol
+    }
+
+    /// The folders pinned in this workspace (below the favorites)
+    var keptTabs: [FolderTab] { tabs.filter { !$0.pinned && $0.kept } }
+    /// The workspace's temporary folders (below the ones pinned in it)
+    var temporaryTabs: [FolderTab] { tabs.filter { !$0.pinned && !$0.kept } }
+
+    /// Keeps the sections in order after a reorder: pinned favorites, then folders pinned in this workspace, then temporary ones
+    /// (each group's, in group order, then those in no group), without changing the order inside each section.
+    /// Also takes folders out of groups they can't be in: a pinned one, or a group that's gone.
     mutating func keepPinnedFirst() {
-        let ordered = tabs.filter(\.pinned) + tabs.filter { !$0.pinned }
+        let groupIDs = Set(groups.map(\.id))
+        for i in tabs.indices {
+            if let g = tabs[i].groupID, tabs[i].pinned || tabs[i].kept || !groupIDs.contains(g) { tabs[i].groupID = nil }
+        }
+        let rank = Dictionary(uniqueKeysWithValues: groups.enumerated().map { ($1.id, $0) })
+        let loose = groups.count
+        let key: (FolderTab) -> Int = { t in t.groupID.flatMap { rank[$0] } ?? loose }
+        let temporary = temporaryTabs.enumerated()
+            .sorted { (key($0.element), $0.offset) < (key($1.element), $1.offset) }
+            .map(\.element)
+        let ordered = tabs.filter(\.pinned) + keptTabs + temporary
         if ordered != tabs { tabs = ordered }
+    }
+
+    // MARK: Groups
+
+    /// Adds a group at the end of the groups, with these temporary folders in it. Returns its id.
+    @discardableResult
+    mutating func addGroup(named name: String, with tabIDs: [UUID] = []) -> UUID {
+        let group = TabGroup(name: Self.groupName(name))
+        groups.append(group)
+        for id in tabIDs { setGroup(id, group.id) }
+        keepPinnedFirst()
+        return group.id
+    }
+
+    /// Where the folders in no group start (right after the last grouped one)
+    private var looseStart: Int {
+        (tabs.lastIndex { $0.groupID != nil }).map { $0 + 1 } ?? tabs.firstIndex { !$0.pinned && !$0.kept } ?? tabs.count
+    }
+
+    /// Puts a temporary folder in a group (at its end, opening the group), or takes it out with nil (to the top of the folders in no group)
+    mutating func setGroup(_ tabID: UUID, _ groupID: UUID?) {
+        guard let i = tabs.firstIndex(where: { $0.id == tabID }), !tabs[i].pinned, !tabs[i].kept, tabs[i].groupID != groupID
+        else { return }
+        if let groupID, !groups.contains(where: { $0.id == groupID }) { return }
+        var tab = tabs.remove(at: i)
+        tab.groupID = groupID
+        if groupID == nil { tabs.insert(tab, at: looseStart) } else { tabs.append(tab) }
+        if let g = groups.firstIndex(where: { $0.id == groupID }) { groups[g].collapsed = false }
+        keepPinnedFirst()
+    }
+
+    mutating func renameGroup(_ id: UUID, to name: String) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[g].name = Self.groupName(name)
+    }
+
+    mutating func setGroupCollapsed(_ id: UUID, _ collapsed: Bool) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[g].collapsed = collapsed
+    }
+
+    /// Removes a group; its folders stay, at the top of the folders in no group
+    mutating func ungroup(_ id: UUID) {
+        guard groups.contains(where: { $0.id == id }) else { return }
+        groups.removeAll { $0.id == id }
+        let members = tabs.filter { $0.groupID == id }.map { t -> FolderTab in var t = t; t.groupID = nil; return t }
+        tabs.removeAll { $0.groupID == id }
+        tabs.insert(contentsOf: members, at: looseStart)
+        keepPinnedFirst()
+    }
+
+    /// Moves a group before the group at index (index is the position before the move; the count means the end)
+    mutating func moveGroup(_ id: UUID, toIndex index: Int) {
+        guard let from = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups.move(fromOffsets: IndexSet(integer: from), toOffset: max(0, min(index, groups.count)))
+        keepPinnedFirst()
+    }
+
+    func tabs(in groupID: UUID) -> [FolderTab] { tabs.filter { $0.groupID == groupID } }
+
+    private static func groupName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? L("New Group") : trimmed
+    }
+
+    /// Pins one of the workspace's own folders in it, or makes it temporary again. A pinned one starts from the folder it is
+    /// in now (its history stays), at the end of the pinned section; one made temporary goes to the top of the temporary ones.
+    mutating func setKept(_ id: UUID, _ kept: Bool) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }), !tabs[i].pinned, tabs[i].kept != kept else { return }
+        var tab = tabs.remove(at: i)
+        tab.kept = kept
+        if kept { tab.rootPath = tab.currentPath; tab.groupID = nil }
+        let sectionStart = tabs.prefix { $0.pinned }.count
+        let keptEnd = sectionStart + tabs.dropFirst(sectionStart).prefix { $0.kept }.count
+        // Pinned: end of the pinned ones. Made temporary: top of the folders in no group (below the groups)
+        tabs.insert(tab, at: kept ? keptEnd : max(keptEnd, looseStart))
+        keepPinnedFirst()
     }
 
     /// Records that a folder was just used. Skipped when it was already recorded in the last minute,
@@ -302,7 +440,8 @@ extension AppState {
     /// (pinned favorites aren't closed this way). The workspace's other windows store where they are now,
     /// so they don't jump back to the folder should it be reopened later.
     @discardableResult
-    mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Bool {
+    mutating func closeTab(_ tabID: UUID, in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date(),
+                           keeping limit: Int = AppState.recentlyClosedLimit) -> Bool {
         guard let tab = workspaces.first(where: { $0.id == workspaceID })?.tabs.first(where: { $0.id == tabID }),
               !tab.pinned else { return false }
         let places = views.filter { $0.workspaceID == workspaceID }.compactMap { v in
@@ -310,16 +449,29 @@ extension AppState {
         }
         updateWorkspace(workspaceID, view: viewID) { $0.removeTab(tabID) }
         settleViews(of: workspaceID)
-        recordClosed(tab, from: workspaceID, places: places, at: now)
+        recordClosed(tab, from: workspaceID, places: places, at: now, keeping: limit)
         return true
     }
 
+    /// Arc's "Clear": closes all of a workspace's temporary folders, keeping each for reopening. They're closed from the bottom up,
+    /// so ⇧⌘T brings them back top first, in their order. Returns how many were closed.
+    @discardableResult
+    mutating func closeTemporaryTabs(in workspaceID: UUID, view viewID: UUID? = nil, at now: Date = Date()) -> Int {
+        guard let ws = workspaces.first(where: { $0.id == workspaceID }) else { return 0 }
+        var closed = 0
+        // However many there are, every folder of one Clear stays reopenable (the usual limit applies again at the next close)
+        let limit = max(Self.recentlyClosedLimit, ws.temporaryTabs.count)
+        for tab in ws.temporaryTabs.reversed() where closeTab(tab.id, in: workspaceID, view: viewID, at: now, keeping: limit) { closed += 1 }
+        return closed
+    }
+
     /// Keeps a closed folder for reopening, newest first, up to recentlyClosedLimit
-    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date()) {
+    mutating func recordClosed(_ tab: FolderTab, from workspaceID: UUID, places: [ClosedFolder.ViewPlace] = [], at now: Date = Date(),
+                               keeping limit: Int = AppState.recentlyClosedLimit) {
         guard !tab.pinned else { return }
         recentlyClosed.removeAll { $0.id == tab.id }
         recentlyClosed.insert(ClosedFolder(tab: tab, workspaceID: workspaceID, closedAt: FolderTab.stamp(now), viewPositions: places), at: 0)
-        if recentlyClosed.count > Self.recentlyClosedLimit { recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit) }
+        if recentlyClosed.count > limit { recentlyClosed.removeLast(recentlyClosed.count - limit) }
     }
 
     /// Stores each of a workspace's further windows as it now sees the workspace, dropping folders that left it
@@ -357,6 +509,7 @@ extension AppState {
         let tabID = tab.id
         updateWorkspace(workspaceID, view: viewID) { ws in
             ws.tabs.append(shown)
+            ws.keepPinnedFirst() // A folder that was pinned in the workspace goes back among the pinned ones
             ws[keyPath: key] = tabID
         }
         if viewID != nil, let t = workspaces[w].tabs.firstIndex(where: { $0.id == tabID }) {
@@ -372,8 +525,8 @@ extension AppState {
         return tabID
     }
 
-    /// Closes a workspace's own folders that haven't been used for autoCloseHours, keeping them for reopening.
-    /// Never closes pinned favorites or a folder shown in a window (either pane, on any desktop); those count as used now.
+    /// Closes a workspace's temporary folders that haven't been used for autoCloseHours, keeping them for reopening.
+    /// Never closes pinned favorites, folders pinned in the workspace, or a folder shown in a window (either pane, on any desktop); those count as used now.
     /// A folder with no recorded use also counts as used now, so turning this on never closes everything at once.
     /// Also forgets closed folders of deleted workspaces. Returns how many folders were closed.
     @discardableResult
@@ -391,7 +544,7 @@ extension AppState {
                 showing.formUnion([v.activeTabID, v.splitTabID].compactMap { $0 })
             }
             var stale: [FolderTab] = []
-            for i in workspaces[w].tabs.indices where !workspaces[w].tabs[i].pinned {
+            for i in workspaces[w].tabs.indices where !workspaces[w].tabs[i].pinned && !workspaces[w].tabs[i].kept {
                 let tab = workspaces[w].tabs[i]
                 if showing.contains(tab.id) || tab.lastUsed == nil {
                     if tab.lastUsed != stamp { workspaces[w].tabs[i].lastUsed = stamp }
@@ -426,6 +579,7 @@ extension AppState {
             }
         }
         workspaces[t].tabs.append(tab)
+        workspaces[t].keepPinnedFirst() // A folder pinned in its workspace stays pinned, at the end of the target's pinned ones
         workspaces[t].fixActiveTabs()
         // The target's further windows start where the folder was too, rather than back at its own folder
         for v in views.indices where views[v].workspaceID == targetID {
@@ -525,7 +679,11 @@ extension FolderTab {
         forwardStack = c.lenient([String].self, forKey: .forwardStack) ?? []
         selection = c.lenient([String].self, forKey: .selection) ?? []
         pinned = c.lenient(Bool.self, forKey: .pinned) ?? false
+        kept = c.lenient(Bool.self, forKey: .kept) ?? false
+        customName = c.lenient(String.self, forKey: .customName)
+        symbol = c.lenient(String.self, forKey: .symbol)
         lastUsed = c.lenient(Date.self, forKey: .lastUsed)
+        groupID = c.lenient(UUID.self, forKey: .groupID)
     }
 }
 
@@ -544,6 +702,17 @@ extension Workspace {
         tintStrength = c.lenient(Double.self, forKey: .tintStrength)
         symbol = c.lenient(String.self, forKey: .symbol)
         transparency = c.lenient(Double.self, forKey: .transparency)
+        groups = c.lenient(LossyArray<TabGroup>.self, forKey: .groups)?.elements ?? []
+        keepPinnedFirst() // Folders in a group that's gone (or a damaged file): out of it, in order
+    }
+}
+
+extension TabGroup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = c.lenient(String.self, forKey: .name) ?? L("New Group")
+        collapsed = c.lenient(Bool.self, forKey: .collapsed) ?? false
     }
 }
 
