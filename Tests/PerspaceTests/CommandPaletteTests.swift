@@ -144,6 +144,20 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertFalse(matches("report v2.pdf"))
     }
 
+    /// Spotlight raises an exception for a query it can't take, which would quit the app: run real ones
+    func testSpotlightTakesTheQueries() {
+        for text in ["do", "do pa", "a*b?", "it's \"x\""] {
+            let search = PaletteFileSearch()
+            let done = expectation(description: text)
+            done.assertForOverFulfill = false
+            search.onResults = { _, finished in if finished { done.fulfill() } }
+            search.search(text, in: [NSTemporaryDirectory()])
+            // Where Spotlight is off it may never finish; being accepted is what matters
+            _ = XCTWaiter.wait(for: [done], timeout: 2)
+            search.stop()
+        }
+    }
+
     // MARK: Keys
 
     func testMenuShortcutsDoNotReachTheWindowBehind() {

@@ -8,6 +8,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - run: swift test --filter CommandPaletteTests
+        continue-on-error: true
       - run: ./scripts/make-app.sh
       - name: Shoot
         run: |
@@ -33,7 +35,7 @@ jobs:
       - name: Print
         if: always()
         run: |
-          ls -la /tmp/zh /tmp/en; tail -5 /tmp/zh/log.txt
+          ls -la /tmp/zh /tmp/en; grep -hE "reason:|Terminating" /tmp/zh/log.txt /tmp/en/log.txt || true
           for f in zh/palette zh/palette-search en/palette-search zh/shortcuts; do
             [ -f /tmp/$f.png ] || continue
             sips -s format jpeg -s formatOptions 70 -Z 1160 /tmp/$f.png --out /tmp/o.jpg >/dev/null

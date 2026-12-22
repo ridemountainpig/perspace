@@ -335,11 +335,13 @@ final class PaletteFileSearch {
 
     /// The name contains every typed word
     static func predicate(for text: String) -> NSPredicate {
-        NSCompoundPredicate(andPredicateWithSubpredicates: text.split(whereSeparator: \.isWhitespace).map { word in
+        let words = text.split(whereSeparator: \.isWhitespace).map { word in
             let escaped = word.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
             return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
-        })
+        }
+        // Spotlight doesn't take a compound predicate with a single part
+        return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
     }
 
     private func collect(finished: Bool) {
