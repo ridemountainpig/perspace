@@ -1064,8 +1064,9 @@ enum DockPreference {
 struct ShortcutsDetail: View {
     private var groups: [(String, [(String, String)])] { [
         (L("Switch workspace folders"), [
-            ("⌃ ⇥　／　⇧ ⌘ ]", L("Next folder")),
-            ("⌃ ⇧ ⇥　／　⇧ ⌘ [", L("Previous folder")),
+            ("⌃ ⇥　／　⌃ ⇧ ⇥", L("Recently used folders, forward/back (hold ⌃ to keep going)")),
+            ("⇧ ⌘ ]", L("Next folder")),
+            ("⇧ ⌘ [", L("Previous folder")),
             ("⌥ ⌘ 1 … 9", L("Jump to folders 1–9")),
             ("⌥ ⌘ ↑", L("Return to the folder's starting point")),
             ("⌘ T", L("New folder tab (starts at Downloads)")),
