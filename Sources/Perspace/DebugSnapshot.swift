@@ -22,6 +22,7 @@ enum DebugSnapshot {
         var pickerPanel: NSPanel?
         var splitMode: BrowserViewMode?
         var newAlertWindow: NSWindow?
+        var batchRename: (panel: NSPanel, form: BatchRenameForm.Model)?
         // In order: list → icons → manager window → settings, waiting for the UI to settle before each capture
         let steps: [(TimeInterval, () -> Void)] = [
             (2.5, { shoot(window, "list.png") }),
@@ -42,6 +43,25 @@ enum DebugSnapshot {
             }),
             (1.5, { shoot(window, "rename.png") }),
             (0.5, { controller.window?.makeFirstResponder(nil) }),
+            // Batch rename: numbering, and a rule that makes invalid names
+            (0.5, {
+                let items = controller.primaryModel.displayItems.map { BatchRenamePlan.Item(url: $0.url, isDirectory: $0.isDirectory) }
+                let form = BatchRenameForm.Model(items: items, allowHidden: false)
+                form.rule.mode = .number
+                form.rule.digits = 3
+                let panel = BatchRenameForm.makePanel(form)
+                panel.center()
+                panel.makeKeyAndOrderFront(nil)
+                batchRename = (panel, form)
+            }),
+            (1.5, { if let b = batchRename { shoot(b.panel, "batch-rename.png") } }),
+            (1.0, {
+                batchRename?.form.rule.mode = .replace
+                batchRename?.form.rule.find = "e"
+                batchRename?.form.rule.replacement = "/"
+            }),
+            (1.5, { if let b = batchRename { shoot(b.panel, "batch-rename-problem.png") } }),
+            (1.0, { batchRename?.panel.close() }),
             (0.5, { controller.model.viewMode = .list; controller.chrome.toggleSidebar() }),
             (1.5, { shoot(window, "collapsed.png") }),
             (2.5, { controller.chrome.toggleSidebar() }),

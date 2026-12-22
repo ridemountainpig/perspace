@@ -1083,7 +1083,7 @@ struct ShortcutsDetail: View {
             ("⌘ F", L("Search this folder (Esc to clear, Return to jump to results)")),
         ]),
         (L("File (same as Finder)"), [
-            ("Return", L("Rename (Esc to cancel)")),
+            ("Return", L("Rename, or batch rename several items (Esc to cancel)")),
             (L("Space") + "　／　⌘ Y", L("Quick Look")),
             ("⌘ I", L("Get Info")),
             ("⇧ ⌘ N", L("New folder (name it right away)")),

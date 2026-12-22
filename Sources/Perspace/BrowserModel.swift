@@ -1494,6 +1494,21 @@ final class BrowserModel: ObservableObject {
         }
     }
 
+    /// Renames several items (one ⌘Z puts all the old names back), then selects them
+    func rename(_ pairs: [FileOperationCenter.Pair]) {
+        guard !pairs.isEmpty else { return }
+        do {
+            try FileOperationCenter.shared.rename(pairs)
+            let renamed = Set(pairs.map(\.destination.standardizedFileURL.path))
+            reload { [weak self] in
+                guard let self else { return }
+                self.selection = Set(self.displayItems.filter { renamed.contains($0.url.standardizedFileURL.path) }.map(\.url))
+            }
+        } catch {
+            Prompt.info(L("Couldn't Rename"), message: error.localizedDescription)
+        }
+    }
+
     /// Drag and drop or paste: moves by default on the same volume, copies by default across volumes (same as Finder).
     /// Runs in the background, then selects the items placed in the current folder.
     func transfer(_ urls: [URL], into dir: URL, copy: Bool) {

@@ -789,6 +789,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // With a sheet open, menu shortcuts typed in it (⌘⌫ in a text field) must not act on the files behind it
+        if window?.attachedSheet != nil { return false }
         // While typing (renaming, search field), ⌘⌫, ⌘↑ and ⌘↓ must go to the text field (delete to line start, move the cursor),
         // not be intercepted by the menu to trash the file being renamed or jump to another folder. Once disabled, the keys reach the text field as usual.
         if window?.firstResponder is NSText {
@@ -806,7 +808,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfGoUp(_:)): return model.canGoUp && hasFolder
         case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)):
             return hasSelection
-        case #selector(sfRename(_:)): return model.selection.count == 1
+        case #selector(sfRename(_:)): return hasSelection
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
         case #selector(sfShare(_:)): return hasFolder
         case #selector(sfCompress(_:)): return hasSelection
