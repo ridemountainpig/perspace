@@ -8,9 +8,21 @@ class SpringLoadingTestCase: XCTestCase {
     var store: Store!
     var workspaceID: UUID!
     var mouseDown = true
+    private var dialogWatch: Timer?
 
     override func setUpWithError() throws {
         _ = NSApplication.shared
+        // These tests run the main run loop, so an unexpected dialog would wait forever for a click: close it and fail instead
+        let watch = Timer(timeInterval: 0.1, repeats: true) { _ in
+            guard let dialog = NSApp.modalWindow else { return }
+            func texts(_ view: NSView) -> [String] {
+                [(view as? NSTextField)?.stringValue].compactMap { $0 } + view.subviews.flatMap(texts)
+            }
+            XCTFail("Unexpected dialog: \(dialog.contentView.map(texts) ?? [])")
+            NSApp.abortModal()
+        }
+        RunLoop.main.add(watch, forMode: .common)
+        dialogWatch = watch
         mouseDown = true
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("sftests-\(UUID().uuidString)").standardizedFileURL
         for sub in ["files/a/deep/deeper", "files/b"] {
@@ -34,7 +46,9 @@ class SpringLoadingTestCase: XCTestCase {
         }
         store.saveNow() // Flush the delayed save before the folder is gone
         store = nil
-        try? FileManager.default.removeItem(at: dir)
+        dialogWatch?.invalidate()
+        // The settings folder stays: a view still being released can hold the store, and its delayed save would report a failure
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("files"))
     }
 
     func path(_ sub: String) -> String { url(sub).path }
