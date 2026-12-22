@@ -10,6 +10,8 @@ struct BatchRenameForm: View {
         let items: [BatchRenamePlan.Item]
         private let allowHidden: Bool
         private var taken: Set<String> = []
+        /// Whether the folder has been listed, so the preview shows every name clash
+        @Published private(set) var isChecked = false
         @Published var rule = BatchRenameRule() {
             didSet { if rule != oldValue { updatePlan() } }
         }
@@ -20,12 +22,13 @@ struct BatchRenameForm: View {
             self.items = items
             self.allowHidden = allowHidden
             plan = BatchRenamePlan(items, rule: BatchRenameRule(), taken: [], allowHidden: allowHidden)
-            // The folder may be on a slow volume, so list it in the background. Until it arrives name clashes just don't show:
-            // renaming never overwrites anything
+            // The folder may be on a slow volume, so list it in the background. Renaming waits for it: until then
+            // clashes with other items don't show
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let taken = BatchRenamePlan.takenNames(around: items)
                 DispatchQueue.main.async {
                     self?.taken = taken
+                    self?.isChecked = true
                     self?.updatePlan()
                 }
             }
@@ -93,7 +96,7 @@ struct BatchRenameForm: View {
                     .keyboardShortcut(.cancelAction)
                 Button(L("Rename")) { model.onDone(model.plan.renames) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!model.plan.canRename)
+                    .disabled(!model.plan.canRename || !model.isChecked)
             }
             .controlSize(.large)
         }
@@ -211,6 +214,8 @@ struct BatchRenameForm: View {
                 .foregroundStyle(.red)
                 .font(.system(size: 11.5))
                 .lineLimit(2)
+        } else if !model.isChecked {
+            ProgressView().controlSize(.small)
         } else {
             Text(L("%1$ld of %2$ld names will change", model.plan.changedCount, model.items.count))
                 .foregroundStyle(.secondary)

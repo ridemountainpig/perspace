@@ -135,6 +135,21 @@ struct BatchRenamePlan {
         problemCount = entries.reduce(0) { $0 + ($1.problem == nil ? 0 : 1) }
     }
 
+    /// Where the items are once all are renamed. An item inside a folder that is renamed too (search results) moves with it.
+    static func finalPaths(of renames: [FileOperationCenter.Pair]) -> Set<String> {
+        let newNames = Dictionary(renames.map { ($0.source.standardizedFileURL.path, $0.destination.lastPathComponent) },
+                                  uniquingKeysWith: { a, _ in a })
+        var resolved = ["/": "/"]
+        func resolve(_ path: String) -> String {
+            if let known = resolved[path] { return known }
+            let parent = resolve((path as NSString).deletingLastPathComponent)
+            let result = (parent as NSString).appendingPathComponent(newNames[path] ?? (path as NSString).lastPathComponent)
+            resolved[path] = result
+            return result
+        }
+        return Set(newNames.keys.map(resolve))
+    }
+
     /// Names that differ only in case, or in how an accent is encoded, are the same name on a Mac's usual volumes
     static func key(_ name: String, in directory: String) -> String {
         directory + "/" + name.precomposedStringWithCanonicalMapping.lowercased()

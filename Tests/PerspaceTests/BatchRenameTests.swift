@@ -141,6 +141,33 @@ final class BatchRenameFileTests: XCTestCase {
         XCTAssertEqual(try files(), ["2": "other", "b": "2", "c": "3"], "Redo only covers what was undone")
     }
 
+    /// An item that stays keeps its name from the next one, all along the chain
+    func testUndoOfShiftedNumbersWithTheFirstNameTaken() throws {
+        try write("9")
+        try center.rename([pair("1", "2"), pair("2", "3"), pair("3", "4"), pair("9", "8")])
+        try Data("other".utf8).write(to: dir.appendingPathComponent("1"))
+        center.undoManager.undo()
+        XCTAssertEqual(try files(), ["1": "other", "2": "1", "3": "2", "4": "3", "9": "9"])
+    }
+
+    /// When a folder can't get its name back, a new folder in its place is left alone
+    func testUndoDoesNotTouchAReplacementFolder() throws {
+        let folder = dir.appendingPathComponent("folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try write("folder/inner")
+        try center.rename([pair("folder", "renamed"), pair("folder/inner", "folder/new")])
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try write("folder/new")
+        center.undoManager.undo()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["new"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("renamed").path), ["new"])
+    }
+
+    func testFinalPathsFollowRenamedFolders() {
+        let paths = BatchRenamePlan.finalPaths(of: [pair("folder/inner", "folder/new"), pair("folder", "renamed"), pair("1", "2")])
+        XCTAssertEqual(paths, Set(["renamed/new", "renamed", "2"].map { dir.appendingPathComponent($0).path }))
+    }
+
     func testFolderAndItemInsideIt() throws {
         let folder = dir.appendingPathComponent("folder")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

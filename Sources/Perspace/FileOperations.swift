@@ -725,38 +725,59 @@ final class FileOperationCenter: ObservableObject {
     private func renameWherePossible(_ groups: [[Pair]]) -> [[Pair]] {
         var done: [[Pair]] = []
         var failures: [String] = []
+        // Folders that didn't get their name: paths through them may now lead into an unrelated folder
+        var blockedFolders: [(path: String, reason: String)] = []
         for group in groups {
-            var left = group
-            // An item left out keeps its name, which another one may be waiting for: check again until nothing more drops out
-            while true {
-                let leaving = Set(left.map { Self.nameKey($0.source) })
-                let count = left.count
-                left.removeAll { pair in
-                    if !Self.itemExists(pair.source) {
-                        failures.append(L("“%@” doesn't exist", pair.source.lastPathComponent))
-                        return true
-                    }
-                    if Self.itemExists(pair.destination), !leaving.contains(Self.nameKey(pair.destination)) {
-                        failures.append(L("An item named “%@” already exists", pair.destination.lastPathComponent))
-                        return true
-                    }
-                    return false
-                }
-                if left.count == count { break }
+            let folder = group[0].source.deletingLastPathComponent().standardizedFileURL.path
+            var skipped: [(pair: Pair, reason: String)] = []
+            var left: [Pair] = []
+            if let blocked = blockedFolders.first(where: { folder == $0.path || folder.hasPrefix($0.path + "/") }) {
+                skipped = group.map { ($0, blocked.reason) }
+            } else {
+                (left, skipped) = Self.splitPossible(group)
             }
-            guard !left.isEmpty else { continue }
-            var moves: [Pair] = []
-            do {
-                try Self.renameGroup(left, moves: &moves)
-                moves.forEach { FolderSizer.shared.invalidate($0.source) }
-                done.append(left)
-            } catch {
-                putBackNames(moves)
-                failures.append(error.localizedDescription)
+            if !left.isEmpty {
+                var moves: [Pair] = []
+                do {
+                    try Self.renameGroup(left, moves: &moves)
+                    moves.forEach { FolderSizer.shared.invalidate($0.source) }
+                    done.append(left)
+                } catch {
+                    putBackNames(moves)
+                    skipped += left.map { ($0, error.localizedDescription) }
+                }
+            }
+            for (pair, reason) in skipped {
+                failures.append(L("%@: %@", pair.source.lastPathComponent, reason))
+                blockedFolders.append((pair.destination.standardizedFileURL.path, reason))
             }
         }
         if !failures.isEmpty { Prompt.info(L("Couldn't Rename"), message: failures.joined(separator: "\n")) }
         return done
+    }
+
+    /// Splits one folder's renames into those that can be done and those that can't, with why
+    private static func splitPossible(_ pairs: [Pair]) -> (left: [Pair], skipped: [(pair: Pair, reason: String)]) {
+        let leaving = Set(pairs.map { nameKey($0.source) })
+        let wanting = Dictionary(pairs.indices.map { (nameKey(pairs[$0].destination), $0) }, uniquingKeysWith: { a, _ in a })
+        var reasons: [Int: String] = [:]
+        // Items that stay and keep their name, which another item may be waiting for
+        var staying: [Int] = []
+        for (i, pair) in pairs.enumerated() {
+            if !itemExists(pair.source) {
+                reasons[i] = L("“%@” doesn't exist", pair.source.lastPathComponent)
+            } else if !leaving.contains(nameKey(pair.destination)), itemExists(pair.destination) {
+                reasons[i] = L("An item named “%@” already exists", pair.destination.lastPathComponent)
+                staying.append(i)
+            }
+        }
+        while let i = staying.popLast() {
+            guard let waiting = wanting[nameKey(pairs[i].source)], reasons[waiting] == nil else { continue }
+            reasons[waiting] = L("An item named “%@” already exists", pairs[waiting].destination.lastPathComponent)
+            staying.append(waiting)
+        }
+        return (pairs.indices.filter { reasons[$0] == nil }.map { pairs[$0] },
+                pairs.indices.compactMap { i in reasons[i].map { (pairs[i], $0) } })
     }
 
     /// Renames items of one folder. Appends every move made to moves, also when it throws, so the caller can take them back.
