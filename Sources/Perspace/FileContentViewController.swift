@@ -452,6 +452,7 @@ final class FileContentViewController: NSViewController {
         tableView.allowsTypeSelect = false
         tableView.onKey = { [weak self] in self?.handleKey($0) ?? false }
         tableView.onMenu = { [weak self] in self?.menuTargetIndex = $0 }
+        tableView.onDragExit = { [weak self] in self?.chrome.springLoader.stopHovering() }
 
         tableScroll.documentView = tableView
         tableScroll.verticalScroller = SlimScroller()
@@ -483,6 +484,7 @@ final class FileContentViewController: NSViewController {
             self.model.open([self.rows[index].url])
         }
         collectionView.onMenu = { [weak self] in self?.menuTargetIndex = $0 }
+        collectionView.onDragExit = { [weak self] in self?.chrome.springLoader.stopHovering() }
 
         gridScroll.documentView = collectionView
         gridScroll.verticalScroller = SlimScroller()
@@ -1030,17 +1032,16 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-        if dropOperation == .on, rows.indices.contains(row), rows[row].isDirectory {
-            return dragOperation(info, into: rows[row].url)
+        if dropOperation == .on, let folder = dropFolder(at: row) {
+            return validateDrop(info, onto: folder)
         }
         tableView.setDropRow(-1, dropOperation: .on)
-        return dragOperation(info, into: model.currentURL)
+        return validateDrop(info, onto: nil)
     }
 
     func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                    dropOperation: NSTableView.DropOperation) -> Bool {
-        let target = (row >= 0 && rows.indices.contains(row) && rows[row].isDirectory) ? rows[row].url : model.currentURL
-        return performDrop(info, into: target)
+        performDrop(info, into: dropFolder(at: row) ?? model.currentURL)
     }
 }
 
@@ -1084,24 +1085,42 @@ extension FileContentViewController: NSCollectionViewDataSource, NSCollectionVie
                         proposedIndexPath proposedDropIndexPath: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
                         dropOperation proposedDropOperation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
         let index = proposedDropIndexPath.pointee.item
-        if proposedDropOperation.pointee == .on, rows.indices.contains(index), rows[index].isDirectory {
-            return dragOperation(draggingInfo, into: rows[index].url)
-        }
-        return dragOperation(draggingInfo, into: model.currentURL)
+        return validateDrop(draggingInfo, onto: proposedDropOperation.pointee == .on ? dropFolder(at: index) : nil)
     }
 
     func collectionView(_ collectionView: NSCollectionView, acceptDrop draggingInfo: NSDraggingInfo,
                         indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
-        let index = indexPath.item
-        let target = (dropOperation == .on && rows.indices.contains(index) && rows[index].isDirectory)
-            ? rows[index].url : model.currentURL
-        return performDrop(draggingInfo, into: target)
+        performDrop(draggingInfo, into: (dropOperation == .on ? dropFolder(at: indexPath.item) : nil) ?? model.currentURL)
     }
 }
 
 // MARK: - Drag and drop
 
 extension FileContentViewController {
+    /// The folder in this row, if files can be dropped into it. While a slow folder loads, the previous folder's rows are still there but hidden.
+    private func dropFolder(at row: Int) -> URL? {
+        guard rows.indices.contains(row), rows[row].isDirectory, model.slowLoadPath == nil else { return nil }
+        return rows[row].url
+    }
+
+    /// folder: the one under the cursor, which opens after resting on it for a moment; nil: the drop goes into the current folder
+    private func validateDrop(_ info: NSDraggingInfo, onto folder: URL?) -> NSDragOperation {
+        let target = folder ?? model.currentURL
+        let operation = dragOperation(info, into: target)
+        dragCache.target = target
+        var spring: SpringLoader.Target?
+        if let folder, renaming == nil {
+            let path = folder.standardizedFileURL.path
+            // Not a folder that is itself being dragged
+            if !dragCache.urls.isEmpty, !dragCache.paths.contains(path) { spring = .folder(model.pane, path) }
+        }
+        chrome.springLoader.hover(spring, at: info.draggingLocation) { [weak self] in
+            guard let self, let folder else { return }
+            self.chrome.springLoader.open(folder, in: self.model)
+        }
+        return operation
+    }
+
     private func dragOperation(_ info: NSDraggingInfo, into target: URL?) -> NSDragOperation {
         guard let target else { return [] }
         // Asked on every mouse move during a drag: read the pasteboard only once per drag, and check same-volume only once per target
@@ -1140,10 +1159,14 @@ extension FileContentViewController {
         return mask.contains(.move) ? .move : (mask.contains(.copy) ? .copy : [])
     }
 
-    private func performDrop(_ info: NSDraggingInfo, into target: URL?) -> Bool {
+    private func performDrop(_ info: NSDraggingInfo, into proposed: URL?) -> Bool {
+        // A folder may have sprung open since the last mouse move, so the row number can belong to the previous list:
+        // drop into the folder that was highlighted
+        let target = dragCache.sequence == info.draggingSequenceNumber ? dragCache.target ?? proposed : proposed
         let op = dragOperation(info, into: target)
         guard let target, !op.isEmpty else { return false }
         let urls = BrowserModel.fileURLs(on: info.draggingPasteboard)
+        chrome.springLoader.dropped(in: model)
         // Wait for the drop animation to finish before moving files, so an error message doesn't freeze the drag
         DispatchQueue.main.async { [weak self] in
             self?.model.transfer(urls, into: target, copy: op == .copy)
@@ -1911,6 +1934,8 @@ final class DropZoneOverlay: NSView {
 /// Data reused throughout a single drag (see dragOperation)
 final class DragCache {
     var sequence = -1
+    /// Where the files would go if dropped now
+    var target: URL?
     var urls: [URL] = []
     var paths: [String] = []
     var parents: [String] = []

@@ -1084,6 +1084,88 @@ final class BrowserModel: ObservableObject {
         }
     }
 
+    // MARK: - Spring-loading (folders that open while files are dragged over them, see SpringLoader)
+
+    /// Where this pane was before anything sprang open during the current drag
+    private struct SpringOrigin {
+        let tabID: UUID
+        let filter: String
+        /// Each tab the drag passed through, as it was
+        var tabs: [UUID: FolderTab] = [:]
+        /// The folder each of them was last sprung into
+        var landed: [UUID: String] = [:]
+        /// The tab the pane was last sprung to
+        var landedTabID: UUID
+
+        /// Puts a tab back as it was, unless something else has moved it since
+        func restore(_ tab: inout FolderTab) {
+            guard let saved = tabs[tab.id], let path = landed[tab.id], tab.currentPath == path else { return }
+            tab.currentPath = saved.currentPath
+            tab.backStack = saved.backStack
+            tab.forwardStack = saved.forwardStack
+            tab.selection = saved.selection
+        }
+    }
+    private var springOrigin: SpringOrigin?
+
+    private func recordSpringOrigin() {
+        flushSelectionSave() // So the selection comes back too
+        guard let tab = activeTab else { return }
+        var origin = springOrigin ?? SpringOrigin(tabID: tab.id, filter: filter, landedTabID: tab.id)
+        if origin.tabs[tab.id] == nil { origin.tabs[tab.id] = tab }
+        springOrigin = origin
+    }
+
+    func springOpen(_ url: URL) {
+        recordSpringOrigin()
+        navigate(to: url)
+        if let tab = activeTab { springOrigin?.landed[tab.id] = tab.currentPath }
+    }
+
+    func springSelect(_ id: UUID) {
+        guard id != activeTab?.id, id != otherPaneTabID, tabs.contains(where: { $0.id == id }) else { return }
+        recordSpringOrigin()
+        selectTab(id)
+        springOrigin?.landedTabID = id
+    }
+
+    /// The files were dropped here: stay, with one step Back to where the drag started, however many folders it went through
+    func keepSpring() {
+        guard let origin = springOrigin else { return }
+        springOrigin = nil
+        let pane = self.pane
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            let current = Self.tabID(in: ws, pane: pane)
+            for i in ws.tabs.indices {
+                let id = ws.tabs[i].id
+                guard id == current else {
+                    origin.restore(&ws.tabs[i]) // Only passed through on the way to another tab
+                    continue
+                }
+                guard let saved = origin.tabs[id], saved.currentPath != ws.tabs[i].currentPath else { continue }
+                ws.tabs[i].backStack = Array((saved.backStack + [saved.currentPath]).suffix(50))
+            }
+        }
+    }
+
+    /// The drag ended somewhere else: go back to where it started
+    func revertSpring() {
+        guard let origin = springOrigin else { return }
+        springOrigin = nil
+        let pane = self.pane, key = tabKey, other = otherPaneTabID
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            for i in ws.tabs.indices { origin.restore(&ws.tabs[i]) }
+            if Self.tabID(in: ws, pane: pane) == origin.landedTabID, origin.tabID != other,
+               ws.tabs.contains(where: { $0.id == origin.tabID }) {
+                ws[keyPath: key] = origin.tabID
+            }
+        }
+        if filter.isEmpty, activeTab?.id == origin.tabID, activeTab?.currentPath == origin.tabs[origin.tabID]?.currentPath {
+            filter = origin.filter
+        }
+        reload()
+    }
+
     // MARK: - Tabs (folders in the workspace)
 
     func selectTab(_ id: UUID) {

@@ -163,6 +163,13 @@ enum IconCache {
 /// Handles common Finder keys: Return/⌘↓ to open, Space to preview, ⌘⌫ to move to Trash.
 final class FileTableView: NSTableView {
     var onKey: ((NSEvent) -> Bool)?
+    /// Files being dragged left this view
+    var onDragExit: (() -> Void)?
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDragExit?()
+        super.draggingExited(sender)
+    }
     var onMenu: ((Int) -> Void)?
 
     override func keyDown(with event: NSEvent) {
@@ -248,6 +255,13 @@ final class FileTextCell: NSTableCellView {
 
 final class FileCollectionView: NSCollectionView {
     var onKey: ((NSEvent) -> Bool)?
+    /// Files being dragged left this view
+    var onDragExit: (() -> Void)?
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDragExit?()
+        super.draggingExited(sender)
+    }
 
     // Selection color should follow focus (after clicking the other pane of a split view or switching apps, this one shouldn't stay bright blue)
     // At the moment focus changes, window.firstResponder hasn't updated yet, so check after this run loop pass

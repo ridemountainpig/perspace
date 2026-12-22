@@ -27,6 +27,9 @@ final class ChromeState: ObservableObject {
     /// The sidebar folder whose icon picker is open (from its menu's 「更換圖示…」 ("Change Icon…"))
     @Published var iconPickerTabID: UUID?
 
+    /// Opens folders that dragged files rest on, in either pane and from the sidebar
+    let springLoader: SpringLoader
+
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
     var openSplit: (UUID, Bool) -> Void = { _, _ in }
@@ -46,8 +49,9 @@ final class ChromeState: ObservableObject {
     var airDrop: () -> Void = {}
     var share: (NSView) -> Void = { _ in }
 
-    init(theme: WorkspaceTheme) {
+    init(theme: WorkspaceTheme, springLoader: SpringLoader = SpringLoader()) {
         self.theme = theme
+        self.springLoader = springLoader
     }
 }
 
@@ -462,6 +466,15 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case .group(let group): primaryModel.setGroup(id, group)
         case .workspace(let workspaceID): moveTab(id, toWorkspace: workspaceID)
         case nil: break
+        }
+    }
+
+    /// Files are being dragged over a folder in the sidebar: resting on it switches the active pane to it (unless it's already on screen)
+    func filesDragged(overTab id: UUID, at point: NSPoint) {
+        let m = model
+        let opens = id != m.activeTab?.id && id != m.otherPaneTabID
+        chrome.springLoader.hover(opens ? .tab(id) : nil, at: point) { [weak self] in
+            self?.chrome.springLoader.select(id, in: m)
         }
     }
 
@@ -1711,6 +1724,8 @@ struct PinnedFolderTile: View {
     @ObservedObject private var places = PlacesMonitor.shared
     @State private var hovering = false
     @State private var menuOpen = false
+    /// Files are being dragged over it
+    @State private var filesOver = false
 
     private var wandered: Bool { tab.currentPath != tab.rootPath }
     private var name: String { FolderPicker.displayName(tab.rootPath) }
@@ -1725,7 +1740,7 @@ struct PinnedFolderTile: View {
                     SidebarChip(active: true, hovering: false, radius: 9)
                 } else {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.primary.opacity(hovering || menuOpen ? 0.12 : 0.06))
+                        .fill(Color.primary.opacity(hovering || menuOpen || filesOver ? 0.12 : 0.06))
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -1736,7 +1751,8 @@ struct PinnedFolderTile: View {
                 }
             }
             // Click (again to go back to where it starts) and right-click; no dragging, so tiles don't count as rows when reordering the list
-            .overlay(SidebarRowDragArea(tab: nil, onClick: onSelect, menu: menu, onMenuOpen: { menuOpen = $0 }))
+            .overlay(SidebarRowDragArea(tab: nil, springTabID: tab.id, onClick: onSelect, menu: menu, onMenuOpen: { menuOpen = $0 },
+                                        onFilesOver: { filesOver = $0 }))
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
             // Shown right away (the system tooltip takes about a second), above the tile: the list below would cover it
@@ -1797,6 +1813,8 @@ struct SidebarFolderRow: View {
     @State private var hovering = false
     /// Context menu open: highlight this row with the same rounded background as hover
     @State private var menuOpen = false
+    /// Files are being dragged over it
+    @State private var filesOver = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -1847,10 +1865,10 @@ struct SidebarFolderRow: View {
         }
         .padding(.horizontal, grouped ? 5 : 8)
         .frame(minHeight: grouped ? 30 : 32)
-        .background(SidebarChip(active: isActive, hovering: hovering || menuOpen, radius: grouped ? 7 : 8))
+        .background(SidebarChip(active: isActive, hovering: hovering || menuOpen || filesOver, radius: grouped ? 7 : 8))
         // Click to select; drag to reorder, or drag onto the file area to split; right-click for the menu. The right side is reserved for the "×" shown on hover.
         .overlay(SidebarRowDragArea(tab: tab, trailingInset: (hovering && !tab.anchored ? 28 : 0) + (wandered ? 24 : 0), onClick: onSelect,
-                                    menu: menu, onMenuOpen: { menuOpen = $0 }))
+                                    menu: menu, onMenuOpen: { menuOpen = $0 }, onFilesOver: { filesOver = $0 }))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(tab.currentPath)
@@ -2214,10 +2232,13 @@ struct SidebarPlaceRow: View {
 struct SidebarRowDragArea: NSViewRepresentable {
     /// nil: handles only click and right-click, no dragging (e.g. 「位置」 ("Locations") rows)
     let tab: FolderTab?
+    /// The folder to switch to when dragged files rest here, for a row that can't be dragged itself (tab is nil)
+    var springTabID: UUID?
     var trailingInset: CGFloat = 0
     let onClick: () -> Void
     var menu: () -> [SidebarMenuEntry] = { [] }
     var onMenuOpen: (Bool) -> Void = { _ in }
+    var onFilesOver: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> SidebarRowHandle { SidebarRowHandle() }
 
@@ -2229,6 +2250,8 @@ struct SidebarRowDragArea: NSViewRepresentable {
         view.onClick = onClick
         view.makeMenu = menu
         view.onMenuOpen = onMenuOpen
+        view.springTabID = tab?.id ?? springTabID
+        view.onFilesOver = onFilesOver
     }
 }
 
@@ -2426,6 +2449,14 @@ final class SidebarRowHandle: NSView {
     var onClick: () -> Void = {}
     var makeMenu: () -> [SidebarMenuEntry] = { [] }
     var onMenuOpen: (Bool) -> Void = { _ in }
+    var onFilesOver: (Bool) -> Void = { _ in }
+    /// The folder that dragged files resting here switch to; nil for rows that aren't folders of the workspace
+    var springTabID: UUID? {
+        didSet {
+            guard (springTabID == nil) != (oldValue == nil) else { return }
+            if springTabID == nil { unregisterDraggedTypes() } else { registerForDraggedTypes([.fileURL]) }
+        }
+    }
 
     private var downPoint: NSPoint?
     private var ghost: NSImageView?
@@ -2523,6 +2554,60 @@ final class SidebarRowHandle: NSView {
     }
 
     deinit { stopWatchingForEscape() }
+
+    // MARK: Files dragged over the row
+    // This view covers the row, so AppKit asks it instead of the list below. It only notes that files are resting here (to switch to
+    // the folder) and passes everything on, so dropping folders into the sidebar works exactly as if it weren't registered.
+
+    private func filesDragDestination(_ info: NSDraggingInfo) -> NSView? {
+        var view = superview
+        while let v = view {
+            let types = v.registeredDraggedTypes
+            if !types.isEmpty, info.draggingPasteboard.availableType(from: types) != nil
+                || info.draggingPasteboard.canReadItem(withDataConformingToTypes: types.map(\.rawValue)) { return v }
+            view = v.superview
+        }
+        return nil
+    }
+
+    private func filesOver(_ info: NSDraggingInfo) {
+        guard let id = springTabID else { return }
+        controller?.filesDragged(overTab: id, at: info.draggingLocation)
+    }
+
+    private func filesGone() {
+        onFilesOver(false)
+        controller?.chrome.springLoader.stopHovering()
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onFilesOver(true)
+        filesOver(sender)
+        return filesDragDestination(sender)?.draggingEntered(sender) ?? []
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        filesOver(sender)
+        return filesDragDestination(sender)?.draggingUpdated(sender) ?? []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        filesGone()
+        if let sender { filesDragDestination(sender)?.draggingExited(sender) }
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        filesDragDestination(sender)?.prepareForDragOperation(sender) ?? false
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        filesGone()
+        return filesDragDestination(sender)?.performDragOperation(sender) ?? false
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        if let sender { filesDragDestination(sender)?.concludeDragOperation(sender) }
+    }
 
     private var controller: WorkspaceWindowController? { window?.windowController as? WorkspaceWindowController }
 
