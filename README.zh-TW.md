@@ -29,6 +29,7 @@ https://github.com/user-attachments/assets/52e700d9-e19e-4962-825c-d83ab07ba9e3
 - **資料夾不會跳桌面。** 同一個資料夾可以在兩個工作區裡各開一個獨立的分頁。
 - **自己保持整齊。** 可以設定自動關閉 12 小時到 30 天沒用的資料夾（常用資料夾和畫面上的資料夾不會被關）。關掉的資料夾用 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> 或 **工作區 › 最近關閉的資料夾** 就能回到原本的位置。
 - **完整的檔案管理。** 在背景拷貝和搬移（可看進度、可取消）、名稱衝突處理（保留兩者／取代／略過）、每個檔案動作都能還原和重做、壓縮與解壓縮、Finder 標籤、AirDrop 與分享、打開方式、在子資料夾中用 Spotlight 搜尋、外接硬碟與 iCloud 雲碟。
+- **Little Perspace。** 在任何 App 按 <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> 叫出浮動小視窗，看一眼資料夾、預覽或拖出檔案，按 <kbd>Esc</kbd> 就關掉。它不屬於任何工作區；想留下來的資料夾，按 <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>T</kbd> 就會在這個桌面的工作區打開。
 - **選單列一覽。** 看到所有工作區、各自綁定在哪個桌面、目前有沒有打開。
 - **多語言介面**：繁體中文、English、简体中文、日本語。
 
@@ -73,13 +74,14 @@ open /Applications/Perspace.app
 
 ## 鍵盤快捷鍵
 
-前三個在任何 App 裡都能用，也可以在管理視窗的「鍵盤快捷鍵」裡改成別的組合（例如 <kbd>⌥</kbd> <kbd>Space</kbd> 已被啟動器佔用時）。
+前四個在任何 App 裡都能用，也可以在管理視窗的「鍵盤快捷鍵」裡改成別的組合（例如 <kbd>⌥</kbd> <kbd>Space</kbd> 已被啟動器佔用時）。
 
 | 動作 | 快捷鍵 |
 | --- | --- |
 | 叫出或收起這個桌面的工作區 | <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 選擇這個桌面要用的工作區 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 管理工作區與設定 | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
+| 打開或關閉 Little Perspace | <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> |
 | 上一頁／下一頁／上層資料夾 | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | 新增資料夾分頁／重新打開關閉的資料夾 | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
 | 切到工作區的下一個／上一個資料夾 | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |

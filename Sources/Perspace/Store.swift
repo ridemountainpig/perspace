@@ -60,6 +60,13 @@ final class Store: ObservableObject {
         }
     }
 
+    /// In memory only: nothing is read or ever written (Little Perspace)
+    init(unsaved state: AppState) {
+        self.state = state
+        fileURL = URL(fileURLWithPath: "/dev/null")
+        savingBlocked = true
+    }
+
     /// The settings file couldn't be read at launch
     private(set) var loadFailed = false
     private(set) var loadProblemBackup: URL?
@@ -250,6 +257,18 @@ final class Store: ObservableObject {
     /// Moves one of a workspace's own folders to another workspace (see AppState.moveTab)
     func moveTab(_ tabID: UUID, from sourceID: UUID, view: UUID? = nil, to targetID: UUID) {
         update { $0.moveTab(tabID, from: sourceID, view: view, to: targetID) }
+    }
+
+    /// Adds folders to a workspace as temporary ones, without showing them
+    func addFolders(_ urls: [URL], to workspaceID: UUID) {
+        updateWorkspace(workspaceID) { ws in
+            for url in urls {
+                var tab = FolderTab(path: url.standardizedFileURL.path)
+                tab.lastUsed = FolderTab.stamp(Date())
+                ws.tabs.append(tab)
+            }
+            ws.keepPinnedFirst()
+        }
     }
 
     func moveFavorites(from source: IndexSet, to destination: Int) {

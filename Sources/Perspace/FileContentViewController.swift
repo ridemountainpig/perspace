@@ -11,6 +11,7 @@ final class FileContentViewController: NSViewController {
     let dragCache = DragCache()
     /// Items currently shown in the preview panel (updated when it starts controlling and when the selection changes)
     private var previewURLs: [URL] = []
+    private var levelBeforePreview: NSWindow.Level?
     private let cardView = CardView()
     /// Width available to the status bar (the file area width); when narrow, the status bar uses a shorter wording
     private let pillSpace = PillSpace()
@@ -864,7 +865,12 @@ final class FileContentViewController: NSViewController {
     /// Adds the selected folders (or the current folder if nothing is selected) to the workspace
     func addSelectionAsTabs() {
         let dirs = rows.filter { model.selection.contains($0.url) && $0.isDirectory }.map(\.url)
-        model.addTabs(dirs.isEmpty ? [model.currentURL].compactMap { $0 } : dirs)
+        addAsTabs(dirs.isEmpty ? [model.currentURL].compactMap { $0 } : dirs)
+    }
+
+    /// Little Perspace has no tabs of its own: there they open in this desktop's workspace
+    private func addAsTabs(_ urls: [URL]) {
+        if let little = chrome.little { little.addToWorkspace(urls) } else { model.addTabs(urls) }
     }
 
     /// Opens the AirDrop window directly (⇧⌘R)
@@ -937,8 +943,25 @@ final class FileContentViewController: NSViewController {
         if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible {
             panel.orderOut(nil)
         } else if !targetURLs().isEmpty {
-            panel.makeKeyAndOrderFront(nil)
+            if chrome.little == nil {
+                panel.makeKeyAndOrderFront(nil)
+            } else {
+                // Little Perspace has the keyboard while another app is active, which the preview panel can't have: keys would go
+                // to that app. So the window keeps the keyboard; Space, Esc and the arrow keys work from there.
+                panel.orderFrontRegardless()
+                view.window?.makeKey()
+                panel.updateController() // Otherwise only looked up when the panel becomes key
+            }
         }
+    }
+
+    /// Closes the preview if it's showing this file area's files; returns whether it was
+    @discardableResult
+    func closeQuickLook() -> Bool {
+        guard QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible,
+              panel.currentController as? NSViewController === self else { return false }
+        panel.orderOut(nil)
+        return true
     }
 
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
@@ -947,11 +970,20 @@ final class FileContentViewController: NSViewController {
         previewURLs = targetURLs()
         panel.dataSource = self
         panel.delegate = self
+        // Little Perspace floats: keep the preview above it
+        if let level = view.window?.level, panel.level < level {
+            levelBeforePreview = panel.level
+            panel.level = level
+        }
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         panel.dataSource = nil
         panel.delegate = nil
+        if let level = levelBeforePreview {
+            panel.level = level
+            levelBeforePreview = nil
+        }
         previewURLs = []
     }
 }
@@ -1278,7 +1310,7 @@ extension FileContentViewController: NSMenuDelegate {
     }
 
     @objc private func menuOpen(_ sender: Any?) { model.open(urls(sender)) }
-    @objc private func menuAddAsTab(_ sender: Any?) { model.addTabs(urls(sender)) }
+    @objc private func menuAddAsTab(_ sender: Any?) { addAsTabs(urls(sender)) }
     @objc private func menuAddFavorite(_ sender: Any?) { Store.shared.addFavorites(urls(sender)) }
     @objc private func menuReveal(_ sender: Any?) { model.reveal(urls(sender)) }
     @objc private func menuInfo(_ sender: Any?) { FinderBridge.showInfo(urls(sender)) }
@@ -1409,7 +1441,10 @@ struct ContentHeader: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if chrome.sidebarCollapsed && model.pane == .primary {
+            if let little = chrome.little {
+                ChromeIconButton(symbol: "xmark", help: L("Close (Esc)"), size: 11, action: little.close)
+                LittleFolderMenu(model: model, goToFolder: little.goToFolder)
+            } else if chrome.sidebarCollapsed && model.pane == .primary {
                 // When the sidebar is collapsed, the traffic lights fall into this bar at the card's top-left; leave room for them
                 WindowDragArea().frame(width: 70)
                 ChromeIconButton(symbol: "sidebar.left", help: L("Show Sidebar (⌃⌘S)")) { chrome.toggleSidebar() }
@@ -1431,6 +1466,11 @@ struct ContentHeader: View {
             ShareButton(enabled: model.currentURL != nil) { chrome.share($0) }
             ViewModeToggle(mode: $model.viewMode) { chrome.focusFiles() }
                 .padding(.horizontal, 4)
+            if let little = chrome.little {
+                ChromeIconButton(symbol: "plus.rectangle.on.folder", help: L("Open in This Desktop's Workspace (⌃⌘T)")) {
+                    if let url = model.currentURL { little.addToWorkspace([url]) }
+                }
+            }
             ChromeIconButton(symbol: "ellipsis", help: L("More Actions"), size: 14) { chrome.showActionMenu() }
             if model.workspace?.splitTabID != nil {
                 ChromeIconButton(symbol: "xmark", help: L("Close This Pane (⇧⌘W)"), size: 11) { chrome.closePane(model.pane) }

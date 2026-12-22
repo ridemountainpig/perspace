@@ -1113,6 +1113,9 @@ struct ShortcutsDetail: View {
                 SettingsRow(title: L("Show/hide the current desktop's workspace")) { ShortcutRecorder(shortcut: .toggle).buttonStyle(.settings) }
                 SettingsRow(title: L("Open this manager window")) { ShortcutRecorder(shortcut: .manager).buttonStyle(.settings) }
                 SettingsRow(title: L("Show “Which workspace for this desktop?”")) { ShortcutRecorder(shortcut: .picker).buttonStyle(.settings) }
+                SettingsRow(title: L("Open/close Little Perspace"), subtitle: L("A small window for a quick look at a folder")) {
+                    ShortcutRecorder(shortcut: .little).buttonStyle(.settings)
+                }
             }
             ForEach(groups, id: \.0) { group in
                 SettingsSection(title: group.0) {
