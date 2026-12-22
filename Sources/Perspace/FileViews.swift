@@ -164,10 +164,18 @@ enum IconCache {
 final class FileTableView: NSTableView {
     var onKey: ((NSEvent) -> Bool)?
     var onMenu: ((Int) -> Void)?
+    /// Asked before each mouse down with the row under it (-1: none); false ignores the click
+    var shouldHandleMouseDown: ((NSEvent, Int) -> Bool)?
 
     override func keyDown(with event: NSEvent) {
         if onKey?(event) == true { return }
         super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let shouldHandleMouseDown,
+           !shouldHandleMouseDown(event, row(at: convert(event.locationInWindow, from: nil))) { return }
+        super.mouseDown(with: event)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -177,7 +185,7 @@ final class FileTableView: NSTableView {
     }
 }
 
-final class FileNameCell: NSTableCellView {
+class FileNameCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("nameCell")
     let tagDots = TagDotsView()
     /// The item currently displayed. When a background-loaded icon arrives, this cell may already have been reused for another file
@@ -218,6 +226,19 @@ final class FileNameCell: NSTableCellView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func configure(_ item: FileItem, tags: [String]) {
+        textField?.stringValue = item.name
+        let url = item.url
+        representedURL = url
+        imageView?.image = IconCache.icon(for: item) { [weak self] image in
+            guard let self, self.representedURL == url else { return }
+            self.imageView?.image = image
+        }
+        alphaValue = item.isHidden ? 0.55 : 1
+        tagDots.tags = tags
+        toolTip = item.location.map { $0.isEmpty ? item.name : "\($0)/\(item.name)" } ?? item.name
+    }
 }
 
 final class FileTextCell: NSTableCellView {

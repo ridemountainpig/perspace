@@ -1097,7 +1097,8 @@ struct ShortcutsDetail: View {
             ("⌘ R", L("Show in Finder")),
         ]),
         (L("View (same as Finder)"), [
-            ("⌘ 1　／　⌘ 2", L("Icons/List")),
+            ("⌘ 1　／　⌘ 2　／　⌘ 3", L("Icons/List/Columns")),
+            ("←　／　→", L("Previous/next column (in columns)")),
             ("⌘ +　／　⌘ −", L("Bigger/smaller icons")),
             ("⌘ /", L("Show/hide status bar")),
             ("⌃ ⌘ S", L("Show/Hide Sidebar")),

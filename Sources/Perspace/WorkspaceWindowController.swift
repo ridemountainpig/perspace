@@ -742,6 +742,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfOpenInTerminal(_ sender: Any?) { model.openInTerminal() }
     @objc func sfIconMode(_ sender: Any?) { model.viewMode = .icons; content.focusFileView() }
     @objc func sfListMode(_ sender: Any?) { model.viewMode = .list; content.focusFileView() }
+    @objc func sfColumnMode(_ sender: Any?) { model.viewMode = .columns; content.focusFileView() }
     @objc func sfToggleHidden(_ sender: Any?) { model.showHidden.toggle() }
     @objc func sfManage(_ sender: Any?) { ManagerWindowController.shared.show(selecting: model.workspaceID) }
     @objc func sfGoHome(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: NSHomeDirectory())) }
@@ -825,6 +826,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             return true
         case #selector(sfListMode(_:)):
             item.state = model.viewMode == .list ? .on : .off
+            return true
+        case #selector(sfColumnMode(_:)):
+            item.state = model.viewMode == .columns ? .on : .off
             return true
         case #selector(sfToggleHidden(_:)):
             item.state = model.showHidden ? .on : .off

@@ -27,6 +27,14 @@ enum DebugSnapshot {
             (2.5, { shoot(window, "list.png") }),
             (1.5, { controller.model.viewMode = .icons }),
             (2.0, { shoot(window, "icons.png") }),
+            // Columns: the first folder open in the second column
+            (0.5, {
+                let model = controller.primaryModel
+                model.viewMode = .columns
+                if let folder = model.displayItems.first(where: \.isDirectory) { model.selection = [folder.url] }
+            }),
+            (2.0, { shoot(window, "columns.png") }),
+            (0.5, { controller.model.viewMode = .icons }),
             // How it looks with higher background transparency; restore the original value afterwards
             (0.5, { Store.shared.updateWorkspace(ws.id) { $0.transparency = 0.8 } }),
             (1.5, { shoot(window, "glass.png") }),

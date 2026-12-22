@@ -30,6 +30,7 @@
 "View" = "表示";
 "Icons" = "アイコン";
 "List" = "リスト";
+"Columns" = "カラム";
 "Bigger Icons" = "アイコンを拡大";
 "Smaller Icons" = "アイコンを縮小";
 "Hide Status Bar" = "ステータスバーを非表示";
@@ -113,6 +114,7 @@
 "Clear Filter" = "フィルタをクリア";
 "View as Icons (⌘1)" = "アイコンで表示（⌘1）";
 "View as List (⌘2)" = "リストで表示（⌘2）";
+"View as Columns (⌘3)" = "カラムで表示（⌘3）";
 "Showing only the first %ld. Type a more specific name." = "最初の%ld件のみ表示しています。より正確な名前を入力してください";
 "%ld items found" = "%ld項目が見つかりました";
 "%ld items" = "%ld項目";
@@ -237,7 +239,8 @@
 "New folder (name it right away)" = "新規フォルダ（作成後すぐに名前を入力）";
 "Copy/Paste" = "コピー／ペースト";
 "View (same as Finder)" = "表示（Finderと同じ）";
-"Icons/List" = "アイコン／リスト";
+"Icons/List/Columns" = "アイコン／リスト／カラム";
+"Previous/next column (in columns)" = "前／次のカラム（カラム表示時）";
 "Bigger/smaller icons" = "アイコンを拡大／縮小";
 "Show/hide status bar" = "ステータスバーを表示／非表示";
 "This shortcut list" = "このショートカット一覧";

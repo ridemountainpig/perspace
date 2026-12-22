@@ -198,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu(L("View")) { m in
             add(m, L("Icons"), #selector(W.sfIconMode(_:)), "1")
             add(m, L("List"), #selector(W.sfListMode(_:)), "2")
+            add(m, L("Columns"), #selector(W.sfColumnMode(_:)), "3")
             m.addItem(.separator())
             add(m, L("Bigger Icons"), #selector(W.sfBiggerIcons(_:)), "+")
             add(m, L("Smaller Icons"), #selector(W.sfSmallerIcons(_:)), "-")

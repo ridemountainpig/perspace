@@ -4,6 +4,7 @@ import Foundation
 /// Watches a folder and calls onChange when its contents change (items added, deleted, or renamed, or an existing item's contents written).
 /// The argument is true when the folder itself was deleted or renamed, or its volume was ejected/unplugged (revoke); the watcher is no longer valid.
 /// With onModified, writes to existing items are reported there instead, by name, so only those items need rereading.
+/// With contents: false, writes to existing items aren't watched at all (enough when only names are shown).
 ///
 /// Two sources, because neither covers everything:
 /// - a vnode source on the folder: instant for added/removed/renamed entries, and the only one that reports the folder itself going away;
@@ -30,7 +31,7 @@ final class DirectoryWatcher {
     /// FSEvents watches the whole subtree (a tab on the home folder sees every write in ~/Library), so its events are sorted out here, off the main thread
     private static let streamQueue = DispatchQueue(label: "Perspace.DirectoryWatcher", qos: .utility)
 
-    init?(path: String, onChange: @escaping (Bool) -> Void, onModified: ((Set<String>) -> Void)? = nil) {
+    init?(path: String, contents: Bool = true, onChange: @escaping (Bool) -> Void, onModified: ((Set<String>) -> Void)? = nil) {
         let fd = open(path, O_EVTONLY)
         guard fd >= 0 else { return nil }
         source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete, .revoke], queue: .main)
@@ -46,7 +47,7 @@ final class DirectoryWatcher {
             return String(cString: pointer)
         } ?? path
         context = StreamContext(prefix: real.hasSuffix("/") ? real : real + "/", onChange: onChange, onModified: onModified)
-        startStream(path: real)
+        if contents { startStream(path: real) }
     }
 
     deinit {

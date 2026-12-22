@@ -3,7 +3,7 @@ import Combine
 import Quartz
 import SwiftUI
 
-/// The file area on the right: a rounded card with navigation and the path at the top, a list (NSTableView) or icons (NSCollectionView) in the middle,
+/// The file area on the right: a rounded card with navigation and the path at the top, a list (NSTableView), icons (NSCollectionView) or columns (ColumnBrowser) in the middle,
 /// and a status capsule floating at the bottom.
 final class FileContentViewController: NSViewController {
     let model: BrowserModel
@@ -37,9 +37,10 @@ final class FileContentViewController: NSViewController {
     private let tableScroll = NSScrollView()
     private let collectionView = FileCollectionView()
     private let gridScroll = NSScrollView()
+    private(set) lazy var columnBrowser = ColumnBrowser(model: model)
     private let emptyLabel = PassthroughLabel(labelWithString: "")
     private var placeholderHost: NSHostingView<ContentPlaceholder>?
-    private let contextMenu = NSMenu()
+    let contextMenu = NSMenu()
     private var cancellable: AnyCancellable?
     private var refreshScheduled = false
     private var applyingSelection = false
@@ -82,14 +83,25 @@ final class FileContentViewController: NSViewController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    var activeView: NSView { model.viewMode == .list ? tableView : collectionView }
+    /// The view actually shown: search-in-subfolders results come from many folders, which columns can't show, so they use the list
+    private var layoutMode: BrowserViewMode {
+        model.viewMode == .columns && model.isDeepSearch ? .list : model.viewMode
+    }
+
+    var activeView: NSView {
+        switch layoutMode {
+        case .list: return tableView
+        case .icons: return collectionView
+        case .columns: return columnBrowser.focusView
+        }
+    }
 
     // MARK: - Building the view
 
     /// Distance between the card and the window edge
     private static let cardInset: CGFloat = 8
     /// The status capsule floats over the list, so leave some space at the bottom so the last row isn't covered
-    private static let pillClearance: CGFloat = 40
+    static let pillClearance: CGFloat = 40
 
     override func loadView() {
         let root = NSView()
@@ -97,6 +109,8 @@ final class FileContentViewController: NSViewController {
 
         setUpTable()
         setUpGrid()
+        columnBrowser.host = self
+        let columnScroll = columnBrowser.scrollView
 
         emptyLabel.textColor = .tertiaryLabelColor
         emptyLabel.font = .systemFont(ofSize: 13)
@@ -116,7 +130,7 @@ final class FileContentViewController: NSViewController {
         card.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(shadow)
         shadow.addSubview(card)
-        for v in [tableScroll, gridScroll, emptyLabel, preview, header, pill] as [NSView] {
+        for v in [tableScroll, gridScroll, columnScroll, emptyLabel, preview, header, pill] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(v)
         }
@@ -153,6 +167,8 @@ final class FileContentViewController: NSViewController {
         for scroll in [tableScroll, gridScroll] {
             scroll.automaticallyAdjustsContentInsets = false
             scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Self.pillClearance, right: 0)
+        }
+        for scroll in [tableScroll, gridScroll, columnScroll] {
             NSLayoutConstraint.activate([
                 scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
                 scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor),
@@ -260,6 +276,8 @@ final class FileContentViewController: NSViewController {
     private func updatePreviewVisibility() {
         let visible = PreviewPanelPreference.isEnabled && cardView.bounds.width >= PreviewPanelPreference.minimumCardWidth
             && !model.selection.isEmpty
+            // In columns, a selected folder already shows its contents in the next column
+            && !(layoutMode == .columns && model.selectedFolder != nil)
         let width = visible ? PreviewPanelPreference.width : 0
         guard previewTargetWidth != width else { return }
         let firstTime = previewTargetWidth < 0
@@ -337,10 +355,12 @@ final class FileContentViewController: NSViewController {
         guard renaming == nil, let url = url ?? targetURLs().first,
               let index = rows.firstIndex(where: { $0.url == url }) else { return }
         var field: NSTextField?
-        if model.viewMode == .list {
-            tableView.scrollRowToVisible(index)
-            let column = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
-            if column >= 0, let cell = tableView.view(atColumn: column, row: index, makeIfNecessary: true) as? NSTableCellView,
+        let inList = layoutMode != .icons
+        if inList {
+            let table = layoutMode == .columns ? columnBrowser.activeTable : tableView
+            table?.scrollRowToVisible(index)
+            let column = table?.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue)) ?? -1
+            if column >= 0, let cell = table?.view(atColumn: column, row: index, makeIfNecessary: true) as? NSTableCellView,
                let f = cell.textField {
                 f.isEditable = true
                 f.isSelectable = true
@@ -361,7 +381,7 @@ final class FileContentViewController: NSViewController {
             field = item?.setEditing(true)
         }
         guard let field, let window = view.window else { renameSelection([url]); return }
-        renaming = (url, field, field.stringValue, model.viewMode == .list)
+        renaming = (url, field, field.stringValue, inList)
         renameCancelled = false
         field.delegate = self
         window.makeFirstResponder(field)
@@ -516,7 +536,7 @@ final class FileContentViewController: NSViewController {
         return changed
     }
 
-    private func refresh() {
+    func refresh() {
         // A selection made with the keyboard shows the preview right away; one made with the mouse waits (see schedulePreviewVisibility)
         if NSApp.currentEvent?.type == .keyDown { updatePreviewVisibility() } else { schedulePreviewVisibility() }
         // Don't reload the list while renaming, or the field being edited would be replaced
@@ -526,12 +546,14 @@ final class FileContentViewController: NSViewController {
         }
         updatePlaceholder()
 
-        let mode = model.viewMode
+        let mode = layoutMode
         let modeChanged = mode != shownMode
         if modeChanged {
             shownMode = mode
             tableScroll.isHidden = mode != .list
             gridScroll.isHidden = mode != .icons
+            columnBrowser.scrollView.isHidden = mode != .columns
+            if mode != .columns { columnBrowser.clear() }
         }
 
         // Decide by "which folder the displayed items were read from", not the tab's path:
@@ -576,6 +598,8 @@ final class FileContentViewController: NSViewController {
             }
             if tagsChanged && (partial || !(rowsChanged || modeChanged)) { updateVisibleTags() }
             syncSortIndicator()
+        } else if mode == .columns {
+            columnBrowser.update(rows: rows, rowsChanged: rowsChanged)
         } else {
             if partial, let changedRows {
                 collectionView.reloadItems(at: Set(changedRows.map { IndexPath(item: $0, section: 0) }))
@@ -619,7 +643,9 @@ final class FileContentViewController: NSViewController {
                 ? L("You don't have permission to read this folder. You can allow Perspace access in System Settings › Privacy & Security.")
                 : (model.filter.isEmpty ? L("This folder is empty") : L("No items match “%@”", model.filter))
         }
-        emptyLabel.isHidden = !rows.isEmpty || !model.hasLoaded || model.missingPath != nil || model.tabs.isEmpty
+        let showsRows = !rows.isEmpty || !model.hasLoaded || model.missingPath != nil || model.tabs.isEmpty
+        emptyLabel.isHidden = showsRows || mode == .columns
+        if mode == .columns { columnBrowser.setActiveMessage(showsRows ? nil : emptyLabel.stringValue) }
 
         // Only reload the preview window when the items or selection actually changed (otherwise every size or tag update flickers and restarts videos)
         // Only the pane that controls the preview panel may reload it: in a split view, changes in the other pane must not restart a video playing here
@@ -633,7 +659,7 @@ final class FileContentViewController: NSViewController {
 
     /// After tags finish loading in the background, update only the dots in visible cells instead of reloading the whole list
     private func updateVisibleTags() {
-        if model.viewMode == .list {
+        if layoutMode == .list {
             let col = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier(SortKey.name.rawValue))
             let visible = tableView.rows(in: tableView.visibleRect)
             guard col >= 0, visible.length > 0 else { return }
@@ -662,6 +688,7 @@ final class FileContentViewController: NSViewController {
         let loading = model.slowLoadPath != nil && model.missingPath == nil
         tableScroll.alphaValue = loading ? 0 : 1
         gridScroll.alphaValue = loading ? 0 : 1
+        columnBrowser.scrollView.alphaValue = loading ? 0 : 1
         if let state {
             let view = ContentPlaceholder(kind: state, model: model)
             if let host = placeholderHost {
@@ -707,7 +734,9 @@ final class FileContentViewController: NSViewController {
         let wanted = indexes(of: model.selection)
         applyingSelection = true
         defer { applyingSelection = false }
-        if model.viewMode == .list {
+        if layoutMode == .columns {
+            columnBrowser.applySelection(wanted, scroll: scroll)
+        } else if layoutMode == .list {
             if tableView.selectedRowIndexes != wanted {
                 tableView.selectRowIndexes(wanted, byExtendingSelection: false)
             }
@@ -722,8 +751,9 @@ final class FileContentViewController: NSViewController {
     }
 
     private func scrollToTopUnlessSelected() {
-        guard model.selection.isEmpty else { return }
-        if model.viewMode == .list {
+        // A column keeps its own scroll position when it becomes the current one
+        guard model.selection.isEmpty, layoutMode != .columns else { return }
+        if layoutMode == .list {
             if !rows.isEmpty { tableView.scrollRowToVisible(0) }
         } else {
             gridScroll.contentView.scroll(to: .zero)
@@ -745,13 +775,18 @@ final class FileContentViewController: NSViewController {
         return indexes(of: model.selection).map { rows[$0].url }
     }
 
+    /// The item the context menu is about to open for; nil is the folder's empty space
+    func setMenuTarget(_ url: URL?) {
+        menuTargetIndex = url.flatMap { rowIndex[$0] } ?? -1
+    }
+
     @objc private func tableDoubleClicked(_ sender: Any?) {
         let row = tableView.clickedRow
         guard rows.indices.contains(row) else { return }
         model.open([rows[row].url])
     }
 
-    private func handleKey(_ event: NSEvent) -> Bool {
+    func handleKey(_ event: NSEvent) -> Bool {
         // Caps Lock is one of the device-independent flags; with it on, Space and Return would stop matching
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
         if handleTypeSelect(event, flags: flags) { return true }
@@ -967,16 +1002,7 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
         let key = SortKey(rawValue: column.identifier.rawValue) ?? .name
         if key == .name {
             let cell = tableView.makeView(withIdentifier: FileNameCell.id, owner: nil) as? FileNameCell ?? FileNameCell()
-            cell.textField?.stringValue = item.name
-            let url = item.url
-            cell.representedURL = url
-            cell.imageView?.image = IconCache.icon(for: item) { [weak cell] image in
-                guard let cell, cell.representedURL == url else { return }
-                cell.imageView?.image = image
-            }
-            cell.alphaValue = item.isHidden ? 0.55 : 1
-            cell.tagDots.tags = model.tags(of: item)
-            cell.toolTip = item.location.map { $0.isEmpty ? item.name : "\($0)/\(item.name)" } ?? item.name
+            cell.configure(item, tags: model.tags(of: item))
             return cell
         }
         let cell = tableView.makeView(withIdentifier: FileTextCell.id, owner: nil) as? FileTextCell ?? FileTextCell()
@@ -1102,7 +1128,7 @@ extension FileContentViewController: NSCollectionViewDataSource, NSCollectionVie
 // MARK: - Drag and drop
 
 extension FileContentViewController {
-    private func dragOperation(_ info: NSDraggingInfo, into target: URL?) -> NSDragOperation {
+    func dragOperation(_ info: NSDraggingInfo, into target: URL?) -> NSDragOperation {
         guard let target else { return [] }
         // Asked on every mouse move during a drag: read the pasteboard only once per drag, and check same-volume only once per target
         let cache = dragCache
@@ -1140,7 +1166,7 @@ extension FileContentViewController {
         return mask.contains(.move) ? .move : (mask.contains(.copy) ? .copy : [])
     }
 
-    private func performDrop(_ info: NSDraggingInfo, into target: URL?) -> Bool {
+    func performDrop(_ info: NSDraggingInfo, into target: URL?) -> Bool {
         let op = dragOperation(info, into: target)
         guard let target, !op.isEmpty else { return false }
         let urls = BrowserModel.fileURLs(on: info.draggingPasteboard)
@@ -1175,6 +1201,9 @@ extension FileContentViewController: NSMenuDelegate {
             list.state = model.viewMode == .list ? .on : .off
             viewMenu.addItem(icons)
             viewMenu.addItem(list)
+            let columns = item(L("Columns"), #selector(menuColumnMode), symbol: "rectangle.split.3x1")
+            columns.state = model.viewMode == .columns ? .on : .off
+            viewMenu.addItem(columns)
             view.submenu = viewMenu
             menu.addItem(view)
             menu.addItem(sortMenuItem())
@@ -1301,6 +1330,7 @@ extension FileContentViewController: NSMenuDelegate {
     @objc private func menuOpenInTerminal(_ sender: Any?) { model.openInTerminal(urls(sender).first) }
     @objc private func menuIconMode(_ sender: Any?) { model.viewMode = .icons }
     @objc private func menuListMode(_ sender: Any?) { model.viewMode = .list }
+    @objc private func menuColumnMode(_ sender: Any?) { model.viewMode = .columns }
     @objc private func menuToggleHidden(_ sender: Any?) { model.showHidden.toggle() }
 
     @objc private func menuQuickLook(_ sender: Any?) {
@@ -1564,6 +1594,7 @@ struct ViewModeToggle: View {
         HStack(spacing: 1) {
             segment("square.grid.2x2", .icons, L("View as Icons (⌘1)"))
             segment("list.bullet", .list, L("View as List (⌘2)"))
+            segment("rectangle.split.3x1", .columns, L("View as Columns (⌘3)"))
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
