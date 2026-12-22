@@ -82,7 +82,8 @@ The first three work from any app and can be changed under **Keyboard Shortcuts*
 | Edit workspaces and settings | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | Back / Forward / Enclosing folder | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | New folder tab / reopen closed folder | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
-| Next / previous folder in the workspace | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| Switch to the last used folder / the other way (hold <kbd>⌃</kbd> to go further) | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| Next / previous folder in the sidebar | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> |
 | Jump to folder 1–9 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
 | Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |

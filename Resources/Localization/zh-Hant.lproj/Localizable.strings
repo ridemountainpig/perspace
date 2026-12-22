@@ -49,6 +49,8 @@
 "Utilities" = "工具程式";
 "Go to Folder…" = "前往資料夾…";
 "Workspace" = "工作區";
+"Show Most Recently Used Folder" = "顯示最近使用的資料夾";
+"Show Least Recently Used Folder" = "顯示最久未使用的資料夾";
 "Show Next Folder" = "顯示下一個資料夾";
 "Show Previous Folder" = "顯示上一個資料夾";
 "Folder %ld" = "資料夾 %ld";
@@ -221,6 +223,7 @@
 "Anywhere" = "任何地方";
 "Not Set" = "未設定";
 "Switch workspace folders" = "切換工作區的資料夾";
+"Recently used folders, forward/back (hold ⌃ to keep going)" = "依最近使用順序切換資料夾／反向（按住 ⌃ 可繼續往前找）";
 "Next folder" = "下一個資料夾";
 "Previous folder" = "上一個資料夾";
 "Jump to folders 1–9" = "直接切到第 1～9 個資料夾";

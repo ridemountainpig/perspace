@@ -65,6 +65,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     /// The currently active pane; menus and shortcuts act on it
     var model: BrowserModel { focusedPane == .secondary ? secondaryModel ?? primaryModel : primaryModel }
     var content: FileContentViewController { focusedPane == .secondary ? secondaryContent ?? primaryContent : primaryContent }
+    /// The order ⌃Tab follows. Per window and only in memory: after a relaunch it starts over from the sidebar's order
+    private var recentTabs = RecentTabs()
     private var secondaryCancellable: AnyCancellable?
     private var splitSubscription: AnyCancellable?
     private var mouseMonitor: Any?
@@ -157,6 +159,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 self?.layoutTrafficLights()
             })
         }
+        // Going to another window or desktop with ⌃ still down: its release never reaches this window
+        windowObservers.append(center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+            self?.finishRecentFolder()
+        })
         layoutTrafficLights()
         setUpPanes(window: window, workspaceID: workspaceID)
     }
@@ -249,6 +255,12 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             updatePaneHighlights()
         }
         updateChrome()
+        noteShownFolder()
+    }
+
+    /// The active pane's folder is the one in use, for ⌃Tab's order
+    private func noteShownFolder() {
+        if let id = model.activeTab?.id { recentTabs.note(id) }
     }
 
     private func openSecondaryPane() {
@@ -362,6 +374,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             if chrome.focusedModel !== model { chrome.focusedModel = model }
             updatePaneHighlights()
             updateChrome()
+            noteShownFolder()
         }
         if makeFirstResponder { window?.makeFirstResponder(content.activeView) }
     }
@@ -763,6 +776,21 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc(paste:) func sfPaste(_ sender: Any?) { content.pasteFiles() }
 
     // Workspace folders
+    /// ⌃Tab / ⌃⇧Tab: steps through the folders by how recently this window showed them (see RecentTabs).
+    /// The step isn't final until ⌃ is released (finishRecentFolder).
+    func stepRecentFolder(_ offset: Int) {
+        let model = self.model
+        guard let current = model.activeTab?.id,
+              let id = recentTabs.step(offset, from: current, in: model.tabs.map(\.id), skipping: model.otherPaneTabID) else { return }
+        model.selectTab(id)
+    }
+
+    /// ⌃ was released (or the window lost the keyboard): the folder landed on is now the most recent one
+    func finishRecentFolder() { recentTabs.finish() }
+
+    /// From the menu there is no ⌃ to release, so each choice is a finished switch
+    @objc func sfRecentFolder(_ sender: Any?) { stepRecentFolder(1); finishRecentFolder() }
+    @objc func sfLeastRecentFolder(_ sender: Any?) { stepRecentFolder(-1); finishRecentFolder() }
     @objc func sfNextFolder(_ sender: Any?) { model.selectAdjacentTab(1) }
     @objc func sfPreviousFolder(_ sender: Any?) { model.selectAdjacentTab(-1) }
     @objc func sfSelectFolder(_ sender: NSMenuItem) {
@@ -831,7 +859,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             return true
         case #selector(sfReopenClosedFolder(_:)):
             return item.representedObject != nil || !model.recentlyClosed.isEmpty
-        case #selector(sfNextFolder(_:)), #selector(sfPreviousFolder(_:)):
+        case #selector(sfNextFolder(_:)), #selector(sfPreviousFolder(_:)),
+             #selector(sfRecentFolder(_:)), #selector(sfLeastRecentFolder(_:)):
             return model.tabs.count > (secondaryModel == nil ? 1 : 2)
         case #selector(sfCloseSplitPane(_:)), #selector(sfOtherPane(_:)):
             return secondaryModel != nil
@@ -874,14 +903,22 @@ final class WorkspaceWindow: NSWindow {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
-    /// ⌃Tab / ⌃⇧Tab switch folders. Handled here by key code instead of relying on the menu's key equivalent:
+    /// Releasing ⌃ ends a ⌃Tab switch
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged, !event.modifierFlags.contains(.control) {
+            (windowController as? WorkspaceWindowController)?.finishRecentFolder()
+        }
+        super.sendEvent(event)
+    }
+
+    /// ⌃Tab / ⌃⇧Tab switch between recently used folders. Handled here by key code instead of relying on the menu's key equivalent:
     /// with Shift held, Tab arrives as a backtab character that never matches a "\t" menu item, and AppKit's
     /// key-view-loop handling can take ⌃Tab before the menu sees it.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if event.type == .keyDown, event.keyCode == 48, mods.contains(.control), mods.isDisjoint(with: [.command, .option]),
            let controller = windowController as? WorkspaceWindowController {
-            if mods.contains(.shift) { controller.sfPreviousFolder(nil) } else { controller.sfNextFolder(nil) }
+            controller.stepRecentFolder(mods.contains(.shift) ? -1 : 1)
             return true
         }
         return super.performKeyEquivalent(with: event)

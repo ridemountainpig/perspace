@@ -48,6 +48,8 @@
 "Utilities" = "ユーティリティ";
 "Go to Folder…" = "フォルダへ移動…";
 "Workspace" = "ワークスペース";
+"Show Most Recently Used Folder" = "最近使ったフォルダを表示";
+"Show Least Recently Used Folder" = "最も長く使っていないフォルダを表示";
 "Show Next Folder" = "次のフォルダを表示";
 "Show Previous Folder" = "前のフォルダを表示";
 "Folder %ld" = "フォルダ %ld";
@@ -220,6 +222,7 @@
 "Anywhere" = "どこでも";
 "Not Set" = "未設定";
 "Switch workspace folders" = "ワークスペースのフォルダを切り替え";
+"Recently used folders, forward/back (hold ⌃ to keep going)" = "最近使ったフォルダを順に／逆順に切り替え（⌃ を押したまま続けて移動）";
 "Next folder" = "次のフォルダ";
 "Previous folder" = "前のフォルダ";
 "Jump to folders 1–9" = "1～9番目のフォルダに直接切り替え";

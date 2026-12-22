@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Hide Status Bar"), #selector(W.sfToggleStatusBar(_:)), "/")
             add(m, L("Show/Hide Sidebar"), #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control])
             m.addItem(.separator())
-            // ⌃⇥ belongs to "next folder"
+            // ⌃⇥ belongs to "recently used folder"
             add(m, L("Switch to Other Pane"), #selector(W.sfOtherPane(_:)), "\u{F703}", [.command, .option])
             add(m, L("Close This Pane"), #selector(W.sfCloseSplitPane(_:)), "w", [.command, .shift])
             m.addItem(.separator())
@@ -227,12 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Go to Folder…"), #selector(W.sfGoToFolder(_:)), "g", [.command, .shift])
         }
         menu(L("Workspace")) { m in
-            add(m, L("Show Next Folder"), #selector(W.sfNextFolder(_:)), "\t", .control)
-            add(m, L("Show Previous Folder"), #selector(W.sfPreviousFolder(_:)), "\t", [.control, .shift])
+            add(m, L("Show Most Recently Used Folder"), #selector(W.sfRecentFolder(_:)), "\t", .control)
+            add(m, L("Show Least Recently Used Folder"), #selector(W.sfLeastRecentFolder(_:)), "\t", [.control, .shift])
             add(m, L("Show Next Folder"), #selector(W.sfNextFolder(_:)), "}", .command)
-            m.items.last?.isHidden = true
             add(m, L("Show Previous Folder"), #selector(W.sfPreviousFolder(_:)), "{", .command)
-            m.items.last?.isHidden = true
             m.addItem(.separator())
             for n in 1...9 {
                 add(m, L("Folder %ld", n), #selector(W.sfSelectFolder(_:)), "\(n)", [.command, .option])

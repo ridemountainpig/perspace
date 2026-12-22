@@ -82,7 +82,8 @@ open /Applications/Perspace.app
 | ワークスペースと設定を管理 | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 戻る／進む／親フォルダへ | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | 新しいフォルダタブ／閉じたフォルダを開き直す | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
-| ワークスペースの次／前のフォルダへ | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| 直前に使ったフォルダへ／逆順（<kbd>⌃</kbd> を押したままさらに前へ） | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| サイドバーの次／前のフォルダへ | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> |
 | 1〜9 番目のフォルダへ | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
 | このフォルダを検索（サブフォルダも含む） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | サイドバーの表示／非表示 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |

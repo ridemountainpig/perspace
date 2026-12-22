@@ -82,7 +82,8 @@ open /Applications/Perspace.app
 | 管理工作區與設定 | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | 上一頁／下一頁／上層資料夾 | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | 新增資料夾分頁／重新打開關閉的資料夾 | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
-| 切到工作區的下一個／上一個資料夾 | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| 切回最近使用的資料夾／反向（按住 <kbd>⌃</kbd> 可繼續往前找） | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
+| 切到側邊欄的下一個／上一個資料夾 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>[</kbd> |
 | 切到第 1–9 個資料夾 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
 | 搜尋這個資料夾（包含子資料夾） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | 顯示或隱藏側邊欄 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
