@@ -248,6 +248,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recent.submenu?.delegate = self
             m.addItem(recent)
             m.addItem(.separator())
+            add(m, L("Export Folder List…"), #selector(W.sfExportFolderList(_:)))
+            m.addItem(.separator())
             // No key shown: the global hotkey can be changed or turned off (⌘, in the Perspace menu always works)
             add(m, L("Manage Workspaces & Settings…"), #selector(showManager(_:)), "", [], target: self)
         }

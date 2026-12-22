@@ -54,6 +54,10 @@
 "Back to Starting Folder" = "フォルダの最初の場所に戻る";
 "Add Folder…" = "フォルダを追加…";
 "Add Selected Folder to Workspace" = "選択したフォルダをワークスペースに追加";
+"Export Folder List…" = "フォルダ一覧を書き出す…";
+"Couldn't Export Folder List" = "フォルダ一覧を書き出せませんでした";
+"Pinned in This Workspace" = "このワークスペースに固定したフォルダ";
+"Temporary Folders" = "一時フォルダ";
 "Window" = "ウインドウ";
 "Minimize" = "Dockにしまう";
 "Help" = "ヘルプ";

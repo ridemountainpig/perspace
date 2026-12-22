@@ -771,6 +771,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     }
     @objc func sfResetFolder(_ sender: Any?) { if let id = model.activeTab?.id { model.resetTab(id) } }
     @objc func sfAddAsFolder(_ sender: Any?) { content.addSelectionAsTabs() }
+    @objc func sfExportFolderList(_ sender: Any?) { FolderListExport.run(model.workspaceID, view: model.viewID) }
 
     // Files
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
@@ -818,7 +819,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfToggleStatusBar(_:)):
             item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")
             return true
-        case #selector(sfGoUtilities(_:)): return !model.tabs.isEmpty
+        case #selector(sfGoUtilities(_:)), #selector(sfExportFolderList(_:)): return !model.tabs.isEmpty
         case #selector(sfNewFolder(_:)), #selector(sfOpenInFinder(_:)), #selector(sfOpenInTerminal(_:)): return hasFolder
         case #selector(sfIconMode(_:)):
             item.state = model.viewMode == .icons ? .on : .off

@@ -54,6 +54,10 @@
 "Back to Starting Folder" = "回到文件夹起点";
 "Add Folder…" = "添加文件夹…";
 "Add Selected Folder to Workspace" = "将所选文件夹添加到工作区";
+"Export Folder List…" = "导出文件夹列表…";
+"Couldn't Export Folder List" = "无法导出文件夹列表";
+"Pinned in This Workspace" = "固定在这个工作区的文件夹";
+"Temporary Folders" = "临时文件夹";
 "Window" = "窗口";
 "Minimize" = "最小化";
 "Help" = "帮助";
