@@ -690,6 +690,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             menu.addItem(item)
         }
         add(L("New Folder"), #selector(sfNewFolder(_:)), "folder.badge.plus")
+        let newFile = NewFileMenu.item(target: self, create: #selector(sfNewFile(_:)), createNamed: #selector(sfNewFileNamed(_:)))
+        newFile.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        menu.addItem(newFile)
         add(L("Add Other Folder to Workspace…"), #selector(sfAddFolderTab(_:)), "plus.rectangle.on.folder")
         add(L("Go to Folder…"), #selector(sfGoToFolder(_:)), "arrow.turn.down.right")
         menu.addItem(.separator())
@@ -716,6 +719,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfGoUp(_ sender: Any?) { model.goUp() }
     @objc func sfOpenSelection(_ sender: Any?) { content.openSelection() }
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
+    @objc func sfNewFile(_ sender: Any?) { content.newFile(withExtension: NewFileMenu.fileExtension(from: sender)) }
+    @objc func sfNewFileNamed(_ sender: Any?) { content.newFileWithCustomName() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfPasteMove(_ sender: Any?) { content.pasteFiles(move: true) }
@@ -819,7 +824,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")
             return true
         case #selector(sfGoUtilities(_:)): return !model.tabs.isEmpty
-        case #selector(sfNewFolder(_:)), #selector(sfOpenInFinder(_:)), #selector(sfOpenInTerminal(_:)): return hasFolder
+        case #selector(sfNewFolder(_:)), #selector(sfNewFile(_:)), #selector(sfNewFileNamed(_:)),
+             #selector(sfOpenInFinder(_:)), #selector(sfOpenInTerminal(_:)): return hasFolder
         case #selector(sfIconMode(_:)):
             item.state = model.viewMode == .icons ? .on : .off
             return true

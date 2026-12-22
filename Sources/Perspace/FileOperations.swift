@@ -474,6 +474,24 @@ final class FileOperationCenter: ObservableObject {
         }
     }
 
+    /// Creates an empty file; fails if something is already there instead of overwriting it
+    func createFile(_ url: URL) throws {
+        try Data().write(to: url, options: .withoutOverwriting)
+        registerFileCreationUndo(url)
+    }
+
+    /// The file may have been filled in since it was made: undo moves it to the Trash,
+    /// and redo puts that same file back rather than making another empty one
+    private func registerFileCreationUndo(_ url: URL) {
+        registerUndo(L("New File")) { center in
+            let trashed = center.trashNow([url])
+            guard !trashed.isEmpty else { return }
+            center.registerUndo(L("New File")) { c in
+                if !c.putBack(trashed).isEmpty { c.registerFileCreationUndo(url) }
+            }
+        }
+    }
+
     // MARK: - Undo
 
     private func registerUndo(_ name: String, _ handler: @escaping (FileOperationCenter) -> Void) {

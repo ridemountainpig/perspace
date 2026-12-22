@@ -1451,29 +1451,58 @@ final class BrowserModel: ObservableObject {
         let target = Self.uniqueDestination(for: name, in: dir)
         do {
             try FileOperationCenter.shared.createFolder(target)
-            // A filter that hides the new folder would leave it invisible and skip the rename that follows: clear it
-            let q = filter.trimmingCharacters(in: .whitespaces)
-            if !q.isEmpty, isDeepSearch || !target.lastPathComponent.localizedCaseInsensitiveContains(q) { filter = "" }
-            reload { [weak self] in
-                guard let self, let url = self.items.first(where: { $0.name == target.lastPathComponent })?.url else { return }
-                self.selection = [url]
-                completion?(url)
-            }
+            selectNewItem(target, then: completion)
         } catch {
             Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
         }
+    }
+
+    /// Creates an empty file, selects it once loaded, and calls completion.
+    /// If the name is taken: numbered picks the next free one ("untitled 2.txt"); otherwise (a name the user typed) it says so and creates nothing.
+    func createFile(named newName: String, numbered: Bool, then completion: ((URL) -> Void)? = nil) {
+        guard let dir = currentURL else { return }
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, isAllowedName(name) else { return }
+        let target = numbered ? Self.uniqueDestination(for: name, in: dir) : dir.appendingPathComponent(name)
+        if !numbered, FileManager.default.fileExists(atPath: target.path) {
+            Prompt.info(L("An item named “%@” already exists", name), message: L("Please choose a different name."))
+            return
+        }
+        do {
+            try FileOperationCenter.shared.createFile(target)
+            selectNewItem(target, then: completion)
+        } catch {
+            Prompt.info(L("Couldn't Create File"), message: error.localizedDescription)
+        }
+    }
+
+    /// Reloads, then selects an item just created in the current folder
+    private func selectNewItem(_ target: URL, then completion: ((URL) -> Void)?) {
+        // A filter that hides the new item would leave it invisible and skip the rename that follows: clear it
+        let q = filter.trimmingCharacters(in: .whitespaces)
+        if !q.isEmpty, isDeepSearch || !target.lastPathComponent.localizedCaseInsensitiveContains(q) { filter = "" }
+        reload { [weak self] in
+            guard let self, let url = self.items.first(where: { $0.name == target.lastPathComponent })?.url else { return }
+            self.selection = [url]
+            completion?(url)
+        }
+    }
+
+    /// Explains what's wrong when a typed name can't be used
+    private func isAllowedName(_ name: String) -> Bool {
+        guard !name.contains("/"), !name.hasPrefix(".") || showHidden else {
+            Prompt.info(name.contains("/") ? L("Names can't contain “/”") : L("Names that begin with “.” become hidden files"),
+                        message: name.contains("/") ? "" : L("To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first."))
+            return false
+        }
+        return true
     }
 
     /// Returns whether the name was actually changed
     @discardableResult
     func rename(_ url: URL, to newName: String) -> Bool {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != url.lastPathComponent else { return false }
-        guard !name.contains("/"), !name.hasPrefix(".") || showHidden else {
-            Prompt.info(name.contains("/") ? L("Names can't contain “/”") : L("Names that begin with “.” become hidden files"),
-                        message: name.contains("/") ? "" : L("To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first."))
-            return false
-        }
+        guard !name.isEmpty, name != url.lastPathComponent, isAllowedName(name) else { return false }
         let target = url.deletingLastPathComponent().appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: target.path),
            target.path.lowercased() != url.path.lowercased() {

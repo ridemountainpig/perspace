@@ -920,6 +920,25 @@ final class FileContentViewController: NSViewController {
         }
     }
 
+    /// Creates an empty 「未命名.txt」 ("untitled.txt") and starts renaming, like newFolder
+    func newFile(withExtension ext: String) {
+        model.createFile(named: "\(L("untitled")).\(ext)", numbered: true) { [weak self] url in
+            DispatchQueue.main.async { self?.beginInlineRename(url) }
+        }
+    }
+
+    /// Asks for the full name first, so any extension (or none) works
+    func newFileWithCustomName() {
+        guard let window = view.window, model.currentURL != nil else { return }
+        Prompt.textSheet(on: window, title: L("New File"), initial: "\(L("untitled")).\(NewFileMenu.defaultExtension)", ok: L("Create"),
+                         selectBaseName: true) { [weak self] name in
+            self?.model.createFile(named: name, numbered: false) { _ in
+                DispatchQueue.main.async { self?.applySelectionFromModel(scroll: true) }
+            }
+            self?.focusFileView()
+        }
+    }
+
     /// Dialog-based rename (fallback when in-place editing isn't available)
     func renameSelection(_ urls: [URL]? = nil) {
         guard let window = view.window, let url = (urls ?? targetURLs()).first else { return }
@@ -1160,6 +1179,10 @@ extension FileContentViewController: NSMenuDelegate {
         let urls = targetURLs(forMenu: true)
         if urls.isEmpty {
             menu.addItem(item(L("New Folder"), #selector(menuNewFolder), symbol: "folder.badge.plus"))
+            let newFile = NewFileMenu.item(target: self, create: #selector(menuNewFile), createNamed: #selector(menuNewFileNamed))
+            newFile.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+            newFile.isEnabled = model.currentURL != nil && model.missingPath == nil
+            menu.addItem(newFile)
             let paste = item(L("Paste Item"), #selector(menuPaste), symbol: "doc.on.clipboard")
             paste.isEnabled = canPaste
             menu.addItem(paste)
@@ -1291,6 +1314,8 @@ extension FileContentViewController: NSMenuDelegate {
         DispatchQueue.main.async { self.beginInlineRename(targets.first) }
     }
     @objc private func menuNewFolder(_ sender: Any?) { newFolder() }
+    @objc private func menuNewFile(_ sender: Any?) { newFile(withExtension: NewFileMenu.fileExtension(from: sender)) }
+    @objc private func menuNewFileNamed(_ sender: Any?) { newFileWithCustomName() }
     @objc private func menuAirDrop(_ sender: Any?) { Sharing.airDrop(urls(sender)) }
     @objc private func menuCompress(_ sender: Any?) { model.compress(urls(sender)) }
     @objc private func menuExtract(_ sender: Any?) { urls(sender).forEach(model.extract) }
