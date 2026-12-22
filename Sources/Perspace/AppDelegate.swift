@@ -212,6 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Show Hidden Files"), #selector(W.sfToggleHidden(_:)), ".", [.command, .shift])
         }
         menu(L("Go")) { m in
+            add(m, L("Command Palette…"), #selector(W.sfCommandPalette(_:)), "k")
+            m.addItem(.separator())
             add(m, L("Back"), #selector(W.sfGoBack(_:)), "[")
             add(m, L("Forward"), #selector(W.sfGoForward(_:)), "]")
             add(m, L("Enclosing Folder"), #selector(W.sfGoUp(_:)), "\u{F700}")

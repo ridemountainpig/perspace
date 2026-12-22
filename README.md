@@ -27,6 +27,7 @@ If you split your work across desktops (one for a project, one for design, one f
 - **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look. Move a folder tab to another workspace from its right-click menu or by dragging it onto that workspace.
 - **Remembered across restarts.** Bring up a desktop's workspace and its tabs and scroll positions are as you left them. Nothing to reassign. (Turn on “Open the Workspace When Switching to Its Desktop” in Settings to have it open by itself.)
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
+- **Command palette.** Press <kbd>⌘</kbd> <kbd>K</kbd> and type a few letters to jump to any folder in any workspace, find a file in this one, or run any menu command.
 - **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
@@ -84,6 +85,7 @@ The first three work from any app and can be changed under **Keyboard Shortcuts*
 | New folder tab / reopen closed folder | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
 | Next / previous folder in the workspace | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
 | Jump to folder 1–9 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
+| Command palette: go to any folder, workspace or file, or run a command | <kbd>⌘</kbd> <kbd>K</kbd> |
 | Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | Undo / Redo file actions | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |

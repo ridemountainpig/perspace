@@ -513,3 +513,14 @@
 "Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
 "Check for Updates" = "アップデートを確認";
 "Check Now" = "今すぐ確認";
+"Command Palette…" = "コマンドパレット…";
+"Command Palette" = "コマンドパレット";
+"Go to a folder or file, or run a command" = "フォルダやファイルへ移動、またはコマンドを実行";
+"Command palette: go to any folder, workspace or file, or run a command" = "コマンドパレット：フォルダ、ワークスペース、ファイルへ移動、またはコマンドを実行";
+"Workspaces" = "ワークスペース";
+"Commands" = "コマンド";
+"Files in This Workspace" = "このワークスペースのファイル";
+"Opens in a new tab here" = "ここで新しいタブに開く";
+"Open in New Tab" = "新しいタブで開く";
+"Run" = "実行";
+"Close" = "閉じる";

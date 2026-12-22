@@ -514,3 +514,14 @@
 "Automatically Download and Install Updates" = "自動下載並安裝更新";
 "Check for Updates" = "檢查更新";
 "Check Now" = "立即檢查";
+"Command Palette…" = "指令面板…";
+"Command Palette" = "指令面板";
+"Go to a folder or file, or run a command" = "前往資料夾、檔案，或執行指令";
+"Command palette: go to any folder, workspace or file, or run a command" = "指令面板：前往任何資料夾、工作區或檔案，或執行指令";
+"Workspaces" = "工作區";
+"Commands" = "指令";
+"Files in This Workspace" = "這個工作區的檔案";
+"Opens in a new tab here" = "在這裡用新分頁打開";
+"Open in New Tab" = "在新分頁打開";
+"Run" = "執行";
+"Close" = "關閉";
