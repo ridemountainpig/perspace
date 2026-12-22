@@ -514,3 +514,11 @@
 "Automatically Download and Install Updates" = "自動下載並安裝更新";
 "Check for Updates" = "檢查更新";
 "Check Now" = "立即檢查";
+"Couldn't go to that folder" = "無法前往那個資料夾";
+"Other Apps" = "其他 App";
+"Needs the Accessibility permission, which macOS uses for apps that work with other apps' windows. Perspace only looks for Open and Save dialogs and opens the folder you click. It never presses Open or Save." = "需要「輔助使用」權限，macOS 用它來管理能操作其他 App 視窗的 App。Perspace 只會尋找打開與儲存對話框，並前往你點選的資料夾，不會替你按下「打開」或「儲存」。";
+"Show Workspace Folders Beside Open and Save Dialogs" = "在打開與儲存對話框旁顯示工作區資料夾";
+"In any app, click a folder of this desktop's workspace to go there." = "在任何 App 裡，點一下這個桌面工作區的資料夾就能前往。";
+"Permission Needed" = "需要權限";
+"Turn on Perspace in System Settings › Privacy & Security › Accessibility." = "請到「系統設定 › 隱私權與安全性 › 輔助使用」開啟 Perspace。";
+"Open System Settings" = "打開系統設定";

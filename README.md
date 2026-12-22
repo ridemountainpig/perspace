@@ -29,6 +29,7 @@ If you split your work across desktops (one for a project, one for design, one f
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
 - **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
+- **Your folders in every app's Open and Save dialogs.** Optionally, a list of this desktop's workspace folders appears beside the dialog in any app; click one to go there. Turn it on under **General Settings › Other Apps**.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
 - **Localized** in English, Traditional Chinese, Simplified Chinese, and Japanese.
 
@@ -94,6 +95,7 @@ Closing a workspace with the red button keeps it closed on that desktop until th
 ## Permissions
 
 - **Automation (Finder)** — the first time you choose **Open in Finder**, macOS asks whether Perspace may control Finder. Allowing it lets Perspace open the Finder window on the *current* desktop. If you decline, it falls back to a normal open, which may switch desktops.
+- **Accessibility** — only if you turn on **Show Workspace Folders Beside Open and Save Dialogs**. Perspace uses it to notice Open and Save dialogs and to press the dialog's own Go to Folder keys (<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>G</kbd>) when you click a folder. It looks at windows, not at what's inside them, and never presses Open or Save.
 - **Files and Folders** — macOS asks the first time Perspace reads Downloads, Documents, or Desktop.
 
 ## How it works

@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if DEBUG
         if DebugDragTest.runIfRequested() { return }
         if SelfTest.runIfRequested() { return }
+        if DebugDialogTest.runIfRequested() { return }
         #endif
         if IntroController.runSnapshotIfRequested() { return }
         statusMenu = StatusMenuController()
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DockPreference.apply()
         // Sparkle: checks GitHub Releases once a day (only in a packaged, signed build; see Updater.swift)
         AppUpdater.shared.start()
+        FileDialogStrip.shared.start()
         // The first use of sharing loads the system Share framework (~30 ms); do it when idle after launch so the first right-click doesn't stutter
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { _ = Sharing.airDropIcon(size: 18) }
         if !SpaceReader.isAvailable {
