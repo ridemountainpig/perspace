@@ -23,6 +23,14 @@ enum DebugDialogTest {
                 timer.invalidate()
                 print("dialog: \(dialog.node.identifier ?? "?") role=\(dialog.node.role ?? "?") frame=\(dialog.frame) after \(Date().timeIntervalSince(started))s")
                 let clicked = Date()
+                let pid = dialog.pid
+                Thread.detachNewThread {
+                    // What the app reports while the jump runs: roles and identifiers only
+                    for _ in 0..<12 {
+                        print(String(format: "  %.2f ", Date().timeIntervalSince(clicked)) + summary(pid))
+                        Thread.sleep(forTimeInterval: 0.2)
+                    }
+                }
                 strip.jump(to: target) { outcome in
                     print("jump: \(outcome) in \(Date().timeIntervalSince(clicked))s")
                     print(outcome == .arrived ? "DIALOGTEST PASSED" : "DIALOGTEST FAILED")
@@ -36,6 +44,19 @@ enum DebugDialogTest {
             }
         }
         return true
+    }
+
+    private static func summary(_ pid: pid_t) -> String {
+        func name(_ n: AXNode?) -> String { n.map { "\($0.role ?? "?")#\($0.identifier ?? "-")" } ?? "nil" }
+        let app = AXNode.app(pid)
+        let window = app.node(kAXFocusedWindowAttribute), element = app.node(kAXFocusedUIElementAttribute)
+        var chain: [String] = []
+        var up = element
+        while let e = up, chain.count < 8 { chain.append(name(e)); up = e.parent }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        return "front=\(front) mods=\(CGEventSource.flagsState(.hidSystemState).rawValue) window=\(name(window)) parent=\(name(window?.parent)) "
+            + "sheets=\(window?.sheets.map { name($0) + "[" + $0.sheets.map(name).joined(separator: ",") + "]" } ?? []) "
+            + "windows=\(app.children.map(name)) focus=\(chain.joined(separator: " < "))"
     }
 }
 
