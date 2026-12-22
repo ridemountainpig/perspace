@@ -120,6 +120,8 @@ final class CommandPaletteModel: ObservableObject {
     private let activeTab: UUID?
     private let roots: [String]
     private let showHidden: Bool
+    /// This workspace's folders are already listed as such: not again among the files (lowercase: disks usually ignore case)
+    private let openPaths: Set<String>
     private let fileSearch = PaletteFileSearch()
     private let onPick: (PaletteItem, Bool) -> Void
     private var lastMouse = NSEvent.mouseLocation
@@ -137,6 +139,7 @@ final class CommandPaletteModel: ObservableObject {
         activeTab = model.activeTab?.id
         roots = model.workspace.map { PaletteSource.searchRoots(of: $0) } ?? []
         showHidden = model.showHidden
+        openPaths = Set(model.tabs.map { $0.currentPath.lowercased() })
         fileSearch.onResults = { [weak self] paths, finished in self?.show(paths, finished: finished) }
         refresh(selectFirst: true)
     }
@@ -157,7 +160,7 @@ final class CommandPaletteModel: ObservableObject {
     }
 
     private func show(_ paths: [String], finished: Bool) {
-        files = paths.filter { PaletteSource.isListed($0, roots: roots, showHidden: showHidden) }
+        files = paths.filter { PaletteSource.isListed($0, roots: roots, showHidden: showHidden) && !openPaths.contains($0.lowercased()) }
             .map { PaletteSource.file(URL(fileURLWithPath: $0)) }
         if finished { isSearchingFiles = false }
         refresh(selectFirst: false)
