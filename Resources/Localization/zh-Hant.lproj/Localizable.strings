@@ -55,6 +55,10 @@
 "Back to Starting Folder" = "回到資料夾起點";
 "Add Folder…" = "加入資料夾…";
 "Add Selected Folder to Workspace" = "把所選資料夾加入工作區";
+"Export Folder List…" = "匯出資料夾清單…";
+"Couldn't Export Folder List" = "無法匯出資料夾清單";
+"Pinned in This Workspace" = "固定在這個工作區的資料夾";
+"Temporary Folders" = "暫時資料夾";
 "Window" = "視窗";
 "Minimize" = "縮到 Dock";
 "Help" = "輔助說明";

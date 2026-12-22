@@ -141,6 +141,8 @@ struct ManagerSidebar: View {
                                     WindowCoordinator.shared.refreshTitles()
                                 }
                             }
+                            Button(L("Export Folder List…")) { FolderListExport.run(ws.id) }
+                                .disabled(ws.tabs.isEmpty)
                             Divider()
                             Button(L("Delete This Workspace…"), role: .destructive) { state.deleteWorkspace(ws.id, store: store) }
                         }
@@ -490,6 +492,9 @@ struct WorkspaceDetail: View {
                     .padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
                     Spacer()
+                    Button(L("Export Folder List…")) { FolderListExport.run(workspaceID) }
+                        .buttonStyle(.settings)
+                        .disabled(workspace?.tabs.isEmpty ?? true)
                 }
                 .settingsRowPadding()
             }
