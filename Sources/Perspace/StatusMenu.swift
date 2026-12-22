@@ -114,6 +114,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         Self.showShortcut(GlobalShortcut.picker, on: pick)
         pick.image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: nil)
         menu.addItem(pick)
+        let little = action("Little Perspace", #selector(showLittle), nil)
+        Self.showShortcut(GlobalShortcut.little, on: little)
+        little.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: nil)
+        menu.addItem(little)
         let add = action(L("New Workspace…"), #selector(newWorkspace), nil)
         add.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
         menu.addItem(add)
@@ -186,6 +190,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     @objc private func pickHere() {
         WindowCoordinator.shared.togglePickerForActiveSpace()
+    }
+
+    @objc private func showLittle() {
+        LittlePerspaceController.show()
     }
 
     @objc private func newWorkspace() {

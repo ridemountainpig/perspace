@@ -2,7 +2,7 @@ import Carbon
 import Foundation
 
 /// Global hotkeys via Carbon's RegisterEventHotKey; no Accessibility permission needed.
-/// Several can be registered at once, each identified by id (see GlobalShortcut for the app's three).
+/// Several can be registered at once, each identified by id (see GlobalShortcut for the app's own).
 final class HotKey {
     private static var actions: [UInt32: () -> Void] = [:]
     private static var handlerRef: EventHandlerRef?

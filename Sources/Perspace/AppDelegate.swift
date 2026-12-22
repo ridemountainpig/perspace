@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
-        // ⌥Space (workspace), ⇧⌥Space (manager), ⌃⌥Space (picker); all configurable in Settings
+        // ⌥Space (workspace), ⇧⌥Space (manager), ⌃⌥Space (picker), ⌃⇧Space (Little Perspace); all configurable in Settings
         GlobalShortcut.registerAll()
         DockPreference.apply()
         // Sparkle: checks GitHub Releases once a day (only in a packaged, signed build; see Updater.swift)

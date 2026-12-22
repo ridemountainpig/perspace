@@ -513,3 +513,9 @@
 "Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
 "Check for Updates" = "アップデートを確認";
 "Check Now" = "今すぐ確認";
+"Open/close Little Perspace" = "Little Perspace を開く／閉じる";
+"A small window for a quick look at a folder" = "フォルダをさっと確認するための小さなウインドウ";
+"Close (Esc)" = "閉じる（Esc）";
+"Go to Another Folder" = "ほかのフォルダへ移動";
+"Open in This Desktop's Workspace (⌃⌘T)" = "このデスクトップのワークスペースで開く（⌃⌘T）";
+"Add to Workspace" = "ワークスペースに追加";
