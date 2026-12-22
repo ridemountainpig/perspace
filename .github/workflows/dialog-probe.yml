@@ -16,3 +16,7 @@ jobs:
       - run: swift build
       - run: brew install --cask visual-studio-code || true
       - run: bash .github/probe/probe.sh
+      - run: swift test 2>&1 | tail -40
+        shell: bash -eo pipefail {0}
+      - run: swift build -c release 2>&1 | grep -E 'warning|error|Compiling|complete' | tail -30
+

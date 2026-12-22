@@ -58,6 +58,9 @@ final class FileDialogStrip: ObservableObject {
         isEnabled = true
         refresh()
     }
+
+    var statusForTest: FileDialogStripModel.Status { model.status }
+    var panelForTest: NSPanel? { panel }
     #endif
 
     static func openAccessibilitySettings() {
