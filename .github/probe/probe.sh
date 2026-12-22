@@ -25,6 +25,7 @@ round() { # name, app, saves?
   fi
   pkill -9 -x "$2"; pkill -9 -f "$2.app" ; sleep 1
 }
+xattr -dr com.apple.quarantine '/Applications/Google Chrome.app' '/Applications/Visual Studio Code.app'
 defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
 t 25 open -a TextEdit; sleep 5; keys 'keystroke "n" using command down'; sleep 1; keys 'keystroke "hello"'
 keys 'keystroke "s" using command down'; round textedit-save TextEdit save

@@ -194,25 +194,35 @@ final class AXFileDialogDriver: FileDialogDriver {
         return focused
     }
 
-    func pressGoToFolder() { press(gKey, flags: [.maskCommand, .maskShift]) }
+    /// ⌘ and ⇧ are pressed and released as keys of their own. A G that merely says they're down would leave the system
+    /// believing they still are: the next Return, and everything the user types, would become a ⇧⌘ shortcut.
+    func pressGoToFolder() {
+        post(CGKeyCode(kVK_Command), down: true, flags: .maskCommand)
+        post(CGKeyCode(kVK_Shift), down: true, flags: [.maskCommand, .maskShift])
+        post(gKey, down: true, flags: [.maskCommand, .maskShift])
+        post(gKey, down: false, flags: [.maskCommand, .maskShift])
+        post(CGKeyCode(kVK_Shift), down: false, flags: .maskCommand)
+        post(CGKeyCode(kVK_Command), down: false, flags: [])
+    }
 
     func setPathField(_ path: String) {
         guard let field = pathField else { return }
         AXUIElementSetAttributeValue(field.element, kAXValueAttribute as CFString, path as CFString)
     }
 
-    func pressReturn() { press(CGKeyCode(kVK_Return), flags: []) }
+    func pressReturn() {
+        post(CGKeyCode(kVK_Return), down: true, flags: [])
+        post(CGKeyCode(kVK_Return), down: false, flags: [])
+    }
 
     func wait(_ seconds: TimeInterval) { Thread.sleep(forTimeInterval: seconds) }
 
     /// Posted like a real key press, not to the app: the dialog is drawn by a separate system process, so keys sent to the app don't reach it
-    private func press(_ key: CGKeyCode, flags: CGEventFlags) {
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
-            // Without a gap the dialog can miss the key
-            Thread.sleep(forTimeInterval: 0.012)
-        }
+    private func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)
+        event?.flags = flags
+        event?.post(tap: .cghidEventTap)
+        // Without a gap the dialog can miss the key
+        Thread.sleep(forTimeInterval: 0.012)
     }
 }
