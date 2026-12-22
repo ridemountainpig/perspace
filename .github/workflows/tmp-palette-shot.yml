@@ -1,0 +1,39 @@
+name: tmp palette screenshots
+on:
+  push:
+    branches: [claude/project-thread-9ygay4]
+jobs:
+  shot:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/make-app.sh
+      - name: Shoot
+        run: |
+          mkdir -p ~/Work/website/docs ~/Work/"Design Assets" ~/Downloads/invoices /tmp/state /tmp/zh /tmp/en
+          touch ~/Work/website/README.md ~/Work/website/docs/"Download page.md" ~/Work/"Design Assets"/logo.txt ~/Work/website/docs/domains.txt
+          python3 - <<'PY'
+          import json,os,uuid
+          h=os.path.expanduser('~'); u=lambda:str(uuid.uuid4()).upper()
+          t=lambda p,d=None:dict(id=u(),rootPath=p,currentPath=p,backStack=[],forwardStack=[],selection=[],**({'lastUsed':d} if d else {}))
+          a=dict(id=u(),name='Development',symbol='terminal.fill',tabs=[t(h+'/Work/website','2026-12-22T10:00:00Z'),t(h+'/Work/website/docs','2026-12-22T09:00:00Z')])
+          b=dict(id=u(),name='Design',symbol='paintbrush.fill',tabs=[t(h+'/Work/Design Assets','2026-12-22T09:30:00Z')])
+          for w in (a,b): w['activeTabID']=w['tabs'][0]['id']
+          json.dump(dict(schemaVersion=1,workspaces=[a,b],onboardingVersion=99),open('/tmp/state/state.json','w'))
+          PY
+          sleep 5
+          for l in zh-Hant:zh en:en; do
+            SF_STATE_DIR=/tmp/state SF_SNAPSHOT_DIR=/tmp/${l#*:} build/Perspace.app/Contents/MacOS/Perspace -AppleLanguages "(${l%:*})" > /tmp/${l#*:}/log.txt 2>&1 &
+            pid=$!
+            for i in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            kill $pid 2>/dev/null || true
+          done
+          cp /tmp/state/*.json /tmp/zh/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            /tmp/zh
+            /tmp/en
