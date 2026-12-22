@@ -821,6 +821,8 @@ struct SettingsDetail: View {
                 }
             }
 
+            FileDialogSettingsSection()
+
             SettingsSection(title: L("Favorite Folders"), note: L("Pinned at the top of the sidebar in every workspace. Each workspace remembers where you browsed to; click it again in the sidebar to go back to where it starts. Click an icon to change it; drag to reorder.")) {
                 ForEach(store.state.favoriteFolders, id: \.self) { path in
                     FavoriteRow(path: path, onRemove: { store.removeFavorite(path) })
@@ -940,6 +942,26 @@ struct SettingsDetail: View {
 }
 
 /// Software Update: Sparkle's own preferences (stored by Sparkle in user defaults) plus a manual check
+/// The folder list beside other apps' Open and Save dialogs, and the permission it needs
+private struct FileDialogSettingsSection: View {
+    @ObservedObject private var strip = FileDialogStrip.shared
+
+    var body: some View {
+        SettingsSection(title: L("Other Apps"), note: L("Needs the Accessibility permission, which macOS uses for apps that work with other apps' windows. Perspace only looks for Open and Save dialogs and opens the folder you click. It never presses Open or Save.")) {
+            SettingsToggleRow(title: L("Show Workspace Folders Beside Open and Save Dialogs"),
+                              subtitle: L("In any app, click a folder of this desktop's workspace to go there."),
+                              isOn: Binding(get: { strip.isEnabled }, set: { strip.setEnabled($0) }))
+            if strip.isEnabled, !strip.isTrusted {
+                SettingsRow(title: L("Permission Needed"),
+                            subtitle: L("Turn on Perspace in System Settings › Privacy & Security › Accessibility.")) {
+                    Button(L("Open System Settings")) { FileDialogStrip.openAccessibilitySettings() }
+                        .buttonStyle(.settings)
+                }
+            }
+        }
+    }
+}
+
 private struct UpdateSettingsSection: View {
     @State private var autoCheck = AppUpdater.shared.automaticallyChecksForUpdates
     @State private var autoDownload = AppUpdater.shared.automaticallyDownloadsUpdates

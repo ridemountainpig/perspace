@@ -34,6 +34,9 @@ struct KeyCombo: Equatable {
         self.modifiers = modifiers
     }
 
+    /// Where a letter is on the current keyboard layout (G isn't where it is on a US keyboard in e.g. Dvorak). Main thread only.
+    static func keyCode(for letter: String) -> UInt32? { (0..<UInt32(50)).first { keyName($0) == letter } }
+
     private static func keyName(_ code: UInt32) -> String {
         switch Int(code) {
         case kVK_Space: return "Space"
