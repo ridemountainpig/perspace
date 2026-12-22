@@ -30,10 +30,12 @@ jobs:
             kill $pid 2>/dev/null || true
           done
           cp /tmp/state/*.json /tmp/zh/ || true
-      - uses: actions/upload-artifact@v4
+      - name: Print
         if: always()
-        with:
-          name: shots
-          path: |
-            /tmp/zh
-            /tmp/en
+        run: |
+          ls -la /tmp/zh /tmp/en; tail -5 /tmp/zh/log.txt
+          for f in zh/palette zh/palette-search en/palette-search zh/shortcuts; do
+            [ -f /tmp/$f.png ] || continue
+            sips -s format jpeg -s formatOptions 70 -Z 1160 /tmp/$f.png --out /tmp/o.jpg >/dev/null
+            echo "SHOT-BEGIN $f"; base64 -i /tmp/o.jpg | fold -w 1000; echo "SHOT-END"
+          done
