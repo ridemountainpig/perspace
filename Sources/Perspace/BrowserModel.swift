@@ -839,7 +839,11 @@ final class BrowserModel: ObservableObject {
         q.start()
     }
 
+    /// Items just renamed, to select once the search results have their new names (unless something else gets selected first)
+    private var pathsToSelectInResults: Set<String> = []
+
     private func stopDeepSearch(keepResults: Bool = false) {
+        pathsToSelectInResults = []
         pendingQuery?.cancel()
         pendingQuery = nil
         queryObservers.forEach(NotificationCenter.default.removeObserver)
@@ -886,6 +890,10 @@ final class BrowserModel: ObservableObject {
                     self.loadTags(items, merge: true)
                 }
                 self.setDisplayItems(Self.sorted(items, by: self.sortKey, ascending: self.sortAscending, foldersFirst: self.foldersFirst, sizes: self.folderSizes))
+                if !self.pathsToSelectInResults.isEmpty {
+                    if self.selection.isEmpty { self.select(paths: self.pathsToSelectInResults) }
+                    if !self.selection.isEmpty { self.pathsToSelectInResults = [] }
+                }
             }
         }
     }
@@ -1491,6 +1499,27 @@ final class BrowserModel: ObservableObject {
         } catch {
             Prompt.info(L("Couldn't Rename"), message: error.localizedDescription)
             return false
+        }
+    }
+
+    private func select(paths: Set<String>) {
+        selection = Set(displayItems.filter { paths.contains($0.url.standardizedFileURL.path) }.map(\.url))
+    }
+
+    /// Renames several items (one ⌘Z puts all the old names back), then selects them
+    func rename(_ pairs: [FileOperationCenter.Pair]) {
+        guard !pairs.isEmpty else { return }
+        do {
+            try FileOperationCenter.shared.rename(pairs)
+            let renamed = BatchRenamePlan.finalPaths(of: pairs)
+            reload { [weak self] in
+                guard let self else { return }
+                self.select(paths: renamed)
+                // Search results only get the new names with Spotlight's next update
+                if self.isDeepSearch, self.selection.isEmpty { self.pathsToSelectInResults = renamed }
+            }
+        } catch {
+            Prompt.info(L("Couldn't Rename"), message: error.localizedDescription)
         }
     }
 

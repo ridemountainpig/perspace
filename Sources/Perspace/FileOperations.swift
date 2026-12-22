@@ -690,6 +690,134 @@ final class FileOperationCenter: ObservableObject {
         do { try body() } catch { Prompt.info(title, message: error.localizedDescription) }
     }
 
+    // MARK: - Batch rename
+
+    /// Renames several items, each within its own folder, as one undo step. All or nothing: if one can't be renamed,
+    /// those already done go back to their old names. Renames are instant, so this completes synchronously.
+    func rename(_ pairs: [Pair]) throws {
+        // Deepest folders first: with a folder and something inside it both selected (search results),
+        // renaming the folder first would change the other item's path
+        let groups = Dictionary(grouping: pairs) { $0.source.deletingLastPathComponent().standardizedFileURL.path }
+            .sorted { $0.key.components(separatedBy: "/").count > $1.key.components(separatedBy: "/").count }
+            .map(\.value)
+        var moves: [Pair] = []
+        do {
+            for group in groups { try Self.renameGroup(group, moves: &moves) }
+        } catch {
+            putBackNames(moves)
+            throw error
+        }
+        moves.forEach { FolderSizer.shared.invalidate($0.source) }
+        registerBatchRenameUndo(groups)
+    }
+
+    /// groups: the renames done, in order, one group per folder. Undoing does the reverse; that is itself a batch rename, so redo works the same way.
+    private func registerBatchRenameUndo(_ groups: [[Pair]]) {
+        guard !groups.isEmpty else { return }
+        registerUndo(L("Rename")) { center in
+            let reverse = groups.reversed().map { $0.map { Pair(source: $0.destination, destination: $0.source) } }
+            center.registerBatchRenameUndo(center.renameWherePossible(reverse))
+        }
+    }
+
+    /// For undo and redo: items that are gone, or whose name has been taken since, are left as they are and reported,
+    /// so one of them doesn't block the rest. Returns the renames done.
+    private func renameWherePossible(_ groups: [[Pair]]) -> [[Pair]] {
+        var done: [[Pair]] = []
+        var failures: [String] = []
+        // Folders that didn't get their name: paths through them may now lead into an unrelated folder
+        var blockedFolders: [(path: String, reason: String)] = []
+        for group in groups {
+            let folder = group[0].source.deletingLastPathComponent().standardizedFileURL.path
+            var skipped: [(pair: Pair, reason: String)] = []
+            var left: [Pair] = []
+            if let blocked = blockedFolders.first(where: { folder == $0.path || folder.hasPrefix($0.path + "/") }) {
+                skipped = group.map { ($0, blocked.reason) }
+            } else {
+                (left, skipped) = Self.splitPossible(group)
+            }
+            if !left.isEmpty {
+                var moves: [Pair] = []
+                do {
+                    try Self.renameGroup(left, moves: &moves)
+                    moves.forEach { FolderSizer.shared.invalidate($0.source) }
+                    done.append(left)
+                } catch {
+                    putBackNames(moves)
+                    skipped += left.map { ($0, error.localizedDescription) }
+                }
+            }
+            for (pair, reason) in skipped {
+                failures.append(L("%@: %@", pair.source.lastPathComponent, reason))
+                blockedFolders.append((pair.destination.standardizedFileURL.path, reason))
+            }
+        }
+        if !failures.isEmpty { Prompt.info(L("Couldn't Rename"), message: failures.joined(separator: "\n")) }
+        return done
+    }
+
+    /// Splits one folder's renames into those that can be done and those that can't, with why
+    private static func splitPossible(_ pairs: [Pair]) -> (left: [Pair], skipped: [(pair: Pair, reason: String)]) {
+        let leaving = Set(pairs.map { nameKey($0.source) })
+        let wanting = Dictionary(pairs.indices.map { (nameKey(pairs[$0].destination), $0) }, uniquingKeysWith: { a, _ in a })
+        var reasons: [Int: String] = [:]
+        // Items that stay and keep their name, which another item may be waiting for
+        var staying: [Int] = []
+        for (i, pair) in pairs.enumerated() {
+            if !itemExists(pair.source) {
+                reasons[i] = L("“%@” doesn't exist", pair.source.lastPathComponent)
+            } else if !leaving.contains(nameKey(pair.destination)), itemExists(pair.destination) {
+                reasons[i] = L("An item named “%@” already exists", pair.destination.lastPathComponent)
+                staying.append(i)
+            }
+        }
+        while let i = staying.popLast() {
+            guard let waiting = wanting[nameKey(pairs[i].source)], reasons[waiting] == nil else { continue }
+            reasons[waiting] = L("An item named “%@” already exists", pairs[waiting].destination.lastPathComponent)
+            staying.append(waiting)
+        }
+        return (pairs.indices.filter { reasons[$0] == nil }.map { pairs[$0] },
+                pairs.indices.compactMap { i in reasons[i].map { (pairs[i], $0) } })
+    }
+
+    /// Renames items of one folder. Appends every move made to moves, also when it throws, so the caller can take them back.
+    private static func renameGroup(_ pairs: [Pair], moves: inout [Pair]) throws {
+        func move(_ source: URL, _ destination: URL) throws {
+            try FileManager.default.moveItem(at: source, to: destination)
+            moves.append(Pair(source: source, destination: destination))
+        }
+        // When one item gets the name another still has (1→2, 2→3, or two swapping), the other steps aside under a temporary name first
+        let wanted = Dictionary(pairs.map { (nameKey($0.destination), $0.source.path) }, uniquingKeysWith: { a, _ in a })
+        var ready: [Pair] = []
+        for pair in pairs {
+            if let wantedBy = wanted[nameKey(pair.source)], wantedBy != pair.source.path {
+                let aside = pair.source.deletingLastPathComponent().appendingPathComponent(".Perspace-rename-\(UUID().uuidString)")
+                try move(pair.source, aside)
+                ready.append(Pair(source: aside, destination: pair.destination))
+            } else {
+                ready.append(pair)
+            }
+        }
+        for pair in ready { try move(pair.source, pair.destination) }
+    }
+
+    private func putBackNames(_ moves: [Pair]) {
+        var failures: [String] = []
+        for move in moves.reversed() {
+            do { try FileManager.default.moveItem(at: move.destination, to: move.source) } catch {
+                failures.append(L("%@: %@", move.destination.lastPathComponent, error.localizedDescription))
+            }
+        }
+        if !failures.isEmpty { Prompt.info(L("Some items couldn't be put back"), message: failures.joined(separator: "\n")) }
+    }
+
+    private static func nameKey(_ url: URL) -> String { BatchRenamePlan.key(url.lastPathComponent, in: "") }
+
+    /// Also true for a symbolic link whose target is gone (fileExists follows the link)
+    private static func itemExists(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+
     // MARK: - Compress and decompress
 
     /// One item: compress to 「名稱.zip」 ("Name.zip"); multiple: compress to 「封存.zip」 ("Archive.zip") (same as Finder)

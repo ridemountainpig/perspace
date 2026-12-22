@@ -333,7 +333,12 @@ final class FileContentViewController: NSViewController {
     private var renameCancelled = false
     private var refreshDeferred = false
 
+    /// Without a url, renames the selection; several items get the batch rename sheet
     func beginInlineRename(_ url: URL? = nil) {
+        if url == nil, model.selection.count > 1 {
+            batchRename()
+            return
+        }
         guard renaming == nil, let url = url ?? targetURLs().first,
               let index = rows.firstIndex(where: { $0.url == url }) else { return }
         var field: NSTextField?
@@ -758,7 +763,7 @@ final class FileContentViewController: NSViewController {
         switch event.keyCode {
         case 36, 76: // Return: rename (same as Finder)
             guard flags.subtracting([.numericPad, .function]).isEmpty else { return false }
-            if model.selection.count == 1 { beginInlineRename() }
+            beginInlineRename()
             return true
         case 49 where flags.isEmpty: // Space
             toggleQuickLook()
@@ -917,6 +922,18 @@ final class FileContentViewController: NSViewController {
         guard model.currentURL != nil else { return }
         model.createFolder(named: L("untitled folder")) { [weak self] url in
             DispatchQueue.main.async { self?.beginInlineRename(url) }
+        }
+    }
+
+    func batchRename(_ urls: [URL]? = nil) {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        // In the order shown, which is also the order they are numbered in
+        let items = (urls ?? targetURLs()).compactMap { rowIndex[$0] }.map { rows[$0] }
+            .map { BatchRenamePlan.Item(url: $0.url, isDirectory: $0.isDirectory) }
+        guard !items.isEmpty else { return }
+        BatchRenameForm.present(items, allowHidden: model.showHidden, on: window) { [weak self] renames in
+            self?.model.rename(renames)
+            self?.focusFileView()
         }
     }
 
@@ -1214,6 +1231,8 @@ extension FileContentViewController: NSMenuDelegate {
         if single {
             menu.addItem(item(L("Rename"), #selector(menuRename), symbol: "pencil", urls))
             menu.addItem(item(L("Get Info"), #selector(menuInfo), symbol: "info.circle", urls))
+        } else {
+            menu.addItem(item(L("Rename %ld Items…", urls.count), #selector(menuBatchRename), symbol: "pencil", urls))
         }
         menu.addItem(item(single ? L("Copy") : L("Copy %ld Items", urls.count), #selector(menuCopy), symbol: "doc.on.doc", urls))
         menu.addItem(item(L("Copy Path"), #selector(menuCopyPath), symbol: "link", urls))
@@ -1290,6 +1309,7 @@ extension FileContentViewController: NSMenuDelegate {
         if let first = targets.first, !model.selection.contains(first) { model.selection = [first] }
         DispatchQueue.main.async { self.beginInlineRename(targets.first) }
     }
+    @objc private func menuBatchRename(_ sender: Any?) { batchRename(urls(sender)) }
     @objc private func menuNewFolder(_ sender: Any?) { newFolder() }
     @objc private func menuAirDrop(_ sender: Any?) { Sharing.airDrop(urls(sender)) }
     @objc private func menuCompress(_ sender: Any?) { model.compress(urls(sender)) }
