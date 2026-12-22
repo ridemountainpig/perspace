@@ -11,6 +11,8 @@ enum DebugDialogTest {
         let env = ProcessInfo.processInfo.environment
         guard let target = env["SF_DIALOGTEST"] else { return false }
         setvbuf(stdout, nil, _IONBF, 0)
+        // Run outside its app bundle, Perspace would come to the front at launch and take the keyboard from the dialog
+        NSApp.setActivationPolicy(.accessory)
         let strip = FileDialogStrip.shared
         guard strip.isTrusted else {
             print("DIALOGTEST FAILED: no Accessibility permission")
