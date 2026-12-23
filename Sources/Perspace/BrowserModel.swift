@@ -1159,8 +1159,8 @@ final class BrowserModel: ObservableObject {
         guard !dirs.isEmpty else { return }
         let key = tabKey
         store.updateWorkspace(workspaceID, view: viewID) { ws in
-            // Always among the workspace's own folders, below the pinned favorites
-            let pinnedCount = ws.tabs.prefix { $0.pinned }.count
+            // New folders are temporary: below the favorites and the folders pinned in the workspace
+            let pinnedCount = ws.tabs.prefix { $0.pinned || $0.kept }.count
             var insertAt = max(pinnedCount, min(index ?? ws.tabs.count, ws.tabs.count))
             for url in dirs {
                 var tab = FolderTab(path: url.standardizedFileURL.path)
@@ -1169,6 +1169,7 @@ final class BrowserModel: ObservableObject {
                 insertAt += 1
                 ws[keyPath: key] = tab.id
             }
+            ws.keepPinnedFirst() // Below the groups, among the folders in no group
         }
         filter = ""
         reload()
@@ -1195,6 +1196,77 @@ final class BrowserModel: ObservableObject {
         flushSelectionSave() // A selection made just before closing goes with the folder
         let workspaceID = self.workspaceID, viewID = self.viewID
         store.update { $0.closeTab(id, in: workspaceID, view: viewID) }
+        reloadIfTabChanged()
+    }
+
+    /// Pins one of the workspace's own folders in this workspace (see FolderTab.kept), or makes it temporary again
+    func setKept(_ id: UUID, _ kept: Bool) {
+        guard tabs.first(where: { $0.id == id })?.pinned == false else { return }
+        flushSelectionSave()
+        store.updateWorkspace(workspaceID, view: viewID) { ws in
+            ws.setKept(id, kept)
+            ws.markUsed(id)
+        }
+    }
+
+    /// Names a folder in the sidebar; nil or empty goes back to the folder's own name
+    func renameTab(_ id: UUID, to name: String?) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setCustomName(id, name) }
+    }
+
+    /// Picks a folder's sidebar icon; nil goes back to the folder's own icon
+    func setTabSymbol(_ id: UUID, _ symbol: String?) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setSymbol(id, symbol) }
+    }
+
+    // MARK: Groups of temporary folders
+
+    /// A new group at the end of the groups, with these folders in it; returns its id
+    @discardableResult
+    func addGroup(named name: String, with tabIDs: [UUID] = []) -> UUID? {
+        var id: UUID?
+        store.updateWorkspace(workspaceID, view: viewID) { id = $0.addGroup(named: name, with: tabIDs) }
+        return id
+    }
+
+    /// Puts a folder in a group, or takes it out of its group with nil
+    func setGroup(_ tabID: UUID, _ groupID: UUID?) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setGroup(tabID, groupID) }
+    }
+
+    func renameGroup(_ id: UUID, to name: String) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.renameGroup(id, to: name) }
+    }
+
+    func setGroupCollapsed(_ id: UUID, _ collapsed: Bool) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.setGroupCollapsed(id, collapsed) }
+    }
+
+    func ungroup(_ id: UUID) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.ungroup(id) }
+    }
+
+    func moveGroup(_ id: UUID, toIndex index: Int) {
+        store.updateWorkspace(workspaceID, view: viewID) { $0.moveGroup(id, toIndex: index) }
+    }
+
+    /// Closes every folder in a group (the group stays; ⇧⌘T brings them back into it), bottom first so they reopen in order
+    func closeFolders(inGroup id: UUID) {
+        flushSelectionSave()
+        let workspaceID = self.workspaceID, viewID = self.viewID
+        store.update { s in
+            for tab in (s.workspace(workspaceID)?.tabs(in: id) ?? []).reversed() {
+                s.closeTab(tab.id, in: workspaceID, view: viewID)
+            }
+        }
+        reloadIfTabChanged()
+    }
+
+    /// Arc's "Clear": closes every temporary folder of the workspace (⇧⌘T brings them back)
+    func closeTemporaryTabs() {
+        flushSelectionSave()
+        let workspaceID = self.workspaceID, viewID = self.viewID
+        store.update { $0.closeTemporaryTabs(in: workspaceID, view: viewID) }
         reloadIfTabChanged()
     }
 
@@ -1233,9 +1305,14 @@ final class BrowserModel: ObservableObject {
         moveTabs(from: IndexSet(integer: from), to: index)
     }
 
-    /// Reorders by the given id order (unlisted tabs keep their relative order and go at the end)
-    func setTabOrder(_ ids: [UUID]) {
+    /// Reorders by the given id order (unlisted tabs keep their relative order and go at the end). The temporary folders in
+    /// regroup are put in the given group (nil: none) first, so a folder dragged between another group's folders joins it there.
+    func setTabOrder(_ ids: [UUID], regroup: [UUID] = [], into group: UUID? = nil) {
         store.updateWorkspace(workspaceID, view: viewID) { ws in
+            let exists = group.map { id in ws.groups.contains { $0.id == id } } ?? true
+            for i in ws.tabs.indices where exists && regroup.contains(ws.tabs[i].id) && !ws.tabs[i].pinned && !ws.tabs[i].kept {
+                ws.tabs[i].groupID = group
+            }
             let rank = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
             let ordered = ws.tabs.enumerated().sorted {
                 (rank[$0.element.id] ?? ids.count + $0.offset, $0.offset) < (rank[$1.element.id] ?? ids.count + $1.offset, $1.offset)
@@ -1243,6 +1320,39 @@ final class BrowserModel: ObservableObject {
             ws.tabs = ordered.map(\.element)
             ws.keepPinnedFirst()
         }
+    }
+
+    /// What the sidebar lists below the favorites, in this order: the folders pinned in the workspace, each group with its
+    /// folders, then the folders in no group. Each entry is a slot of sidebarSlots (a split's two folders share one; a split
+    /// pairing a favorite with an own folder lists only the own one). A slot goes where its first own folder belongs.
+    struct SidebarSections {
+        var kept: [[FolderTab]] = []
+        var groups: [GroupSection] = []
+        var loose: [[FolderTab]] = []
+        struct GroupSection {
+            var group: TabGroup
+            var slots: [[FolderTab]]
+        }
+        /// Every slot, in the order shown (a collapsed group's slots included)
+        var all: [[FolderTab]] { kept + groups.flatMap { $0.slots } + loose }
+    }
+
+    static func sidebarSections(_ tabs: [FolderTab], groups: [TabGroup], primary: UUID?, secondary: UUID?) -> SidebarSections {
+        var result = SidebarSections()
+        result.groups = groups.map { SidebarSections.GroupSection(group: $0, slots: []) }
+        let index = Dictionary(uniqueKeysWithValues: groups.enumerated().map { ($1.id, $0) })
+        for slot in sidebarSlots(tabs, primary: primary, secondary: secondary) {
+            let own = slot.filter { !$0.pinned }
+            guard let first = own.first else { continue }
+            if own.contains(where: \.kept) {
+                result.kept.append(own)
+            } else if let g = first.groupID.flatMap({ index[$0] }) {
+                result.groups[g].slots.append(own)
+            } else {
+                result.loose.append(own)
+            }
+        }
+        return result
     }
 
     /// Sidebar display groups: the two folders in a split view are grouped together (left pane on top) at the earlier of their two positions; all others are their own groups.

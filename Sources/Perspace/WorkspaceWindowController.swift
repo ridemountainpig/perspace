@@ -16,12 +16,16 @@ final class ChromeState: ObservableObject {
     @Published var focusedModel: BrowserModel?
     /// The workspace button a sidebar folder is being dragged over: dropping moves the folder to that workspace
     @Published var tabDropWorkspaceID: UUID?
+    /// The group title a sidebar folder is being dragged over: dropping puts the folder in that group
+    @Published var tabDropGroupID: UUID?
     /// A sidebar folder is being dragged over the switcher's "…": the workspaces it hides are listed above it as drop targets
     @Published var tabDragOverflowOpen = false
     /// The list's tallest size: the window above the switcher (set when the list opens)
     var tabDragOverflowMaxHeight: CGFloat = .infinity
     /// The dragged folder is over the list's scroll arrow: -1 up, 1 down, 0 neither
     @Published var tabDragOverflowScroll = 0
+    /// The sidebar folder whose icon picker is open (from its menu's 「更換圖示…」 ("Change Icon…"))
+    @Published var iconPickerTabID: UUID?
 
     var toggleSidebar: () -> Void = {}
     /// Open a folder tab in split view: when leading is true, put it in the left pane
@@ -33,6 +37,10 @@ final class ChromeState: ObservableObject {
     var selectTab: (UUID, Bool) -> Void = { _, _ in }
     /// Move a folder to another workspace (folder id, workspace id)
     var moveTab: (UUID, UUID) -> Void = { _, _ in }
+    /// Close every temporary folder of the workspace (the divider's 「清除」 ("Clear"))
+    var clearTemporaryTabs: () -> Void = {}
+    /// Save both panes' pending selections (before closing folders that may be on screen)
+    var flushSelections: () -> Void = {}
     var showActionMenu: () -> Void = {}
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
@@ -173,6 +181,15 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.focusPane = { [weak self] in self?.focus($0, makeFirstResponder: true) }
         chrome.selectTab = { [weak self] id, reset in self?.selectTabFromUI(id, resetIfActive: reset) }
         chrome.moveTab = { [weak self] id, workspaceID in self?.moveTab(id, toWorkspace: workspaceID) }
+        chrome.flushSelections = { [weak self] in
+            self?.primaryModel.flushSelectionSave()
+            self?.secondaryModel?.flushSelectionSave()
+        }
+        chrome.clearTemporaryTabs = { [weak self] in
+            // The right pane's folder may be closed too: save a selection it hasn't saved yet first
+            self?.secondaryModel?.flushSelectionSave()
+            self?.primaryModel.closeTemporaryTabs()
+        }
 
         // Store's $state fires before the value changes, so read the new value on the next run loop pass
         splitSubscription = Store.shared.$state
@@ -385,8 +402,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
 
     private enum TabDragTarget: Equatable {
         case pane(BrowserModel.Pane, PaneDropZone)
-        /// Reorder in the sidebar: drop before index
-        case reorder(Int)
+        /// Reorder in the sidebar (and join the group of the row it's dropped next to)
+        case reorder(ReorderTarget)
+        /// Onto a group's title row: put the folder in that group
+        case group(UUID)
         /// Onto another workspace's button at the bottom of the sidebar: move the folder there
         case workspace(UUID)
     }
@@ -420,15 +439,17 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         let scroll = overOverflow ? WorkspaceDropAnchorView.scrollStep(at: point, in: window) : 0
         if chrome.tabDragOverflowScroll != scroll { chrome.tabDragOverflowScroll = scroll }
         if target == nil, let workspaceID = workspaceDropTarget(for: id, at: point) { target = .workspace(workspaceID) }
+        if target == nil, !overOverflow, let group = groupDropTarget(for: id, at: point) { target = .group(group) }
         // The overflow list covers the bottom of the folder list: don't reorder the rows underneath it
-        if target == nil, !overOverflow, let index = reorderIndex(for: id, at: point) { target = .reorder(index) }
+        if target == nil, !overOverflow, let reorder = reorderTarget(for: id, at: point) { target = .reorder(reorder) }
         guard target != tabDragTarget else { return }
         tabDragTarget = target
         if case .workspace(let workspaceID) = target { chrome.tabDropWorkspaceID = workspaceID } else { chrome.tabDropWorkspaceID = nil }
+        if case .group(let group) = target { chrome.tabDropGroupID = group } else { chrome.tabDropGroupID = nil }
         for (c, pane) in panes {
             if case .pane(pane, let zone) = target { c.showDropZone(zone) } else { c.showDropZone(nil) }
         }
-        if case .reorder(let index) = target { showInsertionLine(before: index) } else { insertionLine.removeFromSuperview() }
+        if case .reorder(let reorder) = target { showInsertionLine(at: reorder) } else { insertionLine.removeFromSuperview() }
     }
 
     func tabDragEnded(_ id: UUID, at point: NSPoint) {
@@ -437,7 +458,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         tabDragCancelled()
         switch target {
         case .pane(let pane, let zone): performDrop(on: pane, tabID: id, zone: zone)
-        case .reorder(let index): moveSlot(containing: id, toSlot: index)
+        case .reorder(let reorder): moveSlot(containing: id, to: reorder)
+        case .group(let group): primaryModel.setGroup(id, group)
         case .workspace(let workspaceID): moveTab(id, toWorkspace: workspaceID)
         case nil: break
         }
@@ -446,6 +468,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     func tabDragCancelled() {
         tabDragTarget = nil
         chrome.tabDropWorkspaceID = nil
+        chrome.tabDropGroupID = nil
         chrome.tabDragOverflowOpen = false
         chrome.tabDragOverflowScroll = 0
         primaryContent.showDropZone(nil)
@@ -467,23 +490,61 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         }?.workspaceID
     }
 
-    /// Sidebar display order: the two folders in a split are grouped together (left pane on top)
-    private var sidebarSlots: [[FolderTab]] {
-        BrowserModel.sidebarSlots(primaryModel.tabs, primary: primaryModel.activeTab?.id,
-                                  secondary: primaryModel.workspace?.splitTabID)
+    /// The sidebar's folder rows as shown (see BrowserModel.sidebarSections): each slot with the group it's listed in
+    /// (nil: none) and whether it's among the folders pinned in the workspace
+    private struct SidebarLayout {
+        var slots: [[FolderTab]] = []
+        var group: [UUID?] = []
+        var kept: [Bool] = []
     }
 
-    /// Cursor over a sidebar folder row (or the split group): upper half drops before it, lower half after.
-    /// Returns "before group N"; returns nil when the order wouldn't change.
-    private func reorderIndex(for id: UUID, at point: NSPoint) -> Int? {
-        let slots = sidebarSlots
-        guard let from = slots.firstIndex(where: { $0.contains { $0.id == id } }) else { return nil }
-        for (k, frame) in slotFrames(slots).enumerated() {
+    private var sidebarLayout: SidebarLayout {
+        let sections = BrowserModel.sidebarSections(primaryModel.tabs, groups: primaryModel.workspace?.groups ?? [],
+                                                    primary: primaryModel.activeTab?.id,
+                                                    secondary: primaryModel.workspace?.splitTabID)
+        var layout = SidebarLayout()
+        func add(_ slot: [FolderTab], _ group: UUID?, _ kept: Bool) {
+            layout.slots.append(slot)
+            layout.group.append(group)
+            layout.kept.append(kept)
+        }
+        sections.kept.forEach { add($0, nil, true) }
+        for g in sections.groups { g.slots.forEach { add($0, g.group.id, false) } }
+        sections.loose.forEach { add($0, nil, false) }
+        return layout
+    }
+
+    /// Dropping a dragged folder next to a sidebar row: before or after the row (slot) it's over. A temporary folder joins
+    /// that row's group (or leaves its group, next to a folder in none); a pinned one stays among the pinned ones.
+    private struct ReorderTarget: Equatable {
+        var slot: Int
+        var after: Bool
+        var group: UUID?
+        var index: Int { after ? slot + 1 : slot }
+    }
+
+    /// Cursor over a sidebar folder row (or a split's card): upper half drops before it, lower half after.
+    /// nil when nothing would change, or the drop would cross between pinned and temporary folders
+    /// (pinning is done from the menu, so the line never shows where the folder can't go).
+    private func reorderTarget(for id: UUID, at point: NSPoint) -> ReorderTarget? {
+        let layout = sidebarLayout
+        guard let from = layout.slots.firstIndex(where: { $0.contains { $0.id == id } }) else { return nil }
+        for (k, frame) in slotFrames(layout.slots).enumerated() {
             guard let frame, frame.contains(point) else { continue }
-            let index = point.y < frame.midY ? k + 1 : k   // window coordinates: y points up
-            return (index == from || index == from + 1) ? nil : index
+            guard k != from, layout.kept[k] == layout.kept[from] else { return nil }
+            let target = ReorderTarget(slot: k, after: point.y < frame.midY, group: layout.group[k]) // window coordinates: y points up
+            if target.group == layout.group[from], target.index == from || target.index == from + 1 { return nil }
+            return target
         }
         return nil
+    }
+
+    /// Cursor over a group's title row, dragging a temporary folder that isn't in that group yet
+    private func groupDropTarget(for id: UUID, at point: NSPoint) -> UUID? {
+        guard let tab = primaryModel.tabs.first(where: { $0.id == id }), !tab.pinned, !tab.kept else { return nil }
+        return GroupHeaderAnchorView.anchors(in: window).first {
+            $0.groupID != tab.groupID && $0.convert($0.bounds, to: nil).contains(point)
+        }?.groupID
     }
 
     /// Each group's frame in window coordinates (nil if not visible)
@@ -495,23 +556,23 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         }
     }
 
-    private func moveSlot(containing id: UUID, toSlot index: Int) {
-        var slots = sidebarSlots
+    private func moveSlot(containing id: UUID, to target: ReorderTarget) {
+        var slots = sidebarLayout.slots
         guard let from = slots.firstIndex(where: { $0.contains { $0.id == id } }) else { return }
-        slots.move(fromOffsets: IndexSet(integer: from), toOffset: index)
-        primaryModel.setTabOrder(slots.flatMap { $0.map(\.id) })
+        let moving = slots[from].filter { !$0.kept }.map(\.id)
+        slots.move(fromOffsets: IndexSet(integer: from), toOffset: target.index)
+        primaryModel.setTabOrder(slots.flatMap { $0.map(\.id) }, regroup: moving, into: target.group)
     }
 
-    private func showInsertionLine(before index: Int) {
+    private func showInsertionLine(at target: ReorderTarget) {
         guard let root = window?.contentView else { return }
-        let frames = slotFrames(sidebarSlots)
-        // Insert at the top edge of group index; at the end, use the bottom edge of the last group
-        guard let anchor = index < frames.count ? frames[index] : frames.last ?? nil else {
+        let frames = slotFrames(sidebarLayout.slots)
+        guard frames.indices.contains(target.slot), let anchor = frames[target.slot] else {
             insertionLine.removeFromSuperview() // That row isn't on screen: don't leave the line at its previous position
             return
         }
         let rect = root.convert(anchor, from: nil)
-        let y = index < frames.count ? rect.maxY : rect.minY
+        let y = target.after ? rect.minY : rect.maxY
         insertionLine.layer?.backgroundColor = chrome.theme.nsColor.cgColor
         insertionLine.frame = NSRect(x: rect.minX + 4, y: y - 1, width: rect.width - 8, height: 2)
         if insertionLine.superview !== root { root.addSubview(insertionLine) }
@@ -990,7 +1051,11 @@ final class SidebarStoreObserver: ObservableObject {
         struct Meta: Equatable {
             var id: UUID, name: String, colorHex: String?, tintStrength: Double?, symbol: String?, transparency: Double?
         }
-        struct Tab: Equatable { var id: UUID, rootPath: String, currentPath: String, pinned: Bool }
+        struct Tab: Equatable {
+            var id: UUID, rootPath: String, currentPath: String, pinned: Bool, kept: Bool, customName: String?, symbol: String?
+            var groupID: UUID?
+        }
+        var groups: [TabGroup]
         var favorites: [String]
         var favoriteSymbols: [String: String]
         var workspaces: [Meta]
@@ -1008,7 +1073,9 @@ final class SidebarStoreObserver: ObservableObject {
             let ws = state.workspace(workspaceID, view: viewID)
             activeTabID = ws?.activeTabID
             splitTabID = ws?.splitTabID
-            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned) } ?? []
+            tabs = ws?.tabs.map { Tab(id: $0.id, rootPath: $0.rootPath, currentPath: $0.currentPath, pinned: $0.pinned, kept: $0.kept,
+                                   customName: $0.customName, symbol: $0.symbol, groupID: $0.groupID) } ?? []
+            groups = ws?.groups ?? []
         }
     }
 
@@ -1256,16 +1323,45 @@ struct WorkspaceSidebar: View {
     /// Top: the favorite folders, pinned in every workspace. Below: this workspace's own folders.
     private var folderList: some View {
         List {
-            let slots = BrowserModel.sidebarSlots(model.tabs, primary: model.activeTab?.id,
-                                                  secondary: model.workspace?.splitTabID)
-            // Pinned folders are the tiles above the list; a split that pairs one with an own folder shows only the own one here
-            let ownSlots = slots.map { $0.filter { !$0.pinned } }.filter { !$0.isEmpty }
+            // Pinned folders are the tiles above the list; a split that pairs one with an own folder shows only the own one here.
+            // Like Arc: the folders pinned in this workspace, a divider with "Clear", then the temporary ones: the groups
+            // with their folders, then the folders in no group.
+            let sections = BrowserModel.sidebarSections(model.tabs, groups: model.workspace?.groups ?? [],
+                                                        primary: model.activeTab?.id, secondary: model.workspace?.splitTabID)
+            let temporarySlots = sections.loose
             workspaceHeader
-            ForEach(ownSlots, id: \.first!.id) { slotRow($0) }
+            ForEach(sections.kept, id: \.first!.id) { slotRow($0) }
+            if !sections.all.isEmpty || !sections.groups.isEmpty {
+                SidebarSectionDivider(canClear: model.workspace?.temporaryTabs.isEmpty == false,
+                                      onClear: { chrome.clearTemporaryTabs() },
+                                      onNewGroup: { newGroup() })
+                    .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(sections.groups, id: \.group.id) { entry in
+                groupRow(entry.group, count: entry.slots.reduce(0) { $0 + $1.count })
+                // A collapsed group still shows a folder that's on screen, like Arc
+                let shown = entry.group.collapsed
+                    ? entry.slots.filter { $0.contains { $0.id == model.activeTab?.id || $0.id == model.workspace?.splitTabID } }
+                    : entry.slots
+                ForEach(shown, id: \.first!.id) { slotRow($0).padding(.leading, 14) }
+                if !entry.group.collapsed && entry.slots.isEmpty {
+                    Text(L("Drag folders here"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 36)
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            ForEach(temporarySlots, id: \.first!.id) { slotRow($0) }
             .onInsert(of: [UTType.fileURL]) { index, providers in
                 // A split group is shown at the earlier of its two tabs, which isn't necessarily the left pane's ([0])
-                let at = index < ownSlots.count
-                    ? ownSlots[index].compactMap { tab in model.tabs.firstIndex { $0.id == tab.id } }.min() : nil
+                let at = index < temporarySlots.count
+                    ? temporarySlots[index].compactMap { tab in model.tabs.firstIndex { $0.id == tab.id } }.min() : nil
                 _ = model.handleDrop(providers, at: at ?? model.tabs.count)
             }
 
@@ -1313,6 +1409,55 @@ struct WorkspaceSidebar: View {
         }
     }
 
+    /// A group's title row: click to open or close it, drag a folder onto it to put the folder in, right-click for its menu
+    private func groupRow(_ group: TabGroup, count: Int) -> some View {
+        SidebarGroupRow(group: group, count: count, isDropTarget: chrome.tabDropGroupID == group.id,
+                        onToggle: { model.setGroupCollapsed(group.id, !group.collapsed) },
+                        menu: { groupMenu(group, count: count) })
+            .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    private func groupMenu(_ group: TabGroup, count: Int) -> [SidebarMenuEntry] {
+        var items: [SidebarMenuEntry] = [
+            .item(group.collapsed ? L("Expand Group") : L("Collapse Group")) { model.setGroupCollapsed(group.id, !group.collapsed) },
+            .item(L("Rename Group…")) {
+                askGroupName(title: L("Rename Group"), initial: group.name, ok: L("Rename")) { model.renameGroup(group.id, to: $0) }
+            },
+        ]
+        let groups = model.workspace?.groups ?? []
+        if let i = groups.firstIndex(where: { $0.id == group.id }), groups.count > 1 {
+            if i > 0 { items.append(.item(L("Move Group Up")) { model.moveGroup(group.id, toIndex: i - 1) }) }
+            if i < groups.count - 1 { items.append(.item(L("Move Group Down")) { model.moveGroup(group.id, toIndex: i + 2) }) }
+        }
+        items.append(.separator)
+        if count > 0 {
+            items.append(.item(L("Close Folders in Group")) {
+                chrome.flushSelections()
+                model.closeFolders(inGroup: group.id)
+            })
+        }
+        items.append(.item(L("Ungroup")) { model.ungroup(group.id) })
+        return items
+    }
+
+    /// Asks for a group's name, then makes a group (with this folder in it, if one is given)
+    private func newGroup(with tabID: UUID? = nil) {
+        let model = self.model
+        askGroupName(title: L("New Group"), initial: L("New Group"), ok: L("Create")) { name in
+            _ = model.addGroup(named: name, with: tabID.map { [$0] } ?? [])
+        }
+    }
+
+    private func askGroupName(title: String, initial: String, ok: String, completion: @escaping (String) -> Void) {
+        guard let window = NSApp.keyWindow else {
+            if let name = Prompt.text(title, initial: initial, ok: ok) { completion(name) }
+            return
+        }
+        Prompt.textSheet(on: window, title: title, initial: initial, ok: ok, completion: completion)
+    }
+
     private func folderRow(_ tab: FolderTab, grouped: Bool) -> some View {
         let focused = self.focused
         let splitOpen = model.workspace?.splitTabID != nil
@@ -1320,15 +1465,18 @@ struct WorkspaceSidebar: View {
         return SidebarFolderRow(
             tab: tab, isActive: isActive, grouped: grouped,
             // Clicking the pinned folder you're already in returns to where it was pinned (like a pinned browser tab);
-            // a workspace's own folder just stays where it is. If it's in the other pane, switch to that pane.
-            onSelect: { chrome.selectTab(tab.id, tab.pinned) },
+            // a temporary folder just stays where it is. If it's in the other pane, switch to that pane.
+            onSelect: { chrome.selectTab(tab.id, tab.anchored) },
             onReturn: {
                 // Select it (switching panes if it's in the other one), then go back to its starting point
                 chrome.selectTab(tab.id, true)
                 if !isActive { (chrome.focusedModel ?? model).resetTab(tab.id) }
             },
             onClose: { model.closeTab(tab.id) },
-            menu: { folderMenu(tab, isActive: isActive, splitOpen: splitOpen) })
+            menu: { folderMenu(tab, isActive: isActive, splitOpen: splitOpen) },
+            pickingIcon: Binding(get: { chrome.iconPickerTabID == tab.id },
+                                 set: { if !$0, chrome.iconPickerTabID == tab.id { chrome.iconPickerTabID = nil } }),
+            onPickIcon: { model.setTabSymbol(tab.id, $0); chrome.iconPickerTabID = nil })
     }
 
     /// Context menu for folder rows. Shown from the row's own NSView (not SwiftUI's contextMenu),
@@ -1336,8 +1484,12 @@ struct WorkspaceSidebar: View {
     private func folderMenu(_ tab: FolderTab, isActive: Bool, splitOpen: Bool) -> [SidebarMenuEntry] {
         let focused = self.focused
         var items: [SidebarMenuEntry] = []
-        if tab.pinned, tab.currentPath != tab.rootPath {
-            items += [.item(L("Back to “%@”", tab.rootTitle)) { focused.resetTab(tab.id) }, .separator]
+        if tab.anchored, tab.currentPath != tab.rootPath {
+            // Same as the row's ↩: select it first (switching panes if it's in the other one), then go back to its starting point
+            items += [.item(L("Back to “%@”", tab.rootTitle)) {
+                chrome.selectTab(tab.id, true)
+                if !isActive { (chrome.focusedModel ?? model).resetTab(tab.id) }
+            }, .separator]
         }
         if !splitOpen, tab.id != model.activeTab?.id {
             items += [.item(L("Open in Split on the Right")) { chrome.openSplit(tab.id, false) }, .separator]
@@ -1355,6 +1507,35 @@ struct WorkspaceSidebar: View {
             items.append(.item(L("Remove from Favorite Folders")) { store.removeFavorite(tab.rootPath) })
         } else {
             let workspaceID = model.workspaceID, viewID = model.viewID
+            // Like renaming a tab in Arc: many folders are called src or assets, and the sidebar can't tell them apart
+            items.append(.item(L("Rename Tab…")) { renameTab(tab) })
+            items.append(.item(L("Change Icon…")) { chrome.iconPickerTabID = tab.id })
+            if tab.customName != nil || tab.symbol != nil {
+                items.append(.item(L("Use Folder Name and Icon")) {
+                    model.renameTab(tab.id, to: nil)
+                    model.setTabSymbol(tab.id, nil)
+                })
+            }
+            items.append(.separator)
+            // Groups are for the temporary folders (the pinned ones are few, and stay where they are)
+            if !tab.kept {
+                let groups = model.workspace?.groups ?? []
+                var choices: [SidebarMenuEntry] = groups.filter { $0.id != tab.groupID }.map { g in
+                    .item(g.name) { model.setGroup(tab.id, g.id) }
+                }
+                if !choices.isEmpty { choices.append(.separator) }
+                choices.append(.item(L("New Group…")) { newGroup(with: tab.id) })
+                items.append(.submenu(L("Add to Group"), choices))
+                if tab.groupID != nil {
+                    items.append(.item(L("Remove from Group")) { model.setGroup(tab.id, nil) })
+                }
+            }
+            // Like Arc's pinned tabs: stays in this workspace (never closed for going unused) and keeps its name
+            if tab.kept {
+                items.append(.item(L("Unpin from This Workspace")) { model.setKept(tab.id, false) })
+            } else {
+                items.append(.item(L("Pin in This Workspace")) { model.setKept(tab.id, true) })
+            }
             // Already one of the favorites (e.g. a new ⌘T tab still at Downloads): nothing to pin
             if !store.isFavorite(tab.currentPath) {
                 items.append(.item(L("Pin to Favorite Folders")) { store.pinTab(tab.id, in: workspaceID, view: viewID) })
@@ -1369,6 +1550,20 @@ struct WorkspaceSidebar: View {
             items.append(.item(L("Remove from Workspace")) { model.closeTab(tab.id) })
         }
         return items
+    }
+}
+
+extension WorkspaceSidebar {
+    /// Asks for a new sidebar name in a sheet on this window; the folder itself isn't renamed
+    fileprivate func renameTab(_ tab: FolderTab) {
+        let model = self.model
+        let rename: (String) -> Void = { model.renameTab(tab.id, to: $0) }
+        guard let window = NSApp.keyWindow else {
+            if let name = Prompt.text(L("Rename Tab"), message: L("Only the name in the sidebar changes; the folder keeps its name."),
+                                      initial: tab.title, ok: L("Rename")) { rename(name) }
+            return
+        }
+        Prompt.textSheet(on: window, title: L("Rename Tab"), initial: tab.title, ok: L("Rename"), completion: rename)
     }
 }
 
@@ -1598,18 +1793,32 @@ struct SidebarFolderRow: View {
     var onReturn: () -> Void = {}
     let onClose: () -> Void
     var menu: () -> [SidebarMenuEntry] = { [] }
+    /// Its icon picker is open (chosen from its menu)
+    var pickingIcon: Binding<Bool> = .constant(false)
+    var onPickIcon: (String?) -> Void = { _ in }
     @State private var hovering = false
     /// Context menu open: highlight this row with the same rounded background as hover
     @State private var menuOpen = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: namePath)))
-                .resizable()
-                .frame(width: 18, height: 18)
+            Group {
+                if let symbol = tab.symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Image(nsImage: IconCache.icon(for: URL(fileURLWithPath: namePath)))
+                        .resizable()
+                }
+            }
+            .frame(width: 18, height: 18)
+            .popover(isPresented: pickingIcon, arrowEdge: .trailing) {
+                FolderSymbolGrid(selected: tab.symbol, canReset: tab.symbol != nil, onPick: onPickIcon)
+            }
             VStack(alignment: .leading, spacing: 0) {
-                // Same display name as the path at the top of the file area (e.g. 「下載項目」, "Downloads")
-                Text(FolderPicker.displayName(namePath))
+                // Same display name as the path at the top of the file area (e.g. 「下載項目」, "Downloads"), unless it was renamed
+                Text(tab.customName ?? FolderPicker.displayName(namePath))
                     .font(.system(size: 13, weight: isActive ? .medium : .regular))
                     .lineLimit(1)
                 if wandered {
@@ -1626,7 +1835,7 @@ struct SidebarFolderRow: View {
             if wandered {
                 returnButton
             }
-            if hovering && !tab.pinned {
+            if hovering && !tab.anchored {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 9, weight: .bold))
@@ -1642,17 +1851,18 @@ struct SidebarFolderRow: View {
         .frame(minHeight: grouped ? 30 : 32)
         .background(SidebarChip(active: isActive, hovering: hovering || menuOpen, radius: grouped ? 7 : 8))
         // Click to select; drag to reorder, or drag onto the file area to split; right-click for the menu. The right side is reserved for the "×" shown on hover.
-        .overlay(SidebarRowDragArea(tab: tab, trailingInset: (hovering && !tab.pinned ? 28 : 0) + (wandered ? 24 : 0), onClick: onSelect,
+        .overlay(SidebarRowDragArea(tab: tab, trailingInset: (hovering && !tab.anchored ? 28 : 0) + (wandered ? 24 : 0), onClick: onSelect,
                                     menu: menu, onMenuOpen: { menuOpen = $0 }))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
         .help(tab.currentPath)
     }
 
-    /// A pinned folder is named after where it was pinned and shows how far it has wandered from there;
-    /// a workspace's own folder is simply named after where it is now, like a browser tab
-    private var namePath: String { tab.pinned ? tab.rootPath : tab.currentPath }
-    private var wandered: Bool { tab.pinned && tab.currentPath != tab.rootPath }
+    /// A pinned folder (favorite or pinned in the workspace) is named after where it was pinned and shows how far it has
+    /// wandered from there; a temporary folder is simply named after where it is now, like a browser tab.
+    /// A pinned one has no "×" either: it's taken out from its menu, so a stray click doesn't lose it.
+    private var namePath: String { tab.anchored ? tab.rootPath : tab.currentPath }
+    private var wandered: Bool { tab.anchored && tab.currentPath != tab.rootPath }
 
     private var returnButton: some View {
         Button(action: onReturn) {
@@ -1675,6 +1885,128 @@ struct SidebarFolderRow: View {
         }
         let home = NSHomeDirectory()
         return tab.currentPath.hasPrefix(home) ? "~" + tab.currentPath.dropFirst(home.count) : tab.currentPath
+    }
+}
+
+/// Between the folders pinned in the workspace and the temporary ones, like Arc's divider above Today:
+/// a hairline, and "Clear" to close every temporary folder (⇧⌘T brings them back)
+struct SidebarSectionDivider: View {
+    let canClear: Bool
+    let onClear: () -> Void
+    var onNewGroup: () -> Void = {}
+    @State private var hovering = false
+    @State private var hoveringNewGroup = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.12))
+                .frame(height: 1)
+            Button(action: onNewGroup) {
+                Image(systemName: "folder.badge.plus")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(hoveringNewGroup ? .primary : .secondary)
+                    .frame(width: 22, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(hoveringNewGroup ? 0.08 : 0)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringNewGroup = $0 }
+            .help(L("New group for temporary folders"))
+            if canClear {
+                Button(action: onClear) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(L("Clear"))
+                            .font(.system(size: 11))
+                    }
+                    .foregroundStyle(hovering ? .primary : .secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help(L("Close the folders that aren't pinned in this workspace (⇧⌘T reopens them)"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.12), value: hoveringNewGroup)
+    }
+}
+
+/// A group's title row among the temporary folders: a disclosure arrow, the group's name and how many folders it has
+struct SidebarGroupRow: View {
+    let group: TabGroup
+    let count: Int
+    /// A folder is being dragged over it: dropping puts it in the group
+    let isDropTarget: Bool
+    let onToggle: () -> Void
+    var menu: () -> [SidebarMenuEntry] = { [] }
+    @State private var hovering = false
+    @State private var menuOpen = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(group.collapsed ? 0 : 90))
+                .frame(width: 12)
+            Image(systemName: group.collapsed ? "folder" : "folder.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(group.name)
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if group.collapsed && count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 30)
+        .background(SidebarChip(active: isDropTarget, hovering: hovering || menuOpen))
+        .background(GroupHeaderAnchor(groupID: group.id))
+        .overlay(SidebarRowDragArea(tab: nil, onClick: onToggle, menu: menu, onMenuOpen: { menuOpen = $0 }))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.15), value: group.collapsed)
+        .help(group.name)
+    }
+}
+
+/// Marks a group's title row, so a folder dragged by hand (SidebarRowHandle) can be dropped onto it
+struct GroupHeaderAnchor: NSViewRepresentable {
+    let groupID: UUID
+    func makeNSView(context: Context) -> GroupHeaderAnchorView { GroupHeaderAnchorView() }
+    func updateNSView(_ view: GroupHeaderAnchorView, context: Context) { view.groupID = groupID }
+}
+
+final class GroupHeaderAnchorView: NSView {
+    var groupID: UUID?
+    private static let all = NSHashTable<GroupHeaderAnchorView>.weakObjects()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        Self.all.add(self)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Only a marker: clicks go to the row
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    static func anchors(in window: NSWindow?) -> [GroupHeaderAnchorView] {
+        all.allObjects.filter { $0.window === window && window != nil && $0.groupID != nil && !$0.isHiddenOrHasHiddenAncestor }
     }
 }
 
@@ -1893,7 +2225,7 @@ struct SidebarRowDragArea: NSViewRepresentable {
 
     func updateNSView(_ view: SidebarRowHandle, context: Context) {
         view.tabID = tab?.id
-        view.title = tab.map { FolderPicker.displayName($0.pinned ? $0.rootPath : $0.currentPath) } ?? ""
+        view.title = tab.map { $0.customName ?? FolderPicker.displayName($0.anchored ? $0.rootPath : $0.currentPath) } ?? ""
         view.iconPath = tab?.rootPath ?? ""
         view.trailingInset = trailingInset
         view.onClick = onClick
