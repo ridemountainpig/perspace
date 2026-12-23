@@ -14,6 +14,12 @@ final class SendToWorkspaceTests: XCTestCase {
         return s
     }
 
+    /// Runs an item's action directly: NSMenu.performActionForItem sends it through the running app, which unit tests don't have
+    private func pick(_ item: NSMenuItem) {
+        guard let action = item.action else { return XCTFail("\(item.title) has no action") }
+        _ = item.target?.perform(action)
+    }
+
     private func folders(_ tabs: [FolderTab], sending paths: [String] = ["/src/a.txt"],
                          exists: (String) -> Bool = { _ in true }) -> [SendToWorkspace.Folder] {
         SendToWorkspace.destinations(for: paths.map { URL(fileURLWithPath: $0) }, from: here.id, in: state(tabs), exists: exists)[0].folders
@@ -69,8 +75,8 @@ final class SendToWorkspaceTests: XCTestCase {
         XCTAssertTrue(copy.isAlternate)
         XCTAssertEqual(copy.keyEquivalentModifierMask, .option)
 
-        submenu.performActionForItem(at: 0)
-        submenu.performActionForItem(at: 1)
+        pick(move)
+        pick(copy)
         XCTAssertEqual(sent.map(\.copy), [false, true])
         XCTAssertEqual(sent.map(\.folder), ["/one", "/one"])
         XCTAssertEqual(sent.map(\.urls), [[file], [file]])
@@ -86,7 +92,7 @@ final class SendToWorkspaceTests: XCTestCase {
         }
         let found = menu(recent: "/two")
         XCTAssertEqual(found.items.map(\.isSeparatorItem), [false, false, true, false, true, false, false])
-        for i in [0, 1, 5, 6] { found.performActionForItem(at: i) }
+        for i in [0, 1, 5, 6] { pick(found.items[i]) }
         XCTAssertEqual(sent, ["/two false", "/two true", "other false", "other true"])
         XCTAssertEqual(menu(recent: "/elsewhere").items.count, 4, "Not a folder of another workspace any more")
         XCTAssertEqual(menu(recent: nil).items.count, 4)
