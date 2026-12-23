@@ -258,6 +258,18 @@ final class FileOperationTests: XCTestCase {
         XCTAssertEqual(text(folder.appendingPathComponent("added later.txt")), "new", "Undo never deletes what it didn't move")
     }
 
+    /// After a full undo, a folder that shows up under the same name isn't ours: redo doesn't move the items into it
+    func testRedoDoesNotAdoptAFolderMadeByOthers() throws {
+        let folder = src.appendingPathComponent("New Folder With Items")
+        center.createFolder(folder, moving: [src.appendingPathComponent("a.txt")])
+        center.undoManager.undo()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        center.undoManager.redo()
+        XCTAssertEqual(text(src.appendingPathComponent("a.txt")), "hello")
+        XCTAssertFalse(exists(folder.appendingPathComponent("a.txt")))
+        XCTAssertTrue(exists(folder))
+    }
+
     func testCompressAndExtract() throws {
         let zipped = expectation(description: "compress")
         var archive: URL?

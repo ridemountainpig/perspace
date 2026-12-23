@@ -794,7 +794,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         // not be intercepted by the menu to trash the file being renamed or jump to another folder. Once disabled, the keys reach the text field as usual.
         if window?.firstResponder is NSText {
             switch item.action {
-            case #selector(sfTrash(_:)), #selector(sfGoUp(_:)), #selector(sfOpenSelection(_:)), #selector(sfResetFolder(_:)):
+            case #selector(sfTrash(_:)), #selector(sfGoUp(_:)), #selector(sfOpenSelection(_:)), #selector(sfResetFolder(_:)),
+                 #selector(sfNewFolderWithSelection(_:)):
                 return false
             default: break
             }

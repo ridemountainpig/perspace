@@ -493,6 +493,9 @@ final class FileOperationCenter: ObservableObject {
     /// (only while its step is the last one can a rename be folded into it)
     private var namingFolder: FolderRef?
 
+    /// The rename that followed New Folder with Selection ended without renaming: later renames are steps of their own
+    func endFolderNaming() { namingFolder = nil }
+
     /// New Folder with Selection: creates folder and moves the items (all in folder's parent) into it, as one undo step.
     /// Within one folder a move is just a rename on the same volume, so this completes synchronously.
     /// Returns the items' new locations, or nil if nothing was moved (then no folder is left behind).
@@ -502,7 +505,7 @@ final class FileOperationCenter: ObservableObject {
         let names = items.map { $0.standardizedFileURL.lastPathComponent }
         let moved: [String]
         do {
-            moved = try gather(names, into: ref.url)
+            moved = try gather(names, into: ref.url, reusingFolder: false)
         } catch {
             Prompt.info(L("Couldn't Create Folder"), message: error.localizedDescription)
             return nil
@@ -519,10 +522,11 @@ final class FileOperationCenter: ObservableObject {
     private func registerGatherUndo(_ folder: FolderRef, names: [String]) {
         let name = L("New Folder with Selection")
         registerUndo(name) { center in
-            let back = center.scatter(names, from: folder.url)
+            let (back, keptFolder) = center.scatter(names, from: folder.url)
             center.registerUndo(name) { c in
                 do {
-                    let moved = try c.gather(back, into: folder.url)
+                    // Reuse the folder only if undo left it there; one that appeared since isn't ours to fill (or later remove)
+                    let moved = try c.gather(back, into: folder.url, reusingFolder: keptFolder)
                     if moved.isEmpty {
                         c.removeIfEmpty(folder.url)
                     } else {
@@ -535,12 +539,13 @@ final class FileOperationCenter: ObservableObject {
         }
     }
 
-    /// Creates folder (unless it's already there) and moves the named items from its parent into it. Returns the names moved.
-    private func gather(_ names: [String], into folder: URL) throws -> [String] {
+    /// Creates folder (or, with reusingFolder, uses it if it's there) and moves the named items from its parent into it.
+    /// Returns the names moved.
+    private func gather(_ names: [String], into folder: URL, reusingFolder: Bool) throws -> [String] {
         let fm = FileManager.default
         let parent = folder.deletingLastPathComponent()
         var isDir: ObjCBool = false
-        if !fm.fileExists(atPath: folder.path, isDirectory: &isDir) || !isDir.boolValue {
+        if !(reusingFolder && fm.fileExists(atPath: folder.path, isDirectory: &isDir) && isDir.boolValue) {
             try fm.createDirectory(at: folder, withIntermediateDirectories: false)
         }
         var moved: [String] = []
@@ -560,8 +565,9 @@ final class FileOperationCenter: ObservableObject {
     }
 
     /// Moves the named items from folder back to its parent, then removes folder if that left it empty.
-    /// An item whose old place has been taken stays in folder (and so does folder). Returns the names moved back.
-    private func scatter(_ names: [String], from folder: URL) -> [String] {
+    /// An item whose old place has been taken stays in folder (and so does folder).
+    /// Returns the names moved back, and whether folder is still there.
+    private func scatter(_ names: [String], from folder: URL) -> (back: [String], keptFolder: Bool) {
         let fm = FileManager.default
         let parent = folder.deletingLastPathComponent()
         var back: [String] = []
@@ -579,17 +585,20 @@ final class FileOperationCenter: ObservableObject {
                 failures.append(L("%@: %@", name, error.localizedDescription))
             }
         }
-        removeIfEmpty(folder)
+        let keptFolder = !removeIfEmpty(folder)
         FolderSizer.shared.invalidate(parent)
         if !failures.isEmpty { Prompt.info(L("Some items couldn't be put back"), message: failures.joined(separator: "\n")) }
-        return back
+        return (back, keptFolder)
     }
 
-    /// Finder may have left a .DS_Store behind; anything else means the folder is in use, so it stays
-    private func removeIfEmpty(_ folder: URL) {
-        guard let left = try? FileManager.default.contentsOfDirectory(atPath: folder.path),
-              left.allSatisfy({ $0 == ".DS_Store" }) else { return }
-        try? FileManager.default.removeItem(at: folder)
+    /// Finder may have left a .DS_Store behind; anything else means the folder is in use, so it stays.
+    /// rmdir refuses a folder that isn't empty, so nothing that lands in it meanwhile is deleted. Returns whether it was removed.
+    @discardableResult
+    private func removeIfEmpty(_ folder: URL) -> Bool {
+        if (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) == [".DS_Store"] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(".DS_Store"))
+        }
+        return rmdir(folder.path) == 0
     }
 
     // MARK: - Undo

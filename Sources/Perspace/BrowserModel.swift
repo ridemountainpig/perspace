@@ -1476,7 +1476,11 @@ final class BrowserModel: ObservableObject {
             let q = filter.trimmingCharacters(in: .whitespaces)
             if !q.isEmpty, isDeepSearch || !target.lastPathComponent.localizedCaseInsensitiveContains(q) { filter = "" }
             reload { [weak self] in
-                guard let self, let url = self.items.first(where: { $0.name == target.lastPathComponent })?.url else { return }
+                // Only if still showing the folder it was made in (the user may have moved on before the reload);
+                // compare paths, since a folder's URL from the listing ends in "/" and target doesn't
+                guard let self, self.currentURL?.standardizedFileURL.path == dir.standardizedFileURL.path,
+                      let url = self.items.first(where: { $0.url.standardizedFileURL.path == target.standardizedFileURL.path })?.url
+                else { return }
                 self.selection = [url]
                 completion?(url)
             }
