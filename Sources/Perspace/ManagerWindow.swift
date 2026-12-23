@@ -821,6 +821,8 @@ struct SettingsDetail: View {
                 }
             }
 
+            QuickActionSettings(store: store)
+
             SettingsSection(title: L("Favorite Folders"), note: L("Pinned at the top of the sidebar in every workspace. Each workspace remembers where you browsed to; click it again in the sidebar to go back to where it starts. Click an icon to change it; drag to reorder.")) {
                 ForEach(store.state.favoriteFolders, id: \.self) { path in
                     FavoriteRow(path: path, onRemove: { store.removeFavorite(path) })

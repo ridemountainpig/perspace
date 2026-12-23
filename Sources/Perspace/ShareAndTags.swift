@@ -87,18 +87,28 @@ enum OpenWith {
         }
 
         func chooseApp(for urls: [URL]) {
-            let panel = NSOpenPanel()
-            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-            panel.allowedContentTypes = [.applicationBundle]
-            panel.canChooseDirectories = false
-            panel.prompt = L("Open")
-            panel.message = urls.count == 1
+            let message = urls.count == 1
                 ? L("Choose an app to open “%@”", urls[0].lastPathComponent)
                 : L("Choose an app to open %ld items", urls.count)
-            guard Prompt.runModal(panel) == .OK, let app = panel.url else { return }
+            guard let app = OpenWith.chooseApp(message: message, prompt: L("Open")) else { return }
             launch(urls, with: app)
         }
     }
+
+    static func open(_ urls: [URL], with app: URL) { Handler.shared.launch(urls, with: app) }
+
+    static func chooseApp(message: String, prompt: String? = nil) -> URL? {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseDirectories = false
+        if let prompt { panel.prompt = prompt }
+        panel.message = message
+        return Prompt.runModal(panel) == .OK ? panel.url : nil
+    }
+
+    static func name(of app: URL) -> String { info(app).name }
+    static func icon(of app: URL) -> NSImage { info(app).icon }
 
     /// App names and icons: about 3–4 ms each, and the menu often lists twenty or thirty, so they're cached
     private static var appInfo: [String: (name: String, icon: NSImage)] = [:]
@@ -187,6 +197,20 @@ enum OpenWith {
         parent.representedObject = builder
         parent.submenu = menu
         return parent
+    }
+
+    /// The same list as a menu of its own
+    static func menu(for urls: [URL], directories: Set<URL> = []) -> NSMenu {
+        let menu = OwningMenu()
+        let builder = Builder(urls: urls, directories: directories)
+        menu.delegate = builder
+        menu.owned = builder
+        return menu
+    }
+
+    /// Keeps its (weak) delegate alive
+    private final class OwningMenu: NSMenu {
+        var owned: AnyObject?
     }
 }
 

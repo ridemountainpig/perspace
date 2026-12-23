@@ -388,6 +388,68 @@ final class FileOperationCenter: ObservableObject {
         jobs.removeAll { $0 === job }
     }
 
+    // MARK: - Notices
+
+    /// A line about what just happened, shown for a few seconds in the window it happened in
+    struct Notice {
+        let id = UUID()
+        let text: String
+        /// Offers to undo the action it's about
+        let undoable: Bool
+        weak var model: BrowserModel?
+    }
+
+    @Published private(set) var notice: Notice?
+
+    func show(_ text: String, in model: BrowserModel, undoable: Bool = false) {
+        let shown = Notice(text: text, undoable: undoable, model: model)
+        notice = shown
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undoable ? 8 : 2.5)) { [weak self] in
+            if self?.notice?.id == shown.id { self?.notice = nil }
+        }
+    }
+
+    /// Only while it's still showing: any later file action takes the notice away (see registerUndo), so this never undoes something else
+    func undoNotice(_ shown: Notice) {
+        guard shown.undoable, notice?.id == shown.id else { return }
+        notice = nil
+        undoManager.undo()
+    }
+
+    // MARK: - Making new files
+
+    /// Runs work that makes new files (converted images, a combined PDF) in the background, with progress and cancel.
+    /// Undo moves the files to the Trash; redo puts them back. completion gets the files and whether it ran to the end without failures.
+    func produce(title: String, actionName: String, failureTitle: String,
+                 work: @escaping (_ isCancelled: () -> Bool, _ progress: @escaping (Double) -> Void) -> (made: [URL], failures: [String]),
+                 completion: @escaping (_ made: [URL], _ finished: Bool) -> Void) {
+        let job = FileJob(title: title)
+        start(job)
+        queue.async { [weak self] in
+            let (made, failures): ([URL], [String]) = job.isCancelled ? ([], []) : work({ job.isCancelled }, { fraction in
+                DispatchQueue.main.async { job.fraction = fraction }
+            })
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.finish(job)
+                if !made.isEmpty { self.registerMadeUndo(made, actionName) }
+                if !failures.isEmpty { Prompt.info(failureTitle, message: failures.joined(separator: "\n")) }
+                completion(made, failures.isEmpty && !job.isCancelled)
+            }
+        }
+    }
+
+    private func registerMadeUndo(_ made: [URL], _ actionName: String) {
+        registerUndo(actionName) { center in
+            let trashed = center.trashNow(made)
+            guard !trashed.isEmpty else { return }
+            center.registerUndo(actionName) { c in
+                let back = c.putBack(trashed)
+                if !back.isEmpty { c.registerMadeUndo(back.map(\.original), actionName) }
+            }
+        }
+    }
+
     /// The job shown in the status capsule
     var visibleJob: FileJob? { jobs.first { $0.isVisible } }
 
@@ -477,6 +539,7 @@ final class FileOperationCenter: ObservableObject {
     // MARK: - Undo
 
     private func registerUndo(_ name: String, _ handler: @escaping (FileOperationCenter) -> Void) {
+        notice = nil // Its Undo button would now undo this instead
         undoManager.beginUndoGrouping()
         undoManager.registerUndo(withTarget: self, handler: handler)
         undoManager.setActionName(name)

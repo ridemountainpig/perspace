@@ -1,6 +1,6 @@
 import AppKit
 
-/// Sends files to a folder of another workspace: 「送到其他工作區」 ("Send to Another Workspace") in the file context menu.
+/// Sends files to a folder of another workspace: 「搬到其他工作區」 ("Move to Another Workspace") in the file context menu.
 /// The menu doesn't depend on where it's shown from, so a toolbar button or anything else can pop up the same one.
 enum SendToWorkspace {
     struct Folder: Equatable {
@@ -73,6 +73,53 @@ enum SendToWorkspace {
         return menu
     }
 
+    /// The folder files were last sent to, offered first next time
+    static var lastFolder: String? {
+        get { UserDefaults.standard.string(forKey: "lastSendFolder") }
+        set { UserDefaults.standard.set(newValue, forKey: "lastSendFolder") }
+    }
+
+    /// The menu of the quick action button: the last folder used, the other workspaces, and any other folder.
+    static func quickMenu(for urls: [URL], from workspaceID: UUID, in state: AppState = Store.shared.state, recent: String?,
+                          exists: (String) -> Bool = { PlacesMonitor.shared.folderExists($0) },
+                          send: @escaping (_ urls: [URL], _ folder: URL, _ copy: Bool) -> Void,
+                          chooseFolder: @escaping (_ copy: Bool) -> Void) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for destination in destinations(for: urls, from: workspaceID, in: state, exists: exists) {
+            guard let folder = destination.folders.first(where: { $0.path == recent && $0.isAvailable }) else { continue }
+            let place = "\(destination.name) › \(folder.title)"
+            for copy in [false, true] {
+                let item = ClosureMenuItem(copy ? L("Copy to “%@”", place) : L("Move to “%@”", place)) {
+                    send(sendable(urls, to: folder.path), folder.url, copy)
+                }
+                item.image = NSImage(systemSymbolName: "clock", accessibilityDescription: nil)
+                makeAlternate(item, copy: copy)
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+            break
+        }
+        if let workspaces = Self.menu(for: urls, from: workspaceID, in: state, send: send) {
+            let items = workspaces.items
+            workspaces.removeAllItems()
+            items.forEach(menu.addItem)
+            menu.addItem(.separator())
+        }
+        for copy in [false, true] {
+            let item = ClosureMenuItem(copy ? L("Copy to Other Folder…") : L("Move to Other Folder…")) { chooseFolder(copy) }
+            makeAlternate(item, copy: copy)
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// The copy item takes the place of the move item before it while ⌥ is held
+    private static func makeAlternate(_ item: NSMenuItem, copy: Bool) {
+        item.keyEquivalentModifierMask = copy ? .option : []
+        item.isAlternate = copy
+    }
+
     /// A workspace's folders. Filled in when it opens, so a right-click doesn't wait for every workspace's folder icons.
     private final class FolderMenu: NSMenu, NSMenuDelegate {
         private let folders: [Folder]
@@ -112,9 +159,7 @@ enum SendToWorkspace {
             item.image = icon
             item.toolTip = (folder.path as NSString).abbreviatingWithTildeInPath
             item.isEnabled = folder.isAvailable
-            // The copy item takes the place of the move item before it while ⌥ is held
-            item.keyEquivalentModifierMask = copy ? .option : []
-            item.isAlternate = copy
+            SendToWorkspace.makeAlternate(item, copy: copy)
             addItem(item)
         }
 

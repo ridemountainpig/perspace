@@ -29,6 +29,7 @@ If you split your work across desktops (one for a project, one for design, one f
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
 - **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
+- **Quick actions.** Select files and up to three buttons of your choice appear at the top right: AirDrop, move to another workspace, compress, copy path, open in Terminal, convert or shrink images, open with an app, and combine into a PDF. Pick and reorder them in Settings.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
 - **Localized** in English, Traditional Chinese, Simplified Chinese, and Japanese.
 

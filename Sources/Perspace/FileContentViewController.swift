@@ -1205,8 +1205,8 @@ extension FileContentViewController: NSMenuDelegate {
         }
         menu.addItem(Sharing.shareMenuItem(for: urls, keeping: &sharePicker))
         if let destinations = sendToWorkspaceMenu(for: urls) {
-            let send = NSMenuItem(title: L("Send to Another Workspace"), action: nil, keyEquivalent: "")
-            send.image = NSImage(systemSymbolName: "tray.and.arrow.up", accessibilityDescription: nil)
+            let send = NSMenuItem(title: L("Move to Another Workspace"), action: nil, keyEquivalent: "")
+            send.image = QuickAction.moveIcon
             send.submenu = destinations
             menu.addItem(send)
         }
@@ -1243,7 +1243,7 @@ extension FileContentViewController: NSMenuDelegate {
     /// The other workspaces' folders to send files to (the selection by default); nil when there's nothing to send or nowhere to send it
     func sendToWorkspaceMenu(for urls: [URL]? = nil) -> NSMenu? {
         SendToWorkspace.menu(for: urls ?? targetURLs(), from: model.workspaceID) { [weak self] urls, folder, copy in
-            self?.model.transfer(urls, into: folder, copy: copy)
+            self?.model.send(urls, to: folder, copy: copy)
         }
     }
 
@@ -1419,6 +1419,13 @@ struct ContentHeader: View {
 
     @ObservedObject var model: BrowserModel
     @ObservedObject var chrome: ChromeState
+    @State private var width: CGFloat = .infinity
+
+    private var fitsQuickActions: Bool {
+        QuickActionButtons.fit(QuickAction.limit, width: width,
+                               sidebarButton: chrome.sidebarCollapsed && model.pane == .primary,
+                               closeButton: model.workspace?.splitTabID != nil, filter: !model.filter.isEmpty)
+    }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -1436,9 +1443,10 @@ struct ContentHeader: View {
             if !model.filter.isEmpty {
                 FilterChip(text: model.filter) { model.filter = "" }
             }
-            // AirDrop only applies to a selection; a greyed-out AirDrop glyph read as a broken image, so it appears only when usable
+            // They only apply to a selection; a greyed-out AirDrop glyph read as a broken image, so they appear only when usable
             if !model.selection.isEmpty {
-                AirDropButton(enabled: true) { chrome.airDrop() }
+                QuickActionButtons(selection: model.selection, compact: !fitsQuickActions,
+                                   perform: { chrome.quickAction($0, $1) }, showAll: { chrome.showQuickActions($0) })
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
             ShareButton(enabled: model.currentURL != nil) { chrome.share($0) }
@@ -1451,6 +1459,11 @@ struct ContentHeader: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.height)
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { width = proxy.size.width }
+                .onChange(of: proxy.size.width) { width = $0 }
+        })
         // Part of this bar sits under the transparent title bar; don't let the safe area push it down
         .ignoresSafeArea()
     }
@@ -1649,6 +1662,8 @@ struct StatusPill: View {
                 .shadow(color: .black.opacity(0.12), radius: 5, y: 1)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+        } else if let notice = operations.notice, notice.model === model {
+            NoticeView(notice: notice, maxWidth: max(120, space.width - 20))
         } else if model.showStatusBar, !model.tabs.isEmpty, model.missingPath == nil {
             let layout = self.layout
             HStack(spacing: 10) {
@@ -1748,6 +1763,38 @@ extension NSMenuItem {
     }
 }
 
+/// What an action just did, for a few seconds in place of the status capsule, with a button to undo it
+struct NoticeView: View {
+    let notice: FileOperationCenter.Notice
+    let maxWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.green)
+            Text(notice.text)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if notice.undoable {
+                Button(L("Undo")) { FileOperationCenter.shared.undoNotice(notice) }
+                    .buttonStyle(.settings)
+                    .fixedSize()
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, notice.undoable ? 4 : 12)
+        .frame(height: 32)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.12), radius: 5, y: 1)
+        .frame(maxWidth: maxWidth)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+}
+
 /// Background job progress: title, progress bar, cancel
 struct JobProgressView: View {
     @ObservedObject var job: FileJob
@@ -1787,35 +1834,6 @@ struct JobProgressView: View {
                 .help(L("Cancel"))
             }
         }
-    }
-}
-
-/// AirDrop button at the top of the file area: one click lists nearby devices
-struct AirDropButton: View {
-    let enabled: Bool
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if let icon = Sharing.airDropIcon(size: 18) {
-                    Image(nsImage: icon).resizable().frame(width: 18, height: 18)
-                } else {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                }
-            }
-            .saturation(enabled ? 1 : 0)
-            .opacity(enabled ? 1 : 0.4)
-            .frame(width: 28, height: 26)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.primary.opacity(hovering && enabled ? 0.08 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .onHover { hovering = $0 }
-        .help(enabled ? L("Send selected items with AirDrop (⇧⌘R)") : L("Select items first, then click here to send them with AirDrop"))
     }
 }
 

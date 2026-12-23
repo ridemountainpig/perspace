@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Perspace
 
-/// Sending files to another workspace's folder (file context menu 「送到其他工作區」)
+/// Sending files to another workspace's folder (file context menu 「搬到其他工作區」)
 final class SendToWorkspaceTests: XCTestCase {
     private let here = Workspace(name: "Here")
 
@@ -12,6 +12,12 @@ final class SendToWorkspaceTests: XCTestCase {
         other.tabs = tabs
         s.workspaces = [here, other]
         return s
+    }
+
+    /// Runs an item's action directly: NSMenu.performActionForItem sends it through the running app, which unit tests don't have
+    private func pick(_ item: NSMenuItem) {
+        guard let action = item.action else { return XCTFail("\(item.title) has no action") }
+        _ = item.target?.perform(action)
     }
 
     private func folders(_ tabs: [FolderTab], sending paths: [String] = ["/src/a.txt"],
@@ -69,11 +75,27 @@ final class SendToWorkspaceTests: XCTestCase {
         XCTAssertTrue(copy.isAlternate)
         XCTAssertEqual(copy.keyEquivalentModifierMask, .option)
 
-        submenu.performActionForItem(at: 0)
-        submenu.performActionForItem(at: 1)
+        pick(move)
+        pick(copy)
         XCTAssertEqual(sent.map(\.copy), [false, true])
         XCTAssertEqual(sent.map(\.folder), ["/one", "/one"])
         XCTAssertEqual(sent.map(\.urls), [[file], [file]])
+    }
+
+    /// The quick action button's menu puts the folder used last on top
+    func testQuickMenuOffersTheLastFolderFirst() {
+        let file = URL(fileURLWithPath: "/src/a.txt")
+        var sent: [String] = []
+        func menu(recent: String?) -> NSMenu {
+            SendToWorkspace.quickMenu(for: [file], from: here.id, in: state([FolderTab(path: "/one"), FolderTab(path: "/two")]),
+                                      recent: recent, exists: { _ in true }, send: { sent.append("\($1.path) \($2)") }, chooseFolder: { sent.append("other \($0)") })
+        }
+        let found = menu(recent: "/two")
+        XCTAssertEqual(found.items.map(\.isSeparatorItem), [false, false, true, false, true, false, false])
+        for i in [0, 1, 5, 6] { pick(found.items[i]) }
+        XCTAssertEqual(sent, ["/two false", "/two true", "other false", "other true"])
+        XCTAssertEqual(menu(recent: "/elsewhere").items.count, 4, "Not a folder of another workspace any more")
+        XCTAssertEqual(menu(recent: nil).items.count, 4)
     }
 
     func testNoMenuWithoutAnotherWorkspace() {
