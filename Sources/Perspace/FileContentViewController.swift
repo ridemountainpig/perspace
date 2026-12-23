@@ -400,7 +400,11 @@ final class FileContentViewController: NSViewController {
         // If the rename didn't happen (cancelled, name taken, contains "/"…), restore the original name so an unapplied name doesn't linger;
         // on success keep the new name until the refresh (so it doesn't flash back to the old name)
         let renamed = !renameCancelled && newName != original && model.rename(url, to: newName)
-        if !renamed { field.stringValue = original }
+        if !renamed {
+            field.stringValue = original
+            // Left unnamed: a later rename of a New Folder with Selection folder is a step of its own
+            FileOperationCenter.shared.endFolderNaming()
+        }
         if refreshDeferred {
             refreshDeferred = false
             refresh()
@@ -920,6 +924,18 @@ final class FileContentViewController: NSViewController {
         }
     }
 
+    /// Like Finder's New Folder with Selection (⌃⌘N): moves the items into a new folder next to them and starts renaming it.
+    /// One ⌘Z puts the items back and removes the folder, even after it's been named
+    func newFolderWithSelection(_ urls: [URL]? = nil) {
+        // The new folder couldn't start renaming while another name is being edited
+        guard renaming == nil else { return }
+        model.createFolder(with: urls ?? targetURLs()) { [weak self] url in
+            DispatchQueue.main.async { self?.beginInlineRename(url) }
+        }
+    }
+
+    var canNewFolderWithSelection: Bool { model.canCreateFolder(with: targetURLs()) }
+
     /// Dialog-based rename (fallback when in-place editing isn't available)
     func renameSelection(_ urls: [URL]? = nil) {
         guard let window = view.window, let url = (urls ?? targetURLs()).first else { return }
@@ -1211,6 +1227,9 @@ extension FileContentViewController: NSMenuDelegate {
         }
         menu.addItem(item(L("Show in Finder"), #selector(menuReveal), symbol: "magnifyingglass", urls))
         menu.addItem(.separator())
+        if model.canCreateFolder(with: urls) {
+            menu.addItem(item(L("New Folder with Selection"), #selector(menuNewFolderWithSelection), symbol: "folder.badge.plus", urls))
+        }
         if single {
             menu.addItem(item(L("Rename"), #selector(menuRename), symbol: "pencil", urls))
             menu.addItem(item(L("Get Info"), #selector(menuInfo), symbol: "info.circle", urls))
@@ -1291,6 +1310,7 @@ extension FileContentViewController: NSMenuDelegate {
         DispatchQueue.main.async { self.beginInlineRename(targets.first) }
     }
     @objc private func menuNewFolder(_ sender: Any?) { newFolder() }
+    @objc private func menuNewFolderWithSelection(_ sender: Any?) { newFolderWithSelection(urls(sender)) }
     @objc private func menuAirDrop(_ sender: Any?) { Sharing.airDrop(urls(sender)) }
     @objc private func menuCompress(_ sender: Any?) { model.compress(urls(sender)) }
     @objc private func menuExtract(_ sender: Any?) { urls(sender).forEach(model.extract) }

@@ -716,6 +716,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfGoUp(_ sender: Any?) { model.goUp() }
     @objc func sfOpenSelection(_ sender: Any?) { content.openSelection() }
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
+    @objc func sfNewFolderWithSelection(_ sender: Any?) { content.newFolderWithSelection() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfPasteMove(_ sender: Any?) { content.pasteFiles(move: true) }
@@ -793,7 +794,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         // not be intercepted by the menu to trash the file being renamed or jump to another folder. Once disabled, the keys reach the text field as usual.
         if window?.firstResponder is NSText {
             switch item.action {
-            case #selector(sfTrash(_:)), #selector(sfGoUp(_:)), #selector(sfOpenSelection(_:)), #selector(sfResetFolder(_:)):
+            case #selector(sfTrash(_:)), #selector(sfGoUp(_:)), #selector(sfOpenSelection(_:)), #selector(sfResetFolder(_:)),
+                 #selector(sfNewFolderWithSelection(_:)):
                 return false
             default: break
             }
@@ -807,6 +809,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
+        case #selector(sfNewFolderWithSelection(_:)): return content.canNewFolderWithSelection
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
         case #selector(sfShare(_:)): return hasFolder
         case #selector(sfCompress(_:)): return hasSelection

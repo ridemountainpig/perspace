@@ -513,3 +513,8 @@
 "Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
 "Check for Updates" = "アップデートを確認";
 "Check Now" = "今すぐ確認";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "選択項目から新規フォルダ";
+"New Folder With Items" = "項目を含む新規フォルダ";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "選択項目を入れた新規フォルダ（⌘Z 1回で元に戻す）";
