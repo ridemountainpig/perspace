@@ -65,6 +65,12 @@ final class FolderMovesTests: XCTestCase {
         XCTAssertEqual(s.trackedFolderPaths, [NSHomeDirectory() + "/Downloads/Sub"])
     }
 
+    func testABrokenBookmarkOnlySkipsItself() throws {
+        let json = #"{"folderBookmarks": {"/a": {"data": "AAAA", "fileNumber": 1, "created": 2}, "/b": 3}}"#
+        let s = try JSONDecoder().decode(AppState.self, from: Data(json.utf8))
+        XCTAssertEqual(Array(s.folderBookmarks.keys), ["/a"])
+    }
+
     func testTrash() {
         XCTAssertTrue(FolderBookmark.isInTrash("/Users/a/.Trash/x"))
         XCTAssertTrue(FolderBookmark.isInTrash("/Volumes/USB/.Trashes/501/x"))
@@ -153,6 +159,15 @@ final class FolderFollowerTests: XCTestCase {
         XCTAssertTrue(store.follow(scan()))
         XCTAssertEqual(tab.rootPath, path("Work"))
         XCTAssertTrue(scan().moved.isEmpty)
+    }
+
+    func testFollowsAChangeOfCaseAbove() throws {
+        store.updateWorkspace(workspaceID) { [self] in $0.tabs[0].rootPath = path("work/src"); $0.tabs[0].currentPath = path("work/src") }
+        store.follow(scan())
+        try move("work", "work-tmp")
+        try move("work-tmp", "Work")
+        XCTAssertTrue(store.follow(scan()))
+        XCTAssertEqual(tab.rootPath, path("Work/src"))
     }
 
     func testStaysWhenAnotherFolderTookThePlace() throws {

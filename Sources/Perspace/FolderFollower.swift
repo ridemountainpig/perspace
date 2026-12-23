@@ -177,7 +177,7 @@ final class FolderFollower {
         // Browsing changes the paths all the time: wait for a pause, then remember the new folders and watch them
         store.$state
             .debounce(for: .seconds(0.5), scheduler: DispatchQueue.main)
-            .map(\.trackedFolderPaths)
+            .map { [$0.trackedFolderPaths, $0.openFolderPaths] } // Reopening a closed folder changes only the second
             .removeDuplicates()
             .sink { [weak self] _ in
                 guard let self else { return }
@@ -243,12 +243,17 @@ final class FolderFollower {
         return result
     }
 
-    /// Only upper/lower case changed ("docs" → "Docs"): the old path still works on most volumes, but the name shown would be the old one
+    /// Only upper/lower case changed ("docs" → "Docs"), in the folder's name or a folder's above it: the old path still works
+    /// on most volumes, but the name shown would be the old one. nil when it's spelled as on disk.
     private static func respelled(_ path: String) -> String? {
-        let old = (path as NSString).lastPathComponent
-        guard let name = (try? URL(fileURLWithPath: path, isDirectory: true).resourceValues(forKeys: [.nameKey]))?.name,
-              name != old, name.caseInsensitiveCompare(old) == .orderedSame else { return nil }
-        return ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+        var actual = ""
+        var walked = ""
+        for part in path.split(separator: "/").map(String.init) {
+            walked += "/" + part
+            let name = (try? URL(fileURLWithPath: walked, isDirectory: true).resourceValues(forKeys: [.nameKey]))?.name
+            actual += "/" + (name.flatMap { $0.caseInsensitiveCompare(part) == .orderedSame ? $0 : nil } ?? part)
+        }
+        return actual.isEmpty || actual == path ? nil : actual
     }
 
     // MARK: Watching

@@ -623,7 +623,7 @@ extension AppState {
         views = c.lenient(LossyArray<WorkspaceView>.self, forKey: .views)?.elements ?? []
         autoCloseHours = c.lenient(Int.self, forKey: .autoCloseHours)
         recentlyClosed = c.lenient(LossyArray<ClosedFolder>.self, forKey: .recentlyClosed)?.elements ?? []
-        folderBookmarks = c.lenient([String: FolderBookmark].self, forKey: .folderBookmarks) ?? [:]
+        folderBookmarks = (c.lenient([String: Lossy<FolderBookmark>].self, forKey: .folderBookmarks) ?? [:]).compactMapValues(\.value)
         pruneViews()
     }
 }
@@ -641,6 +641,16 @@ extension KeyedDecodingContainer {
             lossyDecodeSkipped += 1
             return nil
         }
+    }
+}
+
+/// One value that may be broken: it's skipped (nil) without affecting the values around it
+struct Lossy<Value: Decodable>: Decodable {
+    let value: Value?
+
+    init(from decoder: Decoder) throws {
+        value = try? Value(from: decoder)
+        if value == nil { lossyDecodeSkipped += 1 }
     }
 }
 
