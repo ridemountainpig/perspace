@@ -24,7 +24,7 @@ If you split your work across desktops (one for a project, one for design, one f
 
 ## Features
 
-- **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look. Move a folder tab to another workspace from its right-click menu or by dragging it onto that workspace.
+- **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look. Move a folder tab to another workspace from its right-click menu or by dragging it onto that workspace, and send files to another workspace's folder from theirs (hold <kbd>⌥</kbd> to copy instead of move).
 - **Remembered across restarts.** Bring up a desktop's workspace and its tabs and scroll positions are as you left them. Nothing to reassign. (Turn on “Open the Workspace When Switching to Its Desktop” in Settings to have it open by itself.)
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
 - **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.

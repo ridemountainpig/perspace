@@ -106,6 +106,10 @@
 "Remove from Workspace" = "从工作区移除";
 "Move to Workspace" = "移到工作区";
 "Move to “%@”" = "移到“%@”";
+"Send to Another Workspace" = "发送到其他工作区";
+"Copy to “%@”" = "拷贝到“%@”";
+"Hold ⌥ to Copy Instead" = "按住 ⌥ 改为拷贝";
+"No Folders Besides Favorites" = "除了常用文件夹，没有其他文件夹";
 "Show Sidebar (⌃⌘S)" = "显示边栏（⌃⌘S）";
 "Back (⌘[)" = "上一页（⌘[）";
 "Forward (⌘])" = "下一页（⌘]）";
