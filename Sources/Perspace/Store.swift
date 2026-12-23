@@ -91,6 +91,24 @@ final class Store: ObservableObject {
         update { $0.updateWorkspace(id, view: view, body) }
     }
 
+    /// Posted (with the store as object) after folders in the settings were pointed at their new places
+    static let foldersDidMove = Notification.Name("Perspace.foldersDidMove")
+
+    /// Applies what FolderFollower found: moved folders are followed everywhere, and bookmarks are kept for the folders in use.
+    /// Returns whether any folder was followed.
+    @discardableResult
+    func follow(_ scan: FolderFollower.Scan) -> Bool {
+        update { s in
+            s.followMoves(scan.moved)
+            s.folderBookmarks.merge(scan.bookmarks) { $1 }
+            let tracked = s.trackedFolderPaths
+            s.folderBookmarks = s.folderBookmarks.filter { tracked.contains($0.key) }
+        }
+        guard !scan.moved.isEmpty else { return false }
+        NotificationCenter.default.post(name: Self.foldersDidMove, object: self)
+        return true
+    }
+
     private func scheduleSave() {
         pendingSave?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }

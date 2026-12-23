@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusMenu = StatusMenuController()
         Store.shared.reportLoadProblemIfNeeded()
         Store.shared.startClosingStaleTabs()
+        FolderFollower.shared.start()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile
         let showOnboarding = Onboarding.shouldShowOnLaunch
         WindowCoordinator.shared.isPaused = showOnboarding

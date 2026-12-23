@@ -190,6 +190,7 @@ final class BrowserModel: ObservableObject {
     private var deepItems: [FileItem] = []
     private var deepGeneration = 0
     private var sharedPrefsObserver: NSObjectProtocol?
+    private var foldersMovedObserver: NSObjectProtocol?
     /// Which tab was loaded last (used after a split view change to decide whether to reload)
     private var loadedTabID: UUID?
 
@@ -236,12 +237,18 @@ final class BrowserModel: ObservableObject {
             self.showHidden = source.showHidden
             self.showStatusBar = source.showStatusBar
         }
+        // The folder shown was renamed or moved and its tab now points at the new place: show it from there
+        foldersMovedObserver = NotificationCenter.default.addObserver(forName: Store.foldersDidMove, object: store, queue: .main) { [weak self] _ in
+            guard let self, let path = self.activeTab?.currentPath, path != self.loadedPath else { return }
+            self.reload()
+        }
         reload()
     }
 
     deinit {
         if let tagObserver { NotificationCenter.default.removeObserver(tagObserver) }
         if let sharedPrefsObserver { NotificationCenter.default.removeObserver(sharedPrefsObserver) }
+        if let foldersMovedObserver { NotificationCenter.default.removeObserver(foldersMovedObserver) }
         // Closing a split pane or the window: stop background folder sizing, searches, and deferred refreshes too
         sizeOperations.forEach { $0.cancel() }
         pendingWatchReload?.cancel()
@@ -489,6 +496,7 @@ final class BrowserModel: ObservableObject {
         let showHidden = self.showHidden
         let loadedSnapshot = loadedPath
         let itemsSnapshot = items
+        let bookmarks = store.state.folderBookmarks
         let live = liveLoadGeneration
         live.set(generation)
         if requestedPath != loadedPath {
@@ -503,6 +511,17 @@ final class BrowserModel: ObservableObject {
             var path = requestedPath
             var fellBackToRoot = false
             if !Self.isDirectory(path) {
+                // Renamed or moved, rather than gone: follow it before giving up on it (or on the subfolder we were in)
+                let scan = FolderFollower.scan([requestedPath, rootPath], bookmarks: bookmarks)
+                if !scan.moved.isEmpty {
+                    DispatchQueue.main.async {
+                        guard let self, generation == self.loadGeneration else { return }
+                        self.store.follow(scan)
+                        // Normally foldersDidMove has already reloaded this pane
+                        if generation == self.loadGeneration { self.reload() }
+                    }
+                    return
+                }
                 if Self.isDirectory(rootPath) {
                     path = rootPath
                     fellBackToRoot = true
