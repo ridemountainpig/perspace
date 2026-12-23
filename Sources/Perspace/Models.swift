@@ -385,6 +385,11 @@ struct AppState: Codable, Equatable {
     /// Folders closed recently, newest first, so they can be reopened
     var recentlyClosed: [ClosedFolder] = []
 
+    /// Buttons at the top right of the file area while files are selected, in order (see QuickAction)
+    var quickActions: [QuickAction] = QuickAction.standard
+    /// The app the "Open With" quick action uses; nil asks each time
+    var quickActionAppPath: String?
+
     static let recentlyClosedLimit = 30
     /// Choices offered in Settings, in hours; 0 means never
     static let autoCloseChoices = [0, 12, 24, 24 * 7, 24 * 30]
@@ -621,6 +626,8 @@ extension AppState {
         views = c.lenient(LossyArray<WorkspaceView>.self, forKey: .views)?.elements ?? []
         autoCloseHours = c.lenient(Int.self, forKey: .autoCloseHours)
         recentlyClosed = c.lenient(LossyArray<ClosedFolder>.self, forKey: .recentlyClosed)?.elements ?? []
+        quickActions = QuickAction.sanitized(c.lenient(LossyArray<QuickAction>.self, forKey: .quickActions)?.elements ?? d.quickActions)
+        quickActionAppPath = c.lenient(String.self, forKey: .quickActionAppPath)
         pruneViews()
     }
 }

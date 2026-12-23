@@ -43,7 +43,10 @@ final class ChromeState: ObservableObject {
     var flushSelections: () -> Void = {}
     var showActionMenu: () -> Void = {}
     var focusFiles: () -> Void = {}
-    var airDrop: () -> Void = {}
+    /// Run a quick action on the selection (its menu, if it has one, opens below the view)
+    var quickAction: (QuickAction, NSView) -> Void = { _, _ in }
+    /// All quick actions in one menu below the view
+    var showQuickActions: (NSView) -> Void = { _ in }
     var share: (NSView) -> Void = { _ in }
 
     init(theme: WorkspaceTheme) {
@@ -134,7 +137,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.toggleSidebar = { [weak self] in self?.split.toggleSidebar(nil) }
         chrome.showActionMenu = { [weak self] in self?.showActionMenu() }
         chrome.focusFiles = { [weak self] in self?.content.focusFileView() }
-        chrome.airDrop = { [weak self] in self?.content.airDropSelection() }
+        chrome.quickAction = { [weak self] in self?.content.perform($0, from: $1) }
+        chrome.showQuickActions = { [weak self] in self?.content.showQuickActions(from: $0) }
         chrome.share = { [weak self] in self?.content.shareSelection(from: $0) }
 
         cancellable = primaryModel.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
