@@ -1204,6 +1204,12 @@ extension FileContentViewController: NSMenuDelegate {
             menu.addItem(airDrop)
         }
         menu.addItem(Sharing.shareMenuItem(for: urls, keeping: &sharePicker))
+        if let destinations = sendToWorkspaceMenu(for: urls) {
+            let send = NSMenuItem(title: L("Send to Another Workspace"), action: nil, keyEquivalent: "")
+            send.image = NSImage(systemSymbolName: "tray.and.arrow.up", accessibilityDescription: nil)
+            send.submenu = destinations
+            menu.addItem(send)
+        }
         menu.addItem(.separator())
         menu.addItem(item(L("Quick Look"), #selector(menuQuickLook), symbol: "eye", urls))
         if single, firstItem?.location != nil {
@@ -1232,6 +1238,13 @@ extension FileContentViewController: NSMenuDelegate {
         menu.addItem(tagItem)
         menu.addItem(.separator())
         menu.addItem(item(L("Move to Trash"), #selector(menuTrash), symbol: "trash", urls))
+    }
+
+    /// The other workspaces' folders to send files to (the selection by default); nil when there's nothing to send or nowhere to send it
+    func sendToWorkspaceMenu(for urls: [URL]? = nil) -> NSMenu? {
+        SendToWorkspace.menu(for: urls ?? targetURLs(), from: model.workspaceID) { [weak self] urls, folder, copy in
+            self?.model.transfer(urls, into: folder, copy: copy)
+        }
     }
 
     func sortMenuItem() -> NSMenuItem {

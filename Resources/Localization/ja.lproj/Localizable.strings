@@ -106,6 +106,10 @@
 "Remove from Workspace" = "ワークスペースから取り除く";
 "Move to Workspace" = "ワークスペースに移動";
 "Move to “%@”" = "「%@」に移動";
+"Send to Another Workspace" = "ほかのワークスペースに送る";
+"Copy to “%@”" = "「%@」にコピー";
+"Hold ⌥ to Copy Instead" = "⌥キーを押している間はコピー";
+"No Folders Besides Favorites" = "よく使うフォルダ以外のフォルダはありません";
 "Show Sidebar (⌃⌘S)" = "サイドバーを表示（⌃⌘S）";
 "Back (⌘[)" = "戻る（⌘[）";
 "Forward (⌘])" = "進む（⌘]）";
