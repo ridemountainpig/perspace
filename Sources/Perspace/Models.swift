@@ -384,6 +384,8 @@ struct AppState: Codable, Equatable {
     var autoCloseHours: Int?
     /// Folders closed recently, newest first, so they can be reopened
     var recentlyClosed: [ClosedFolder] = []
+    /// How to find the folders above again after they're renamed or moved (by path; see FolderFollower)
+    var folderBookmarks: [String: FolderBookmark] = [:]
 
     static let recentlyClosedLimit = 30
     /// Choices offered in Settings, in hours; 0 means never
@@ -621,6 +623,7 @@ extension AppState {
         views = c.lenient(LossyArray<WorkspaceView>.self, forKey: .views)?.elements ?? []
         autoCloseHours = c.lenient(Int.self, forKey: .autoCloseHours)
         recentlyClosed = c.lenient(LossyArray<ClosedFolder>.self, forKey: .recentlyClosed)?.elements ?? []
+        folderBookmarks = c.lenient([String: FolderBookmark].self, forKey: .folderBookmarks) ?? [:]
         pruneViews()
     }
 }
