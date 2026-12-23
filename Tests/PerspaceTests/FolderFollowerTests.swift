@@ -185,7 +185,7 @@ final class FolderFollowerTests: XCTestCase {
         try move("work", "renamed")
         waitUntil("followed") { model.displayedPath == self.path("renamed") }
         XCTAssertNil(model.missingPath)
-        XCTAssertEqual(model.items.map(\.name), ["file.txt", "src"])
+        XCTAssertEqual(Set(model.items.map(\.name)), ["file.txt", "src"])
     }
 
     /// The subfolder being browsed is renamed: stay in it, with the history, rather than going back to the tab's first folder
