@@ -17,6 +17,10 @@ final class OnboardingModelTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        // Flush the save scheduled 0.5 s after the last change: firing after the folder is gone would report a save failure,
+        // in whichever later test runs the main run loop
+        store.saveNow()
+        store = nil
         try? FileManager.default.removeItem(at: dir)
     }
 
