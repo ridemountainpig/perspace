@@ -30,6 +30,7 @@
 "View" = "显示";
 "Icons" = "图标";
 "List" = "列表";
+"Columns" = "分栏";
 "Bigger Icons" = "放大图标";
 "Smaller Icons" = "缩小图标";
 "Hide Status Bar" = "隐藏状态栏";
@@ -113,6 +114,7 @@
 "Clear Filter" = "清除筛选";
 "View as Icons (⌘1)" = "以图标显示（⌘1）";
 "View as List (⌘2)" = "以列表显示（⌘2）";
+"View as Columns (⌘3)" = "以分栏显示（⌘3）";
 "Showing only the first %ld. Type a more specific name." = "仅显示前 %ld 个，请输入更精确的名称";
 "%ld items found" = "找到 %ld 个项目";
 "%ld items" = "%ld 个项目";
@@ -237,7 +239,8 @@
 "New folder (name it right away)" = "新建文件夹（创建后直接命名）";
 "Copy/Paste" = "拷贝／粘贴";
 "View (same as Finder)" = "显示（与访达相同）";
-"Icons/List" = "图标／列表";
+"Icons/List/Columns" = "图标／列表／分栏";
+"Previous/next column (in columns)" = "上一栏／下一栏（分栏显示时）";
 "Bigger/smaller icons" = "放大／缩小图标";
 "Show/hide status bar" = "显示／隐藏状态栏";
 "This shortcut list" = "本快捷键一览";

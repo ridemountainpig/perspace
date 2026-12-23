@@ -25,7 +25,7 @@ struct FileItem: Identifiable, Hashable {
 }
 
 enum BrowserViewMode: String {
-    case icons, list
+    case icons, list, columns
 }
 
 enum SortKey: String, CaseIterable {
@@ -424,6 +424,12 @@ final class BrowserModel: ObservableObject {
         return result
     }
 
+    /// The selected folder, when it is the only thing selected (the column view shows its contents in the next column)
+    var selectedFolder: URL? {
+        guard selection.count == 1, let item = selectedItems.first, item.isDirectory else { return nil }
+        return item.url
+    }
+
     private var selectedSizeCache: (version: Int, selection: Int, sizes: Int, total: Int64?)?
 
     /// Total size of selected items; nil if any size is still unknown (a folder still being sized).
@@ -526,10 +532,7 @@ final class BrowserModel: ObservableObject {
             let (listed, denied) = Self.listDirectory(path, showHidden: showHidden)
             let unchanged = previous.map { $0 == listed } ?? false
             // Query free space only when changing folders; this query is slow on some volumes, so keep it off the main thread
-            let free = previous == nil
-                ? (try? URL(fileURLWithPath: path, isDirectory: true)
-                    .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
-                : nil
+            let free = previous == nil ? Self.freeSpace(at: path) : nil
             DispatchQueue.main.async {
                 guard let self, generation == self.loadGeneration else { return }
                 if fellBackToRoot, self.activeTab?.id == tabID, self.activeTab?.currentPath == requestedPath {
@@ -549,6 +552,11 @@ final class BrowserModel: ObservableObject {
                 self.runPendingCompletions()
             }
         }
+    }
+
+    private static func freeSpace(at path: String) -> Int64? {
+        (try? URL(fileURLWithPath: path, isDirectory: true)
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
     }
 
     private var pendingCompletions: [() -> Void] = []
@@ -610,7 +618,7 @@ final class BrowserModel: ObservableObject {
 
     /// Runs in the background: lists the folder contents and reads the needed attributes
     /// denied: no permission to read (regular permissions, or macOS privacy restrictions, e.g. access to "Documents" was denied)
-    private static func listDirectory(_ path: String, showHidden: Bool) -> (items: [FileItem], denied: Bool) {
+    static func listDirectory(_ path: String, showHidden: Bool) -> (items: [FileItem], denied: Bool) {
         let dirURL = URL(fileURLWithPath: path, isDirectory: true)
         let options: FileManager.DirectoryEnumerationOptions = showHidden ? [] : [.skipsHiddenFiles]
         do {
@@ -1039,7 +1047,12 @@ final class BrowserModel: ObservableObject {
 
     func navigate(to url: URL, then completion: (() -> Void)? = nil) {
         flushSelectionSave()
-        let path = url.standardizedFileURL.path
+        setCurrentPath(url.standardizedFileURL.path)
+        filter = ""
+        reload(then: completion)
+    }
+
+    private func setCurrentPath(_ path: String) {
         mutateActiveTab { t in
             guard t.currentPath != path else { return }
             t.backStack.append(t.currentPath)
@@ -1048,8 +1061,35 @@ final class BrowserModel: ObservableObject {
             t.currentPath = path
             t.selection = []
         }
+    }
+
+    /// Column view: goes to a folder whose contents are already listed in one of the columns. They are used right away, so the
+    /// selection is never the previous folder's while this one loads; the folder is still read again in the background to catch changes.
+    func show(_ url: URL, listed: [FileItem], denied: Bool, selecting wanted: Set<URL>) {
+        guard activeTab != nil else { return }
+        flushSelectionSave()
+        let path = url.standardizedFileURL.path
+        setCurrentPath(path)
         filter = ""
-        reload(then: completion)
+        supersedeLoads()
+        if slowLoadPath != nil { slowLoadPath = nil }
+        if missingPath != nil { missingPath = nil }
+        if accessDenied != denied { accessDenied = denied }
+        apply(listed, path: path, freeSpace: freeSpace)
+        selection = wanted
+        // A load that was still running (after a rename, for example) may end by selecting its own items: put this selection back
+        reload(then: pendingCompletions.isEmpty ? nil : { [weak self] in
+            guard let self, self.loadedPath == path else { return }
+            self.selection = wanted.intersection(self.items.map(\.url))
+        })
+        // The folder may be on another volume than the previous one
+        Self.listingQueue.async { [weak self] in
+            guard let free = Self.freeSpace(at: path) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.loadedPath == path, self.freeSpace != free else { return }
+                self.freeSpace = free
+            }
+        }
     }
 
     func goBack() {
