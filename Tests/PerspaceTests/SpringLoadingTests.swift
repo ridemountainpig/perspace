@@ -73,7 +73,7 @@ final class SpringLoaderTests: SpringLoadingTestCase {
         var opened = 0
         for x in 0..<3 { loader.hover(a, at: NSPoint(x: x, y: 0)) { opened += 1 } }
         XCTAssertEqual(opened, 0)
-        spin(0.2)
+        wait("opened") { opened == 1 }
         loader.hover(a, at: NSPoint(x: 2, y: 0)) { opened += 1 }
         spin(0.2)
         XCTAssertEqual(opened, 1)
@@ -85,7 +85,8 @@ final class SpringLoaderTests: SpringLoadingTestCase {
         loader.hover(a, at: .zero) { opened.append("a") }
         spin(0.03)
         loader.hover(b, at: NSPoint(x: 0, y: 30)) { opened.append("b") }
-        spin(0.4)
+        wait("opened b") { !opened.isEmpty }
+        spin(0.2)
         XCTAssertEqual(opened, ["b"])
 
         loader.hover(a, at: NSPoint(x: 0, y: 60)) { opened.append("a") }
@@ -99,13 +100,12 @@ final class SpringLoaderTests: SpringLoadingTestCase {
         let loader = makeLoader()
         var opened: [String] = []
         loader.hover(a, at: .zero) { opened.append("a") }
-        spin(0.2)
+        wait("opened a") { opened == ["a"] }
         loader.hover(b, at: .zero) { opened.append("b") }
         spin(0.2)
         XCTAssertEqual(opened, ["a"])
         loader.hover(b, at: NSPoint(x: 20, y: 0)) { opened.append("b") }
-        spin(0.2)
-        XCTAssertEqual(opened, ["a", "b"])
+        wait("opened b") { opened == ["a", "b"] }
     }
 
     func testDoesNothingWhenTurnedOffOrReleased() {

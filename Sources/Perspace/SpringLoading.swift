@@ -46,6 +46,7 @@ final class SpringLoader {
 
     /// Called on every drag update with what the cursor is over (nil: nothing that opens). point: window coordinates.
     func hover(_ new: Target?, at point: NSPoint, open: @escaping () -> Void = {}) {
+        if releasedAt != nil, isMouseDown() { finish() } // A new drag, right after one that ended elsewhere
         lastPoint = point
         if let from = springPoint {
             guard hypot(point.x - from.x, point.y - from.y) > 6 else { return }
@@ -119,6 +120,7 @@ final class SpringLoader {
         springPoint = nil
         dragWatch?.invalidate()
         dragWatch = nil
+        releasedAt = nil
         let back = sprung
         sprung = []
         back.forEach { $0.revertSpring() }

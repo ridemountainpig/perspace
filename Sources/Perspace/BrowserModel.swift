@@ -535,6 +535,8 @@ final class BrowserModel: ObservableObject {
                 if fellBackToRoot, self.activeTab?.id == tabID, self.activeTab?.currentPath == requestedPath {
                     // The subfolder we were in is gone: fall back to this tab's root folder
                     self.mutateActiveTab { $0.currentPath = path; $0.backStack = []; $0.forwardStack = [] }
+                    // If a drag sprang into it, going back afterwards still has to recognize the tab
+                    if self.springOrigin?.landed[tabID] != nil { self.springOrigin?.landed[tabID] = path }
                 }
                 self.completedGeneration = generation
                 if self.slowLoadPath != nil { self.slowLoadPath = nil }
