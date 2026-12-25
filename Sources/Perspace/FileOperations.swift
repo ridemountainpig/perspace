@@ -72,6 +72,36 @@ final class FileOperationCenter: ObservableObject {
     /// completion is called on the main thread with the destinations actually completed (used for selection).
     func transfer(_ urls: [URL], into dir: URL, copy: Bool, completion: (([URL]) -> Void)? = nil) {
         let dir = dir.standardizedFileURL
+        // Which names are already taken at the destination is one disk check per item: instant for a few, but pasting
+        // thousands of files, or into a slow network volume, froze the window. A large batch is checked in the background.
+        guard urls.count > Self.inlinePlanLimit else {
+            plan(urls, into: dir, copy: copy, existing: Self.existingDestinations(for: urls, in: dir), completion: completion)
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let existing = Self.existingDestinations(for: urls, in: dir)
+            DispatchQueue.main.async {
+                self?.plan(urls, into: dir, copy: copy, existing: existing, completion: completion)
+            }
+        }
+    }
+
+    /// Up to this many items are checked against the destination right away on the main thread
+    static let inlinePlanLimit = 200
+
+    /// Paths in dir already taken by an item with the same name as one of urls. Safe to run in the background.
+    static func existingDestinations(for urls: [URL], in dir: URL) -> Set<String> {
+        var taken = Set<String>()
+        for url in urls {
+            let path = dir.appendingPathComponent(url.standardizedFileURL.lastPathComponent).path
+            if FileManager.default.fileExists(atPath: path) { taken.insert(path) }
+        }
+        return taken
+    }
+
+    /// Decides where each item goes, asking about name conflicts (main thread), then starts the job.
+    /// existing: see existingDestinations; dir is standardized.
+    private func plan(_ urls: [URL], into dir: URL, copy: Bool, existing: Set<String>, completion: (([URL]) -> Void)?) {
         var pairs: [Pair] = []
         var replacing: [URL] = []
         var planned = Set<String>()
@@ -80,7 +110,7 @@ final class FileOperationCenter: ObservableObject {
         let conflicts = urls.filter { url in
             let src = url.standardizedFileURL
             return src.deletingLastPathComponent().path != dir.path
-                && FileManager.default.fileExists(atPath: dir.appendingPathComponent(src.lastPathComponent).path)
+                && existing.contains(dir.appendingPathComponent(src.lastPathComponent).path)
         }.count
         var conflictsLeft = conflicts
 
@@ -95,7 +125,7 @@ final class FileOperationCenter: ObservableObject {
             var dst = dir.appendingPathComponent(src.lastPathComponent)
             if sameDir {
                 dst = Self.uniqueDestination(for: src.lastPathComponent, in: dir, avoiding: planned)
-            } else if FileManager.default.fileExists(atPath: dst.path) || planned.contains(dst.path) {
+            } else if existing.contains(dst.path) || planned.contains(dst.path) {
                 let choice: ConflictChoice
                 if planned.contains(dst.path) {
                     // Two sources with the same name: always keep both for the later one
@@ -203,10 +233,25 @@ final class FileOperationCenter: ObservableObject {
         let fm = FileManager.default
         // A move on the same volume is just a rename and instant; anything else really copies data, so compute the total first to show progress
         let needsData = pairs.map { copy || !BrowserModel.isSameVolume($0.source, $0.destination.deletingLastPathComponent()) }
-        let sizes = pairs.indices.map { needsData[$0] ? totalSize(of: pairs[$0].source, job: job) : 0 }
+        // A copy within one APFS volume is a clone: no data is written, so it takes moments however big the folder is.
+        // Walking the whole tree first to add up its size (only to draw a progress bar) took far longer than the copy itself.
+        var cloneCache: [String: Bool] = [:]
+        let measured = pairs.indices.map { i -> Bool in
+            guard needsData[i] else { return false }
+            let dir = pairs[i].destination.deletingLastPathComponent()
+            let key = pairs[i].source.deletingLastPathComponent().path + "\n" + dir.path
+            if let known = cloneCache[key] { return !known }
+            let clones = clonesInstantly(pairs[i].source, into: dir)
+            cloneCache[key] = clones
+            return !clones
+        }
+        var sizes = pairs.indices.map { measured[$0] ? totalSize(of: pairs[$0].source, job: job) : 0 }
+        // Nothing to measure in bytes (clones and same-volume moves only): progress counts items instead
+        let countsItems = !sizes.contains { $0 > 0 }
+        if countsItems { sizes = sizes.map { _ in 1 } }
         let total = max(sizes.reduce(0, +), 1)
         var base: Int64 = 0
-        let progress = ProgressReporter(job: job, total: total)
+        let progress = ProgressReporter(job: job, total: total, showsBytes: !countsItems)
         progress.report(0, force: true)
 
         for (i, pair) in pairs.enumerated() {
@@ -273,6 +318,12 @@ final class FileOperationCenter: ObservableObject {
             progress.report(base)
         }
         return outcome
+    }
+
+    /// Whether copying src into dir clones it (same volume, and the volume supports clones, i.e. APFS) instead of writing its data again
+    static func clonesInstantly(_ src: URL, into dir: URL) -> Bool {
+        guard BrowserModel.isSameVolume(src, dir) else { return false }
+        return (try? dir.resourceValues(forKeys: [.volumeSupportsFileCloningKey]))?.volumeSupportsFileCloning == true
     }
 
     /// Total size of all files in a folder (same unit as the copied-bytes count copyfile reports)
@@ -353,9 +404,13 @@ final class FileOperationCenter: ObservableObject {
             return f
         }()
 
-        init(job: FileJob, total: Int64) {
+        /// false when total counts items rather than bytes: only the bar moves
+        let showsBytes: Bool
+
+        init(job: FileJob, total: Int64, showsBytes: Bool = true) {
             self.job = job
             self.total = total
+            self.showsBytes = showsBytes
         }
 
         func report(_ bytes: Int64, force: Bool = false) {
@@ -363,7 +418,7 @@ final class FileOperationCenter: ObservableObject {
             guard force || now.timeIntervalSince(last) > 0.1 else { return }
             last = now
             let fraction = min(1, Double(bytes) / Double(total))
-            let detail = total > 1
+            let detail = showsBytes && total > 1
                 ? L("%1$@ of %2$@", Self.formatter.string(fromByteCount: bytes), Self.formatter.string(fromByteCount: total))
                 : ""
             DispatchQueue.main.async { [job] in
