@@ -23,6 +23,7 @@ enum IconCache {
     private static var nextToken = 0
     /// Files Quick Look couldn't generate a thumbnail for (at the same modification date): don't request again every time they scroll into view
     private static var failedThumbnails = Set<String>()
+    private static let failedThumbnailLimit = 5_000
 
     static func icon(for url: URL) -> NSImage {
         let key = url.path as NSString
@@ -117,6 +118,8 @@ enum IconCache {
                 guard let rep else {
                     // Cancellation doesn't count as failure; try again next time
                     if let error = error as NSError?, !(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError) {
+                        // Only saves asking again; start over rather than let it grow for as long as the app stays open
+                        if failedThumbnails.count >= failedThumbnailLimit { failedThumbnails.removeAll() }
                         failedThumbnails.insert(key)
                     }
                     return
