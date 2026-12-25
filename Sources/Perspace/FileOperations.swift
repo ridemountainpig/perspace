@@ -245,10 +245,10 @@ final class FileOperationCenter: ObservableObject {
             cloneCache[key] = clones
             return !clones
         }
-        var sizes = pairs.indices.map { measured[$0] ? totalSize(of: pairs[$0].source, job: job) : 0 }
+        let byteSizes: [Int64] = pairs.indices.map { measured[$0] ? totalSize(of: pairs[$0].source, job: job) : 0 }
         // Nothing to measure in bytes (clones and same-volume moves only): progress counts items instead
-        let countsItems = !sizes.contains { $0 > 0 }
-        if countsItems { sizes = sizes.map { _ in 1 } }
+        let countsItems = !byteSizes.contains { $0 > 0 }
+        let sizes: [Int64] = countsItems ? byteSizes.map { _ in 1 } : byteSizes
         let total = max(sizes.reduce(0, +), 1)
         var base: Int64 = 0
         let progress = ProgressReporter(job: job, total: total, showsBytes: !countsItems)
