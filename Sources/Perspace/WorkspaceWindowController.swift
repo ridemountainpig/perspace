@@ -157,12 +157,42 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 self?.layoutTrafficLights()
             })
         }
+        // On another desktop, minimized, hidden or completely covered: the panes stop watching their folders until the window shows again
+        windowObservers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            self?.occlusionChanged()
+        })
         layoutTrafficLights()
         setUpPanes(window: window, workspaceID: workspaceID)
     }
 
+    private var pendingSuspend: DispatchWorkItem?
+
+    /// Showing again resumes right away. Going out of sight waits a moment first, so flicking past a desktop or a window
+    /// passing in front doesn't close the watchers only to reopen them and read the folder again.
+    private func occlusionChanged() {
+        guard let window else { return }
+        pendingSuspend?.cancel()
+        pendingSuspend = nil
+        if window.occlusionState.contains(.visible) {
+            setPanesSuspended(false)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let window = self.window, !window.occlusionState.contains(.visible) else { return }
+            self.setPanesSuspended(true)
+        }
+        pendingSuspend = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    private func setPanesSuspended(_ suspended: Bool) {
+        primaryModel.setSuspended(suspended)
+        secondaryModel?.setSuspended(suspended)
+    }
+
     deinit {
         windowObservers.forEach(NotificationCenter.default.removeObserver)
+        pendingSuspend?.cancel()
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
     }
 
@@ -254,6 +284,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func openSecondaryPane() {
         let m = BrowserModel(workspaceID: primaryModel.workspaceID, viewID: primaryModel.viewID, pane: .secondary)
         let c = FileContentViewController(model: m, chrome: chrome)
+        m.setSuspended(primaryModel.isSuspended)
         secondaryModel = m
         secondaryContent = c
         secondaryCancellable = m.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
