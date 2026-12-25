@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if IntroController.runSnapshotIfRequested() { return }
         statusMenu = StatusMenuController()
         Store.shared.reportLoadProblemIfNeeded()
+        BrowserModel.migrateSharedShowHidden(to: Store.shared.state.workspaces.map(\.id))
         Store.shared.startClosingStaleTabs()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile
         let showOnboarding = Onboarding.shouldShowOnLaunch
