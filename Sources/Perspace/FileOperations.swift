@@ -41,7 +41,7 @@ final class FileOperationCenter: ObservableObject {
     /// No automatic grouping by event: file actions are often registered only when background work finishes, so each one is wrapped as its own step;
     /// otherwise consecutive actions get merged and one ⌘Z undoes several. (Text input uses the window's own undo manager; see WorkspaceWindow.)
     let undoManager: UndoManager = {
-        let m = UndoManager()
+        let m = TracingUndoManager()
         m.levelsOfUndo = 50
         m.groupsByEvent = false
         return m
@@ -1102,5 +1102,26 @@ final class Produced {
         }
         url = result
         return nil
+    }
+}
+
+// TEMPORARY: finds out what clears the undo steps when an in-place rename ends
+private final class TracingUndoManager: UndoManager {
+    override func removeAllActions() {
+        print("UNDOTRACE removeAllActions canUndo=\(canUndo)\n" + Thread.callStackSymbols.prefix(25).joined(separator: "\n"))
+        super.removeAllActions()
+    }
+    override func removeAllActions(withTarget target: Any) {
+        print("UNDOTRACE removeAllActions(withTarget: \(type(of: target))) canUndo=\(canUndo)\n" + Thread.callStackSymbols.prefix(25).joined(separator: "\n"))
+        super.removeAllActions(withTarget: target)
+        print("UNDOTRACE after: canUndo=\(canUndo)")
+    }
+    override func beginUndoGrouping() {
+        super.beginUndoGrouping()
+        print("UNDOTRACE begin level=\(groupingLevel)")
+    }
+    override func endUndoGrouping() {
+        super.endUndoGrouping()
+        print("UNDOTRACE end level=\(groupingLevel) canUndo=\(canUndo)")
     }
 }
