@@ -114,6 +114,7 @@ final class BrowserNavigationTests: XCTestCase {
             defaults.removeObject(forKey: "\(name).\(workspaceID.uuidString)")
             defaults.removeObject(forKey: "\(name).split.\(workspaceID.uuidString)")
         }
+        for ws in store.state.workspaces { defaults.removeObject(forKey: "showHidden.\(ws.id.uuidString)") }
         // Flush the save scheduled 0.5 s after the last change: firing after the folder is gone would report a save failure
         store.saveNow()
         store = nil
@@ -241,6 +242,60 @@ final class BrowserNavigationTests: XCTestCase {
         let ws = store.workspace(workspaceID)!
         XCTAssertEqual(ws.activeTabID, b.id)
         XCTAssertNil(ws.splitTabID)
+    }
+
+    /// ⇧⌘. switches the workspace it's pressed in (both panes, every window) and is remembered; other workspaces stay as they are
+    func testShowHiddenIsPerWorkspace() throws {
+        try Data("x".utf8).write(to: root.appendingPathComponent(".env"))
+        let otherID = store.addWorkspace(named: "B").id
+        let otherTab = FolderTab(path: root.path)
+        store.updateWorkspace(otherID) { $0.tabs = [otherTab]; $0.activeTabID = otherTab.id }
+        let model = makeModel(), rightPane = makeModel(.secondary)
+        let other = BrowserModel(workspaceID: otherID, store: store)
+        XCTAssertFalse(model.showHidden)
+
+        model.showHidden = true
+        XCTAssertTrue(rightPane.showHidden)
+        XCTAssertFalse(other.showHidden)
+        XCTAssertTrue(makeModel().showHidden, "Remembered when the window opens again")
+        XCTAssertFalse(BrowserModel(workspaceID: otherID, store: store).showHidden)
+
+        // A setting that is still shared doesn't carry hidden files along with it
+        let foldersFirst = model.foldersFirst
+        let saved = UserDefaults.standard.object(forKey: "foldersFirst")
+        defer { UserDefaults.standard.set(saved, forKey: "foldersFirst") }
+        model.foldersFirst = !foldersFirst
+        XCTAssertEqual(other.foldersFirst, !foldersFirst)
+        XCTAssertFalse(other.showHidden)
+        model.foldersFirst = foldersFirst
+
+        for (m, expected) in [(model, [".env", "one"]), (other, ["one"])] {
+            let loaded = expectation(description: "loaded")
+            m.reload { loaded.fulfill() }
+            wait(for: [loaded], timeout: 10)
+            XCTAssertEqual(m.items.map(\.name).sorted(), expected)
+        }
+    }
+
+    /// From when hidden files were one setting for every workspace
+    func testMigratesSharedShowHidden() throws {
+        let suite = "sftests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let a = UUID(), b = UUID(), new = UUID()
+        func shown(_ id: UUID) -> Bool { defaults.bool(forKey: "showHidden.\(id.uuidString)") }
+
+        defaults.set(true, forKey: "showHidden")
+        defaults.set(false, forKey: "showHidden.\(b.uuidString)")
+        BrowserModel.migrateSharedShowHidden(to: [a, b], defaults: defaults)
+        XCTAssertTrue(shown(a), "Keeps showing them after the update")
+        XCTAssertFalse(shown(b), "A workspace's own choice wins")
+
+        // Only once: turning it off sticks, and later workspaces start with it off
+        defaults.set(false, forKey: "showHidden.\(a.uuidString)")
+        BrowserModel.migrateSharedShowHidden(to: [a, b, new], defaults: defaults)
+        XCTAssertFalse(shown(a))
+        XCTAssertFalse(shown(new))
     }
 
     /// Changing column and direction together must sort (and publish the list) once, not twice

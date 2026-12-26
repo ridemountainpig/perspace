@@ -15,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         if IntroController.runSnapshotIfRequested() { return }
         statusMenu = StatusMenuController()
+        // Settings couldn't be read: the workspaces to carry the old setting over to aren't known, so keep it for a later launch.
+        // (Checked first: reporting the problem clears loadFailed)
+        if !Store.shared.loadFailed {
+            BrowserModel.migrateSharedShowHidden(to: Store.shared.state.workspaces.map(\.id))
+        }
         Store.shared.reportLoadProblemIfNeeded()
         Store.shared.startClosingStaleTabs()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile

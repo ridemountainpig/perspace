@@ -86,6 +86,7 @@ open /Applications/Perspace.app
 | 切到第 1–9 個資料夾 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
 | 搜尋這個資料夾（包含子資料夾） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | 顯示或隱藏側邊欄 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
+| 在這個工作區顯示隱藏檔案 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> |
 | 還原／重做檔案動作 | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
 | 用 AirDrop 傳送選取的項目 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 
