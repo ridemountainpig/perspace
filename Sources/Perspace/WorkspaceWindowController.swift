@@ -880,6 +880,24 @@ final class WorkspaceWindow: NSWindow {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
+    /// NSWindow's own (undocumented) undo:/redo: keep using the text undo manager after typing has ended, so once a file was named in place,
+    /// Edit > Undo stayed disabled and ⌘Z did nothing. Always go through undoManager above instead.
+    @objc func undo(_ sender: Any?) { undoManager?.undo() }
+    @objc func redo(_ sender: Any?) { undoManager?.redo() }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)):
+            item.title = undoManager?.undoMenuItemTitle ?? L("Undo")
+            return undoManager?.canUndo ?? false
+        case #selector(redo(_:)):
+            item.title = undoManager?.redoMenuItemTitle ?? L("Redo")
+            return undoManager?.canRedo ?? false
+        default:
+            return super.validateMenuItem(item)
+        }
+    }
+
     /// ⌃Tab / ⌃⇧Tab switch folders. Handled here by key code instead of relying on the menu's key equivalent:
     /// with Shift held, Tab arrives as a backtab character that never matches a "\t" menu item, and AppKit's
     /// key-view-loop handling can take ⌃Tab before the menu sees it.

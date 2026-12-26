@@ -1,7 +1,7 @@
 import XCTest
 @testable import Perspace
 
-/// Renaming in place, in a real workspace window: what happens to the shared file undo steps when text editing ends
+/// Renaming in place, in a real workspace window: Undo must act on file steps again once text editing ends
 final class InlineRenameUndoTests: XCTestCase {
     private var dir: URL!
     private var root: URL!
@@ -71,13 +71,14 @@ final class InlineRenameUndoTests: XCTestCase {
         waitUntil("renamed") { self.exists("notes.txt") && self.model.items.contains { $0.name == "notes.txt" } }
 
         XCTAssertFalse(window.firstResponder is NSText, "Focus goes back to the file list")
-        XCTAssertTrue(window.undoManager === undo)
-        XCTAssertTrue(undo.canUndo)
+        // Through the window, as Edit > Undo and ⌘Z do: it must act on the file steps again, not on the text that was typed
+        let item = NSMenuItem(title: "", action: Selector(("undo:")), keyEquivalent: "")
+        XCTAssertTrue(window.validateMenuItem(item), "Edit > Undo is enabled")
         XCTAssertEqual(undo.undoActionName, L("Rename"))
-        guard undo.canUndo else { return }
-        undo.undo()
+        window.perform(item.action, with: nil)
         XCTAssertFalse(exists("notes.txt"))
-        XCTAssertTrue(undo.canUndo, "The step that made the file is still there")
+        XCTAssertTrue(exists("\(L("untitled")).txt"), "⌘Z undoes the name first")
+        XCTAssertTrue(window.validateMenuItem(item), "The step that made the file is still there")
         XCTAssertEqual(undo.undoActionName, L("New File"))
     }
 

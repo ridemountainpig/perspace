@@ -12,3 +12,4 @@ jobs:
       - run: sw_vers && swift --version && swift build
       - run: mkdir -p /tmp/ut /tmp/ut-state && SF_STATE_DIR=/tmp/ut-state SF_UNDOTRACE=/tmp/ut .build/debug/Perspace
         timeout-minutes: 3
+      - run: swift test
