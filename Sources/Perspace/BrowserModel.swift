@@ -169,6 +169,7 @@ final class BrowserModel: ObservableObject {
             guard showHidden != oldValue else { return }
             defaults.set(showHidden, forKey: Self.showHiddenKey(workspaceID))
             reload()
+            refilterDeepSearch()
             NotificationCenter.default.post(name: .sharedBrowserPrefsChanged, object: self)
         }
     }
@@ -902,6 +903,13 @@ final class BrowserModel: ObservableObject {
                 self.setDisplayItems(Self.sorted(items, by: self.sortKey, ascending: self.sortAscending, foldersFirst: self.foldersFirst, sizes: self.folderSizes))
             }
         }
+    }
+
+    /// Show Hidden Files changed: Spotlight's results are the same, only which of them are listed differs, so there's no need to search again.
+    /// A search that hasn't started yet picks up the new setting by itself.
+    private func refilterDeepSearch() {
+        guard isDeepSearch, let query else { return }
+        collectResults(finished: !query.isGathering && pendingQuery == nil)
     }
 
     /// Whether the results were truncated
