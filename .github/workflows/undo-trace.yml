@@ -1,0 +1,14 @@
+# TEMPORARY: removed before merge
+name: Undo trace (temporary)
+on:
+  pull_request:
+jobs:
+  trace:
+    # Intel: the arm64 runners are short on capacity
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers && swift --version && swift build
+      - run: mkdir -p /tmp/ut /tmp/ut-state && SF_STATE_DIR=/tmp/ut-state SF_UNDOTRACE=/tmp/ut .build/debug/Perspace
+        timeout-minutes: 3
