@@ -880,19 +880,21 @@ final class WorkspaceWindow: NSWindow {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
-    /// NSWindow's own (undocumented) undo:/redo: keep using the text undo manager after typing has ended, so once a file was named in place,
-    /// Edit > Undo stayed disabled and ⌘Z did nothing. Always go through undoManager above instead.
-    @objc func undo(_ sender: Any?) { undoManager?.undo() }
-    @objc func redo(_ sender: Any?) { undoManager?.redo() }
+    /// NSWindow's own (undocumented) undo:/redo: keep using the text field's undo manager after typing has ended, so once a file was named in place,
+    /// Edit > Undo stayed disabled and ⌘Z did nothing. Always go by what has focus now instead.
+    @objc func undo(_ sender: Any?) { focusedUndoManager?.undo() }
+    @objc func redo(_ sender: Any?) { focusedUndoManager?.redo() }
+
+    private var focusedUndoManager: UndoManager? { (firstResponder as? NSText)?.undoManager ?? undoManager }
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(undo(_:)):
-            item.title = undoManager?.undoMenuItemTitle ?? L("Undo")
-            return undoManager?.canUndo ?? false
+            item.title = focusedUndoManager?.undoMenuItemTitle ?? L("Undo")
+            return focusedUndoManager?.canUndo ?? false
         case #selector(redo(_:)):
-            item.title = undoManager?.redoMenuItemTitle ?? L("Redo")
-            return undoManager?.canRedo ?? false
+            item.title = focusedUndoManager?.redoMenuItemTitle ?? L("Redo")
+            return focusedUndoManager?.canRedo ?? false
         default:
             return super.validateMenuItem(item)
         }

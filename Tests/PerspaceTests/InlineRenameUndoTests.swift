@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Perspace
 
@@ -80,6 +81,23 @@ final class InlineRenameUndoTests: XCTestCase {
         XCTAssertTrue(exists("\(L("untitled")).txt"), "⌘Z undoes the name first")
         XCTAssertTrue(window.validateMenuItem(item), "The step that made the file is still there")
         XCTAssertEqual(undo.undoActionName, L("New File"))
+    }
+
+    /// While the name is being typed, Undo belongs to the text, not to the files
+    func testUndoWhileNamingActsOnTheText() throws {
+        content.newFile(withExtension: "txt")
+        waitUntil("renaming started") { self.window.firstResponder is NSTextView }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        let original = editor.string
+        editor.insertText("notes", replacementRange: editor.selectedRange())
+        XCTAssertEqual(editor.string, "notes.txt")
+        let item = NSMenuItem(title: "", action: Selector(("undo:")), keyEquivalent: "")
+        XCTAssertTrue(window.validateMenuItem(item))
+        window.perform(item.action, with: nil)
+        XCTAssertEqual(editor.string, original)
+        XCTAssertTrue(exists(original), "The new file is left alone")
+        XCTAssertEqual(undo.undoActionName, L("New File"))
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     }
 
     func testNamingANewFileKeepsUndoInListView() throws { try checkNamingANewFile(in: .list) }

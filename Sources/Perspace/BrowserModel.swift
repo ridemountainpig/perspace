@@ -1482,7 +1482,8 @@ final class BrowserModel: ObservableObject {
         let q = filter.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty, isDeepSearch || !target.lastPathComponent.localizedCaseInsensitiveContains(q) { filter = "" }
         reload { [weak self] in
-            guard let self, let url = self.items.first(where: { $0.name == target.lastPathComponent })?.url else { return }
+            // By path, not name: if another folder was opened before this load finished, a file there may have the same name
+            guard let self, let url = self.items.first(where: { $0.url.standardizedFileURL.path == target.standardizedFileURL.path })?.url else { return }
             self.selection = [url]
             completion?(url)
         }

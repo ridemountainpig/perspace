@@ -65,6 +65,16 @@ enum DebugUndoTrace {
         for (c, k) in [("m", UInt16(46)), ("e", 14), ("m", 46), ("o", 31)] { key(c, k); await pause(0.1) }
         await pause(0.3)
         log("typed")
+        func editor(_ what: String) {
+            let e = window.firstResponder as? NSTextView
+            let m = e?.undoManager
+            print("UT   {\(what)} text='\(e?.string ?? "-")' allowsUndo=\(e?.allowsUndo ?? false) editorManager=\(m.map { "\(ObjectIdentifier($0))" } ?? "nil") canUndo=\(m?.canUndo ?? false) level=\(m?.groupingLevel ?? -1)",
+                  "windowManager=\(window.undoManager.map { "\(ObjectIdentifier($0))" } ?? "nil") canUndo=\(window.undoManager?.canUndo ?? false)",
+                  "fieldManager=\(((e?.delegate as? NSResponder)?.undoManager).map { "\(ObjectIdentifier($0)) \($0.canUndo)" } ?? "nil")")
+        }
+        editor("typed")
+        key("z", 6, .command); await pause(0.5); editor("cmd-Z while typing")
+        key("z", 6, [.command, .shift]); await pause(0.5); editor("shift-cmd-Z while typing")
         if commit == "return" {
             key("\r", 36)
         } else {
