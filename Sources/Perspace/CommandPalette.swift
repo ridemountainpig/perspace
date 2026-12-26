@@ -144,6 +144,9 @@ final class CommandPaletteModel: ObservableObject {
         folderPaths = model.workspace.map { Array(PaletteSource.folderPaths(of: $0)) } ?? []
         showHidden = model.showHidden
         openPaths = Set(model.tabs.map { $0.currentPath.lowercased() })
+        fileSearch.accepts = { [folderPaths, showHidden, openPaths] path in
+            PaletteSource.isListed(path, roots: folderPaths, showHidden: showHidden) && !openPaths.contains(path.lowercased())
+        }
         fileSearch.onResults = { [weak self] paths, finished in self?.show(paths, finished: finished) }
         refresh(selectFirst: true)
     }
@@ -164,8 +167,7 @@ final class CommandPaletteModel: ObservableObject {
     }
 
     private func show(_ paths: [String], finished: Bool) {
-        files = paths.filter { PaletteSource.isListed($0, roots: folderPaths, showHidden: showHidden) && !openPaths.contains($0.lowercased()) }
-            .map { PaletteSource.file(URL(fileURLWithPath: $0)) }
+        files = paths.map { PaletteSource.file(URL(fileURLWithPath: $0)) }
         if finished { isSearchingFiles = false }
         refresh(selectFirst: false)
     }

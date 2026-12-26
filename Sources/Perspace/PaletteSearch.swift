@@ -281,8 +281,12 @@ enum PaletteSource {
 final class PaletteFileSearch {
     /// Called on the main thread with the paths found so far, and whether that's all of them
     var onResults: ([String], Bool) -> Void = { _, _ in }
+    /// Whether a found path may be listed: the others don't count toward the limit
+    var accepts: (String) -> Bool = { _ in true }
     /// Enough to rank by name; Spotlight returns the most recently used files first
     static let limit = 300
+    /// Results looked at to find that many: reading each one's path takes time on the main thread
+    static let scanLimit = 5000
 
     private var query: NSMetadataQuery?
     private var observers: [NSObjectProtocol] = []
@@ -342,12 +346,22 @@ final class PaletteFileSearch {
         return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
     }
 
+    /// The first `limit` accepted paths; stops reading once it has them
+    static func firstAccepted<S: Sequence>(_ paths: S, limit: Int = limit, accepts: (String) -> Bool) -> [String] where S.Element == String {
+        var found: [String] = []
+        for path in paths where accepts(path) {
+            found.append(path)
+            if found.count == limit { break }
+        }
+        return found
+    }
+
     private func collect(finished: Bool) {
         guard let q = query else { return }
         q.disableUpdates()
-        let paths = (0..<min(q.resultCount, Self.limit)).compactMap {
+        let paths = Self.firstAccepted((0..<min(q.resultCount, Self.scanLimit)).lazy.compactMap {
             (q.result(at: $0) as? NSMetadataItem)?.value(forAttribute: NSMetadataItemPathKey) as? String
-        }
+        }, accepts: accepts)
         q.enableUpdates()
         if finished { stop() }
         onResults(paths, finished)

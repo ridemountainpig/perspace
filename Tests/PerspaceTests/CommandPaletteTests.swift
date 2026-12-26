@@ -155,6 +155,11 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertTrue(PaletteFileSearch.isWorthSearching("圖"))
     }
 
+    func testPathsThatAreNotListedDoNotUseUpTheLimit() {
+        let paths = (0..<10).map { "/hidden/\($0)" } + ["/a", "/b", "/c"]
+        XCTAssertEqual(PaletteFileSearch.firstAccepted(paths, limit: 2) { !$0.hasPrefix("/hidden") }, ["/a", "/b"])
+    }
+
     func testFilePredicateTakesWildcardsLiterally() {
         let predicate = PaletteFileSearch.predicate(for: "report v*")
         func matches(_ name: String) -> Bool { predicate.evaluate(with: [NSMetadataItemFSNameKey: name]) }
