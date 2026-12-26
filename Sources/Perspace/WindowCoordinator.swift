@@ -379,14 +379,28 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
         if let saved = onDisplay ?? defaults.string(forKey: frameKey(slot)) ?? defaults.string(forKey: frameKey(Slot(workspaceID: slot.workspaceID))) {
             let frame = NSRectFromString(saved)
-            if frame.width > 100, frame.height > 100, visible.intersects(frame) {
-                window.setFrame(frame, display: false)
+            if frame.width > 100, frame.height > 100 {
+                window.setFrame(Self.fitted(frame, in: visible), display: false)
                 return
             }
-            window.setContentSize(frame.size.width > 100 ? frame.size : NSSize(width: 920, height: 580))
+            window.setContentSize(NSSize(width: 920, height: 580))
         }
         let size = window.frame.size
-        window.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
+        let centered = NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height)
+        window.setFrame(Self.fitted(centered, in: visible), display: false)
+    }
+
+    /// Fits a saved window frame on a display: never larger than the display's visible area, and moved just enough to lie
+    /// inside it (a smaller screen would otherwise leave part of the window past its edge). A frame that doesn't touch
+    /// the display at all (the display moved in the arrangement) keeps its size, centered on the display.
+    static func fitted(_ frame: NSRect, in visible: NSRect) -> NSRect {
+        let size = NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height))
+        guard visible.intersects(frame) else {
+            return NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height)
+        }
+        let x = min(max(frame.minX, visible.minX), visible.maxX - size.width)
+        let y = min(max(frame.minY, visible.minY), visible.maxY - size.height)
+        return NSRect(x: x, y: y, width: size.width, height: size.height)
     }
 
     private func focus(_ window: NSWindow) {
@@ -509,14 +523,9 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         for (slot, window) in windows where !window.styleMask.contains(.fullScreen) && !window.isMiniaturized {
             guard let screen = window.screen, let display = SpaceReader.displayUUID(of: screen),
                   let saved = defaults.string(forKey: frameKey(slot, display: display)) else { continue }
-            var frame = NSRectFromString(saved)
-            guard frame.width > 100, frame.height > 100 else { continue }
-            let visible = screen.visibleFrame
-            if !visible.intersects(frame) {
-                // The display moved in the arrangement, so the saved position is off it: keep the size, centered on the display (like place)
-                frame.size = NSSize(width: min(frame.width, visible.width), height: min(frame.height, visible.height))
-                frame.origin = NSPoint(x: visible.midX - frame.width / 2, y: visible.midY - frame.height / 2)
-            }
+            let savedFrame = NSRectFromString(saved)
+            guard savedFrame.width > 100, savedFrame.height > 100 else { continue }
+            let frame = Self.fitted(savedFrame, in: screen.visibleFrame)
             guard frame != window.frame else { continue }
             window.setFrame(frame, display: true)
         }
