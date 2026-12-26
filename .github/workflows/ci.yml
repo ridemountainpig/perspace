@@ -14,6 +14,10 @@ jobs:
         run: swift --version
       - name: Build
         run: swift build
+      - name: Undo trace (temporary)
+        continue-on-error: true
+        timeout-minutes: 2
+        run: mkdir -p /tmp/ut /tmp/ut-state && SF_STATE_DIR=/tmp/ut-state SF_UNDOTRACE=/tmp/ut .build/debug/Perspace
       - name: Test
         run: swift test
       - name: Check translations
