@@ -105,6 +105,19 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertEqual(items.first?.note, "⇧⌘N")
         XCTAssertEqual(items.first?.subtitle, "File")
         XCTAssertNotNil(items.first?.score("new fol"), "Its English name finds it too")
+        let renamed = PaletteSource.commands(in: main, renamed: [Selector(("a:")): "Back to Start"]) { $0.title != "Refused" }
+        XCTAssertNotNil(renamed.first?.score("back to"))
+    }
+
+    func testShowHideSidebarTogglesTheSidebarWithoutFocusInTheWindow() {
+        let controller = WorkspaceWindowController(workspaceID: UUID())
+        var toggled = 0
+        controller.chrome.toggleSidebar = { toggled += 1 }
+        let item = NSMenuItem(title: "Show/Hide Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "")
+        XCTAssertTrue(controller.offersInPalette(item))
+        controller.window?.makeFirstResponder(nil)
+        controller.runFromPalette(item)
+        XCTAssertEqual(toggled, 1)
     }
 
     // MARK: Files
@@ -129,6 +142,11 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertTrue(listed("/work/.config/a", "/work/.config"), "A hidden folder that's in the workspace is searched")
         XCTAssertFalse(listed("/Users/me/Library/a", "/Users/me"))
         XCTAssertTrue(listed("/Users/me/Library/Fonts/a", "/Users/me/Library/Fonts"))
+        var ws = Workspace(name: "A")
+        ws.tabs = [FolderTab(path: "/Users/me"), FolderTab(path: "/Users/me/Library/Fonts")]
+        XCTAssertEqual(PaletteSource.searchRoots(of: ws, home: "/Users/me"), ["/Users/me"])
+        XCTAssertTrue(PaletteSource.isListed("/Users/me/Library/Fonts/a", roots: Array(PaletteSource.folderPaths(of: ws, home: "/Users/me")),
+                                             home: "/Users/me", showHidden: false), "Also when the home folder is there too")
     }
 
     func testFileSearchNeedsMoreThanOneLetter() {

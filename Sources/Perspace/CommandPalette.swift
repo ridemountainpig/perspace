@@ -67,7 +67,8 @@ final class CommandPalette: NSObject, NSWindowDelegate {
             switch item.action {
             case .folder(let workspaceID, let tabID, let path):
                 if !alternate {
-                    if workspaceID == controller.model.workspaceID {
+                    // It may have closed for going unused while the palette was open: then its path is opened below
+                    if workspaceID == controller.model.workspaceID, controller.model.tabs.contains(where: { $0.id == tabID }) {
                         controller.chrome.selectTab(tabID, false)
                         controller.content.focusFileView()
                         return
@@ -78,9 +79,7 @@ final class CommandPalette: NSObject, NSWindowDelegate {
             case .workspace(let id):
                 if alternate { WindowCoordinator.shared.useWorkspaceHere(id) } else { WindowCoordinator.shared.goTo(id) }
             case .command(let menuItem):
-                guard let action = menuItem.action else { return }
-                let target = menuItem.target ?? (controller.responds(to: action) ? controller : nil)
-                NSApp.sendAction(action, to: target, from: menuItem)
+                controller.runFromPalette(menuItem)
             case .file(let url):
                 Self.open(url, newTab: alternate, in: controller)
             }
@@ -119,6 +118,8 @@ final class CommandPaletteModel: ObservableObject {
     private var files: [PaletteItem] = []
     private let activeTab: UUID?
     private let roots: [String]
+    /// Every folder searched, the ones inside another too: what's in them is listed even if the outer one would leave it out
+    private let folderPaths: [String]
     private let showHidden: Bool
     /// This workspace's folders are already listed as such: not again among the files (lowercase: disks usually ignore case)
     private let openPaths: Set<String>
@@ -134,10 +135,13 @@ final class CommandPaletteModel: ObservableObject {
                                         isOpen: coordinator.isOpen)
         workspaces = PaletteSource.workspaces(in: state, current: model.workspaceID, location: coordinator.closedLocation)
         commands = NSApp.mainMenu.map { menu in
-            PaletteSource.commands(in: menu, english: PaletteSource.englishTitles, accepts: controller.offersInPalette)
+            PaletteSource.commands(in: menu, english: PaletteSource.englishTitles,
+                                   renamed: [#selector(WorkspaceWindowController.sfResetFolder(_:)): "Back to Starting Folder"],
+                                   accepts: controller.offersInPalette)
         } ?? []
         activeTab = model.activeTab?.id
         roots = model.workspace.map { PaletteSource.searchRoots(of: $0) } ?? []
+        folderPaths = model.workspace.map { Array(PaletteSource.folderPaths(of: $0)) } ?? []
         showHidden = model.showHidden
         openPaths = Set(model.tabs.map { $0.currentPath.lowercased() })
         fileSearch.onResults = { [weak self] paths, finished in self?.show(paths, finished: finished) }
@@ -160,7 +164,7 @@ final class CommandPaletteModel: ObservableObject {
     }
 
     private func show(_ paths: [String], finished: Bool) {
-        files = paths.filter { PaletteSource.isListed($0, roots: roots, showHidden: showHidden) && !openPaths.contains($0.lowercased()) }
+        files = paths.filter { PaletteSource.isListed($0, roots: folderPaths, showHidden: showHidden) && !openPaths.contains($0.lowercased()) }
             .map { PaletteSource.file(URL(fileURLWithPath: $0)) }
         if finished { isSearchingFiles = false }
         refresh(selectFirst: false)
@@ -203,6 +207,17 @@ final class CommandPaletteModel: ObservableObject {
 }
 
 extension WorkspaceWindowController {
+    /// Runs a command listed by offersInPalette, on this window whatever has the keyboard focus
+    func runFromPalette(_ item: NSMenuItem) {
+        guard let action = item.action else { return }
+        if action == #selector(NSSplitViewController.toggleSidebar(_:)) {
+            // The split view controller handles it, and isn't in the responder chain unless something inside it has the focus
+            chrome.toggleSidebar()
+        } else {
+            NSApp.sendAction(action, to: item.target ?? self, from: item)
+        }
+    }
+
     /// Whether the palette lists a main menu command: one that acts on this window or opens one of the app's, and is enabled now.
     /// Text editing, Hide and Quit stay out, and so do "Folder 1–9", since the palette lists the folders themselves.
     func offersInPalette(_ item: NSMenuItem) -> Bool {

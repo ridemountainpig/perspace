@@ -326,9 +326,10 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
     /// The view that window browses with (nil: the workspace itself, or not open)
     func openView(of wid: UUID) -> UUID? { openSlot(of: wid)?.viewID }
 
-    /// Goes to a workspace's window and shows one of its folders there. Returns false when it has no window.
+    /// Goes to a workspace's window and shows one of its folders there. Returns false when it has no window, or the folder is gone.
     func goTo(_ wid: UUID, selecting tabID: UUID) -> Bool {
-        guard let slot = openSlot(of: wid), let controller = controllers[slot] else { return false }
+        guard let slot = openSlot(of: wid), let controller = controllers[slot],
+              controller.model.tabs.contains(where: { $0.id == tabID }) else { return false }
         controller.chrome.selectTab(tabID, false)
         goTo(wid)
         return true

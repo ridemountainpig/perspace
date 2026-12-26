@@ -165,7 +165,8 @@ enum PaletteSource {
 
     /// The main menu's commands that can be used now, so the palette always offers what the menus do, with their shortcuts.
     /// accepts decides whether a command is listed; it may also update its title (as validateMenuItem does).
-    static func commands(in menu: NSMenu, english: [String: String] = [:], accepts: (NSMenuItem) -> Bool) -> [PaletteItem] {
+    /// renamed: English names of commands whose title is filled in when validated, so it isn't in the english table.
+    static func commands(in menu: NSMenu, english: [String: String] = [:], renamed: [Selector: String] = [:], accepts: (NSMenuItem) -> Bool) -> [PaletteItem] {
         var seen = Set<Selector>()
         var result: [PaletteItem] = []
         for top in menu.items {
@@ -174,7 +175,7 @@ enum PaletteSource {
                 seen.insert(action)
                 var fields: [(text: PaletteText, weight: Double)] = [(PaletteText(item.title), 1.0)]
                 // The English name works in every language, without switching the input method
-                if let name = english[item.title], name != item.title { fields.append((PaletteText(name), 0.95)) }
+                if let name = english[item.title] ?? renamed[action], name != item.title { fields.append((PaletteText(name), 0.95)) }
                 result.append(PaletteItem(id: "command.\(NSStringFromSelector(action))", title: item.title,
                                           subtitle: top.submenu?.title, icon: .symbol("command"), note: shortcut(of: item),
                                           action: .command(item), fields: fields))
@@ -217,18 +218,15 @@ enum PaletteSource {
     /// Where files are searched: the workspace's folders, without the ones inside another. The home folder is a favorite by default,
     /// and searching it would search everything, so a favorite home (or root) only counts when there's nothing else.
     static func searchRoots(of workspace: Workspace, home: String = NSHomeDirectory()) -> [String] {
-        func roots(_ tabs: [FolderTab]) -> [String] {
-            let paths = Set(tabs.flatMap { [$0.rootPath, $0.currentPath] })
-            return paths.filter { p in !paths.contains { $0 != p && isInside(p, $0) } }.sorted()
-        }
+        let paths = folderPaths(of: workspace, home: home)
+        return paths.filter { p in !paths.contains { $0 != p && isInside(p, $0) } }.sorted()
+    }
+
+    /// The same folders, with the ones inside another
+    static func folderPaths(of workspace: Workspace, home: String = NSHomeDirectory()) -> Set<String> {
         let narrow = workspace.tabs.filter { !$0.pinned || !isInside(home, $0.rootPath) }
         // A favorite that was browsed elsewhere still only counts for where it's pinned
-        let tabs = narrow.isEmpty ? workspace.tabs : narrow
-        return roots(tabs.map { tab in
-            var t = tab
-            if t.pinned { t.currentPath = t.rootPath }
-            return t
-        })
+        return Set((narrow.isEmpty ? workspace.tabs : narrow).flatMap { $0.pinned ? [$0.rootPath] : [$0.rootPath, $0.currentPath] })
     }
 
     static func isInside(_ path: String, _ folder: String) -> Bool {
