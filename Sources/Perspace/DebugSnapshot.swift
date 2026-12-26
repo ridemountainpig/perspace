@@ -22,6 +22,14 @@ enum DebugSnapshot {
         var pickerPanel: NSPanel?
         var splitMode: BrowserViewMode?
         var newAlertWindow: NSWindow?
+        var palettePanel: NSPanel?
+        func showPalette(_ query: String) {
+            palettePanel?.close()
+            let panel = CommandPalette.makePanel(for: controller, query: query) { _, _ in }
+            panel.setFrameOrigin(NSPoint(x: 200, y: 200))
+            panel.makeKeyAndOrderFront(nil)
+            palettePanel = panel
+        }
         // In order: list → icons → manager window → settings, waiting for the UI to settle before each capture
         let steps: [(TimeInterval, () -> Void)] = [
             (2.5, { shoot(window, "list.png") }),
@@ -87,6 +95,12 @@ enum DebugSnapshot {
                     }
                 }
             }),
+            // Command palette: before typing, and with results (files come from Spotlight)
+            (0.5, { showPalette("") }),
+            (1.5, { if let p = palettePanel { shoot(p, "palette.png") } }),
+            (1.0, { showPalette("do") }),
+            (2.5, { if let p = palettePanel { shoot(p, "palette-search.png") } }),
+            (1.0, { palettePanel?.close() }),
             (1.5, { controller.model.viewMode = originalMode; ManagerWindowController.shared.show(selecting: ws.id) }),
             (1.5, { if let mw = ManagerWindowController.shared.window { shoot(mw, "manager.png") } }),
             (1.5, { ManagerWindowController.shared.showSettings() }),

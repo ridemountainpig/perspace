@@ -315,11 +315,29 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         refreshTitles()
     }
 
+    /// The workspace's window to go to: the one on this desktop, else any
+    private func openSlot(of wid: UUID) -> Slot? {
+        let open = windows.filter { $0.key.workspaceID == wid }
+        guard open.count > 1 else { return open.first?.key }
+        let snapshot = SpaceReader.snapshot()
+        return (open.first { Self.isOnCurrentSpace($0.value, snapshot) } ?? open.first)?.key
+    }
+
+    /// The view that window browses with (nil: the workspace itself, or not open)
+    func openView(of wid: UUID) -> UUID? { openSlot(of: wid)?.viewID }
+
+    /// Goes to a workspace's window and shows one of its folders there. Returns false when it has no window, or the folder is gone.
+    func goTo(_ wid: UUID, selecting tabID: UUID) -> Bool {
+        guard let slot = openSlot(of: wid), let controller = controllers[slot],
+              controller.model.tabs.contains(where: { $0.id == tabID }) else { return false }
+        controller.chrome.selectTab(tabID, false)
+        goTo(wid)
+        return true
+    }
+
     /// Go to a workspace's window (macOS switches to the desktop it's on). Open on several desktops: the one on this desktop, else the first.
     func goTo(_ wid: UUID) {
-        let open = windows.filter { $0.key.workspaceID == wid }
-        let snapshot = SpaceReader.snapshot()
-        if let window = open.values.first(where: { Self.isOnCurrentSpace($0, snapshot) }) ?? open.values.first {
+        if let window = openSlot(of: wid).flatMap({ windows[$0] }) {
             if window.isMiniaturized { window.deminiaturize(nil) }
             focus(window)
             return
