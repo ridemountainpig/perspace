@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if DebugSnapshot.runIfRequested() { return }
         #if DEBUG
         if DebugDragTest.runIfRequested() { return }
-        if DebugUndoTrace.runIfRequested() { return }
         if SelfTest.runIfRequested() { return }
         #endif
         if IntroController.runSnapshotIfRequested() { return }
