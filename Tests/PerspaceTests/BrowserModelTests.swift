@@ -285,4 +285,38 @@ final class BrowserNavigationTests: XCTestCase {
         wait(for: [created], timeout: 10)
         XCTAssertEqual(model.filter, "new")
     }
+
+    func testCreatingFileNumbersTakenNamesAndSelectsIt() throws {
+        try Data("old".utf8).write(to: root.appendingPathComponent("untitled.txt"))
+        let model = makeModel()
+        model.filter = "report"
+        let created = expectation(description: "created")
+        var newURL: URL?
+        model.createFile(named: "untitled.txt", numbered: true) { url in newURL = url; created.fulfill() }
+        wait(for: [created], timeout: 10)
+        XCTAssertEqual(newURL?.lastPathComponent, "untitled 2.txt")
+        XCTAssertEqual(model.selection, newURL.map { [$0] } ?? [])
+        XCTAssertEqual(model.filter, "", "A filter that would hide the new file is cleared")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("untitled.txt"), encoding: .utf8), "old")
+    }
+
+    func testCreatingFileWithACustomName() {
+        let model = makeModel()
+        let created = expectation(description: "created")
+        model.createFile(named: " config.yaml ", numbered: false) { _ in created.fulfill() }
+        wait(for: [created], timeout: 10)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("config.yaml").path))
+    }
+
+    /// Opening another folder right after creating a file must not select (and start renaming) a file there with the same name
+    func testCreatingFileThenLeavingIgnoresTheSameNameElsewhere() throws {
+        try Data("other".utf8).write(to: root.appendingPathComponent("one/untitled.txt"))
+        let model = makeModel()
+        model.createFile(named: "untitled.txt", numbered: true) { _ in XCTFail("Not the file that was created") }
+        let loaded = expectation(description: "loaded")
+        model.navigate(to: root.appendingPathComponent("one")) { loaded.fulfill() }
+        wait(for: [loaded], timeout: 10)
+        XCTAssertTrue(model.items.contains { $0.name == "untitled.txt" })
+        XCTAssertTrue(model.selection.isEmpty)
+    }
 }

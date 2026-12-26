@@ -188,6 +188,20 @@ enum SelfTest {
         undo.undo(); await settle()
         check("Undo new folder", !exists(newFolder))
 
+        print("New file")
+        let newFile = dst.appendingPathComponent("sftest-new.txt"), namedFile = dst.appendingPathComponent("sftest-named.md")
+        try? center.createFile(newFile)
+        _ = try? center.rename(newFile, to: namedFile)
+        try? Data("typed later".utf8).write(to: namedFile)
+        undo.undo(); await settle()
+        undo.undo(); await settle()
+        check("Undo new file", !exists(newFile) && !exists(namedFile))
+        undo.redo(); await settle()
+        undo.redo(); await settle()
+        check("Redo brings back the same file with its content", (try? String(contentsOf: namedFile, encoding: .utf8)) == "typed later")
+        try? fm.removeItem(at: namedFile)
+        undo.removeAllActions()
+
         print("Compress and extract")
         let one: [URL] = await withCheckedContinuation { cont in center.compress([movedDir.appendingPathComponent("sftest-sub")]) { cont.resume(returning: $0) } }
         check("Compress one item → sftest-sub.zip", one.first?.lastPathComponent == "sftest-sub.zip" && size(one[0]) > 0)

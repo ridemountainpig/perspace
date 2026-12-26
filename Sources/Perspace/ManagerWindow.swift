@@ -1087,6 +1087,7 @@ struct ShortcutsDetail: View {
             (L("Space") + "　／　⌘ Y", L("Quick Look")),
             ("⌘ I", L("Get Info")),
             ("⇧ ⌘ N", L("New folder (name it right away)")),
+            ("⌥ ⌘ N", L("New text file (name it right away)")),
             ("⌘ D", L("Duplicate")),
             ("⌘ C　／　⌘ V", L("Copy/Paste")),
             ("⌘ Z　／　⇧ ⌘ Z", L("Undo/redo file actions (copy, move, Move to Trash, rename…)")),

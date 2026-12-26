@@ -4,6 +4,11 @@
 "Quit Perspace" = "結束 Perspace";
 "File" = "檔案";
 "New Folder" = "新增資料夾";
+"New File" = "新增檔案";
+"Text File (.txt)" = "純文字檔（.txt）";
+"Markdown (.md)" = "Markdown（.md）";
+"JSON (.json)" = "JSON（.json）";
+"Custom Name…" = "自訂檔名…";
 "Open" = "打開";
 "Get Info" = "取得資訊";
 "Rename" = "重新命名";
@@ -64,6 +69,7 @@
 "Size" = "大小";
 "Kind" = "種類";
 "Couldn't Create Folder" = "無法建立資料夾";
+"Couldn't Create File" = "無法建立檔案";
 "Names can't contain “/”" = "名稱不能包含「/」";
 "Names that begin with “.” become hidden files" = "以「.」開頭的名稱會變成隱藏檔案";
 "To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first." = "如果要建立隱藏檔案，請先開啟「顯示隱藏檔案」（⇧⌘.）。";
@@ -81,6 +87,7 @@
 "Go to Folder" = "前往資料夾";
 "Couldn't find “%@”" = "找不到「%@」";
 "untitled folder" = "未命名資料夾";
+"untitled" = "未命名";
 "Calculating…" = "計算中…";
 "(This Folder)" = "（這一層）";
 "Folder" = "檔案夾";
@@ -236,6 +243,7 @@
 "Rename (Esc to cancel)" = "重新命名（Esc 取消）";
 "Space" = "空白鍵";
 "New folder (name it right away)" = "新增資料夾（建立後直接命名）";
+"New text file (name it right away)" = "新增純文字檔（建立後直接命名）";
 "Copy/Paste" = "拷貝／貼上";
 "View (same as Finder)" = "顯示（和 Finder 相同）";
 "Icons/List" = "圖示／列表";

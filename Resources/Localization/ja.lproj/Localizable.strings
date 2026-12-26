@@ -3,6 +3,11 @@
 "Quit Perspace" = "Perspaceを終了";
 "File" = "ファイル";
 "New Folder" = "新規フォルダ";
+"New File" = "新規ファイル";
+"Text File (.txt)" = "テキストファイル（.txt）";
+"Markdown (.md)" = "Markdown（.md）";
+"JSON (.json)" = "JSON（.json）";
+"Custom Name…" = "名前を指定…";
 "Open" = "開く";
 "Get Info" = "情報を見る";
 "Rename" = "名前を変更";
@@ -63,6 +68,7 @@
 "Size" = "サイズ";
 "Kind" = "種類";
 "Couldn't Create Folder" = "フォルダを作成できません";
+"Couldn't Create File" = "ファイルを作成できません";
 "Names can't contain “/”" = "名前に「/」は使用できません";
 "Names that begin with “.” become hidden files" = "「.」で始まる名前は隠しファイルになります";
 "To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first." = "隠しファイルを作成するには、先に「隠しファイルを表示」（⇧⌘.）をオンにしてください。";
@@ -80,6 +86,7 @@
 "Go to Folder" = "フォルダへ移動";
 "Couldn't find “%@”" = "「%@」が見つかりません";
 "untitled folder" = "名称未設定フォルダ";
+"untitled" = "名称未設定";
 "Calculating…" = "計算中…";
 "(This Folder)" = "（この階層）";
 "Folder" = "フォルダ";
@@ -235,6 +242,7 @@
 "Rename (Esc to cancel)" = "名前を変更（Escでキャンセル）";
 "Space" = "スペースバー";
 "New folder (name it right away)" = "新規フォルダ（作成後すぐに名前を入力）";
+"New text file (name it right away)" = "新規テキストファイル（作成後すぐに名前を入力）";
 "Copy/Paste" = "コピー／ペースト";
 "View (same as Finder)" = "表示（Finderと同じ）";
 "Icons/List" = "アイコン／リスト";

@@ -3,6 +3,11 @@
 "Quit Perspace" = "退出 Perspace";
 "File" = "文件";
 "New Folder" = "新建文件夹";
+"New File" = "新建文件";
+"Text File (.txt)" = "纯文本文件（.txt）";
+"Markdown (.md)" = "Markdown（.md）";
+"JSON (.json)" = "JSON（.json）";
+"Custom Name…" = "自定义文件名…";
 "Open" = "打开";
 "Get Info" = "显示简介";
 "Rename" = "重新命名";
@@ -63,6 +68,7 @@
 "Size" = "大小";
 "Kind" = "种类";
 "Couldn't Create Folder" = "无法创建文件夹";
+"Couldn't Create File" = "无法创建文件";
 "Names can't contain “/”" = "名称不能包含“/”";
 "Names that begin with “.” become hidden files" = "以“.”开头的名称会变成隐藏文件";
 "To create a hidden file, turn on “Show Hidden Files” (⇧⌘.) first." = "如果要创建隐藏文件，请先打开“显示隐藏文件”（⇧⌘.）。";
@@ -80,6 +86,7 @@
 "Go to Folder" = "前往文件夹";
 "Couldn't find “%@”" = "找不到“%@”";
 "untitled folder" = "未命名文件夹";
+"untitled" = "未命名";
 "Calculating…" = "正在计算…";
 "(This Folder)" = "（这一层）";
 "Folder" = "文件夹";
@@ -235,6 +242,7 @@
 "Rename (Esc to cancel)" = "重新命名（Esc 取消）";
 "Space" = "空格键";
 "New folder (name it right away)" = "新建文件夹（创建后直接命名）";
+"New text file (name it right away)" = "新建纯文本文件（创建后直接命名）";
 "Copy/Paste" = "拷贝／粘贴";
 "View (same as Finder)" = "显示（与访达相同）";
 "Icons/List" = "图标／列表";
