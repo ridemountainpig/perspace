@@ -1064,6 +1064,7 @@ enum DockPreference {
 struct ShortcutsDetail: View {
     private var groups: [(String, [(String, String)])] { [
         (L("Switch workspace folders"), [
+            ("⌘ K", L("Command palette: go to any folder, workspace or file, or run a command")),
             ("⌃ ⇥　／　⇧ ⌘ ]", L("Next folder")),
             ("⌃ ⇧ ⇥　／　⇧ ⌘ [", L("Previous folder")),
             ("⌥ ⌘ 1 … 9", L("Jump to folders 1–9")),
@@ -1076,7 +1077,8 @@ struct ShortcutsDetail: View {
             ("⌘ [　／　⌘ ]", L("Back/Forward")),
             ("⌘ ↑", L("Enclosing Folder")),
             ("⌘ ↓　／　⌘ O", L("Open Selection")),
-            ("⇧ ⌘ G", L("Go to folder (accepts paths starting with ~/)")),
+            ("⇧ ⌘ G　／　⌘ L", L("Type a path in the path bar (Tab to autocomplete)")),
+            ("⌘ V", L("Paste a copied path to go there (a file opens with it selected)")),
             ("⇧ ⌘ O / D / H", L("Documents/Desktop/Home")),
             ("⇧ ⌘ A / U", L("Applications/Utilities")),
             ("⌥ ⌘ L", L("Downloads")),
@@ -1094,6 +1096,7 @@ struct ShortcutsDetail: View {
             ("⇧ ⌘ R", L("Send selected items with AirDrop")),
             ("⌥ ⌘ V", L("Move Item Here")),
             ("⌥ ⌘ C", L("Copy Pathname")),
+            ("⇧ ⌘ C", L("Copy Current Folder Path")),
             ("⌘ ⌫", L("Move to Trash")),
             ("⌘ R", L("Show in Finder")),
         ]),
@@ -1114,6 +1117,9 @@ struct ShortcutsDetail: View {
                 SettingsRow(title: L("Show/hide the current desktop's workspace")) { ShortcutRecorder(shortcut: .toggle).buttonStyle(.settings) }
                 SettingsRow(title: L("Open this manager window")) { ShortcutRecorder(shortcut: .manager).buttonStyle(.settings) }
                 SettingsRow(title: L("Show “Which workspace for this desktop?”")) { ShortcutRecorder(shortcut: .picker).buttonStyle(.settings) }
+                SettingsRow(title: L("Open/close Little Perspace"), subtitle: L("A small window for a quick look at a folder")) {
+                    ShortcutRecorder(shortcut: .little).buttonStyle(.settings)
+                }
             }
             ForEach(groups, id: \.0) { group in
                 SettingsSection(title: group.0) {

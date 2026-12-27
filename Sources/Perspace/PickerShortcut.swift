@@ -93,7 +93,10 @@ final class GlobalShortcut: ObservableObject {
     /// Show 「這個桌面要用哪個工作區？」 ("Which workspace for this desktop?") (default ⌃⌥Space)
     static let picker = GlobalShortcut(id: "pickerHotKey", default: KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)),
                                        canDisable: true) { WindowCoordinator.shared.togglePickerForActiveSpace() }
-    static let all = [toggle, manager, picker]
+    /// Open or close Little Perspace, the small window for a quick look at a folder (default ⌃⇧Space)
+    static let little = GlobalShortcut(id: "littleHotKey", default: KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey)),
+                                       canDisable: true) { LittlePerspaceController.toggle() }
+    static let all = [toggle, manager, picker, little]
 
     let defaultCombo: KeyCombo
     /// The main hotkey can't be turned off: it's the only keyboard way to bring a workspace back
