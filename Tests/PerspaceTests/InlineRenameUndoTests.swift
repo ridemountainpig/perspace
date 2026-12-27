@@ -62,14 +62,13 @@ final class InlineRenameUndoTests: XCTestCase {
 
     /// The undo steps for making and naming the file must both survive the end of text editing.
     /// (Undoing the creation itself moves the file to the Trash, which the SF_SELFTEST run covers.)
-    private func checkNamingANewFile(in mode: BrowserViewMode) throws {
-        model.viewMode = mode
+    private func checkNamingANewFile(in window: NSWindow, _ content: FileContentViewController, _ model: BrowserModel) throws {
         content.newFile(withExtension: "txt")
-        waitUntil("renaming started") { self.window.firstResponder is NSTextView }
+        waitUntil("renaming started") { window.firstResponder is NSTextView }
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         editor.insertText("notes", replacementRange: editor.selectedRange())
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        waitUntil("renamed") { self.exists("notes.txt") && self.model.items.contains { $0.name == "notes.txt" } }
+        waitUntil("renamed") { self.exists("notes.txt") && model.items.contains { $0.name == "notes.txt" } }
 
         XCTAssertFalse(window.firstResponder is NSText, "Focus goes back to the file list")
         // Through the window, as Edit > Undo and ⌘Z do: it must act on the file steps again, not on the text that was typed
@@ -100,7 +99,22 @@ final class InlineRenameUndoTests: XCTestCase {
         editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
     }
 
-    func testNamingANewFileKeepsUndoInListView() throws { try checkNamingANewFile(in: .list) }
+    func testNamingANewFileKeepsUndoInListView() throws {
+        model.viewMode = .list
+        try checkNamingANewFile(in: window, content, model)
+    }
 
-    func testNamingANewFileKeepsUndoInIconView() throws { try checkNamingANewFile(in: .icons) }
+    func testNamingANewFileKeepsUndoInIconView() throws {
+        model.viewMode = .icons
+        try checkNamingANewFile(in: window, content, model)
+    }
+
+    func testNamingANewFileKeepsUndoInLittlePerspace() throws {
+        let little = LittlePerspaceController(startingAt: root.path)
+        let panel = try XCTUnwrap(little.window)
+        panel.delegate = nil // Closing it mustn't save this folder as the one to open next time
+        defer { panel.close() }
+        panel.layoutIfNeeded()
+        try checkNamingANewFile(in: panel, little.content, little.model)
+    }
 }

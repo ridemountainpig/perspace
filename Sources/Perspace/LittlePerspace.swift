@@ -197,6 +197,9 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
             menu.addItem(item)
         }
         add(L("New Folder"), #selector(sfNewFolder(_:)), "folder.badge.plus")
+        let newFile = NewFileMenu.item(target: self, create: #selector(sfNewFile(_:)), createNamed: #selector(sfNewFileNamed(_:)))
+        newFile.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        menu.addItem(newFile)
         add(L("Go to Folder…"), #selector(sfGoToFolder(_:)), "arrow.turn.down.right")
         if !Store.shared.state.workspaces.isEmpty, let url = model.currentURL {
             let item = NSMenuItem(title: L("Add to Workspace"), action: nil, keyEquivalent: "")
@@ -236,6 +239,8 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
 
     @objc func sfOpenSelection(_ sender: Any?) { content.openSelection() }
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
+    @objc func sfNewFile(_ sender: Any?) { content.newFile(withExtension: NewFileMenu.fileExtension(from: sender)) }
+    @objc func sfNewFileNamed(_ sender: Any?) { content.newFileWithCustomName() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
     @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
@@ -337,6 +342,14 @@ final class LittlePerspacePanel: NSPanel {
     /// Shared with the workspace windows (see WorkspaceWindow)
     override var undoManager: UndoManager? {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
+    }
+
+    // See focusedUndoManager
+    @objc func undo(_ sender: Any?) { focusedUndoManager?.undo() }
+    @objc func redo(_ sender: Any?) { focusedUndoManager?.redo() }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        validateUndoItem(item) ?? super.validateMenuItem(item)
     }
 
     /// The standard close button is hidden, so close directly instead of clicking it

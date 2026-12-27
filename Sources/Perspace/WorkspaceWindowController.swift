@@ -916,6 +916,26 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
 
 // MARK: - Window skeleton
 
+/// For the windows with a file area. NSWindow's own (undocumented) undo:/redo: keep using the text field's undo manager after typing has ended,
+/// so once a file was named in place, Edit > Undo stayed disabled and ⌘Z did nothing. Those windows go by what has focus now instead.
+extension NSWindow {
+    var focusedUndoManager: UndoManager? { (firstResponder as? NSText)?.undoManager ?? undoManager }
+
+    /// Titles and enables Undo and Redo; nil for any other menu item
+    func validateUndoItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case Selector(("undo:")):
+            item.title = focusedUndoManager?.undoMenuItemTitle ?? L("Undo")
+            return focusedUndoManager?.canUndo ?? false
+        case Selector(("redo:")):
+            item.title = focusedUndoManager?.redoMenuItemTitle ?? L("Redo")
+            return focusedUndoManager?.canRedo ?? false
+        default:
+            return nil
+        }
+    }
+}
+
 /// All workspace windows share one undo manager; ⌘Z undoes "the last file operation" (same as Finder).
 /// While editing text (inline rename, search field), the window's own undo manager is used instead, so typing undo doesn't mix with file operations.
 final class WorkspaceWindow: NSWindow {
@@ -925,24 +945,12 @@ final class WorkspaceWindow: NSWindow {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
-    /// NSWindow's own (undocumented) undo:/redo: keep using the text field's undo manager after typing has ended, so once a file was named in place,
-    /// Edit > Undo stayed disabled and ⌘Z did nothing. Always go by what has focus now instead.
+    // See focusedUndoManager
     @objc func undo(_ sender: Any?) { focusedUndoManager?.undo() }
     @objc func redo(_ sender: Any?) { focusedUndoManager?.redo() }
 
-    private var focusedUndoManager: UndoManager? { (firstResponder as? NSText)?.undoManager ?? undoManager }
-
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        switch item.action {
-        case #selector(undo(_:)):
-            item.title = focusedUndoManager?.undoMenuItemTitle ?? L("Undo")
-            return focusedUndoManager?.canUndo ?? false
-        case #selector(redo(_:)):
-            item.title = focusedUndoManager?.redoMenuItemTitle ?? L("Redo")
-            return focusedUndoManager?.canRedo ?? false
-        default:
-            return super.validateMenuItem(item)
-        }
+        validateUndoItem(item) ?? super.validateMenuItem(item)
     }
 
     /// ⌃Tab / ⌃⇧Tab switch folders. Handled here by key code instead of relying on the menu's key equivalent:
