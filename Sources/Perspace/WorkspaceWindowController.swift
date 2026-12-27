@@ -45,6 +45,8 @@ final class ChromeState: ObservableObject {
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
     var share: (NSView) -> Void = { _ in }
+    /// Set only in the Little Perspace window, which has no sidebar and belongs to no workspace
+    var little: LittlePerspaceActions?
 
     init(theme: WorkspaceTheme) {
         self.theme = theme
@@ -157,12 +159,42 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
                 self?.layoutTrafficLights()
             })
         }
+        // On another desktop, minimized, hidden or completely covered: the panes stop watching their folders until the window shows again
+        windowObservers.append(center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            self?.occlusionChanged()
+        })
         layoutTrafficLights()
         setUpPanes(window: window, workspaceID: workspaceID)
     }
 
+    private var pendingSuspend: DispatchWorkItem?
+
+    /// Showing again resumes right away. Going out of sight waits a moment first, so flicking past a desktop or a window
+    /// passing in front doesn't close the watchers only to reopen them and read the folder again.
+    private func occlusionChanged() {
+        guard let window else { return }
+        pendingSuspend?.cancel()
+        pendingSuspend = nil
+        if window.occlusionState.contains(.visible) {
+            setPanesSuspended(false)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let window = self.window, !window.occlusionState.contains(.visible) else { return }
+            self.setPanesSuspended(true)
+        }
+        pendingSuspend = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    private func setPanesSuspended(_ suspended: Bool) {
+        primaryModel.setSuspended(suspended)
+        secondaryModel?.setSuspended(suspended)
+    }
+
     deinit {
         windowObservers.forEach(NotificationCenter.default.removeObserver)
+        pendingSuspend?.cancel()
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
     }
 
@@ -254,6 +286,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func openSecondaryPane() {
         let m = BrowserModel(workspaceID: primaryModel.workspaceID, viewID: primaryModel.viewID, pane: .secondary)
         let c = FileContentViewController(model: m, chrome: chrome)
+        m.setSuspended(primaryModel.isSuspended)
         secondaryModel = m
         secondaryContent = c
         secondaryCancellable = m.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
@@ -767,6 +800,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc(copy:) func sfCopy(_ sender: Any?) { content.copySelection() }
     @objc(paste:) func sfPaste(_ sender: Any?) { content.pasteFiles() }
 
+    /// ⌘K
+    @objc func sfCommandPalette(_ sender: Any?) { CommandPalette.shared.toggle(for: self) }
+
     // Workspace folders
     @objc func sfNextFolder(_ sender: Any?) { model.selectAdjacentTab(1) }
     @objc func sfPreviousFolder(_ sender: Any?) { model.selectAdjacentTab(-1) }
@@ -781,7 +817,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
     @objc func sfReveal(_ sender: Any?) { content.revealSelection() }
     @objc func sfCopyPath(_ sender: Any?) { content.copySelectionPaths() }
-    @objc func sfGoToFolder(_ sender: Any?) { content.goToFolderPrompt() }
+    @objc func sfGoToFolder(_ sender: Any?) { content.beginPathEditing() }
+    /// ⇧⌘C: the current folder's path, whatever is selected (like Arc's Copy URL)
+    @objc func sfCopyFolderPath(_ sender: Any?) {
+        if let url = model.currentURL { model.copyPaths([url]) }
+    }
     @objc func sfBiggerIcons(_ sender: Any?) { model.iconSize = min(160, model.iconSize + 16) }
     @objc func sfSmallerIcons(_ sender: Any?) { model.iconSize = max(32, model.iconSize - 16) }
     @objc func sfShortcuts(_ sender: Any?) {
@@ -818,7 +858,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfExtract(_:)):
             let urls = content.targetURLs()
             return !urls.isEmpty && urls.allSatisfy(FileOperationCenter.isArchive)
-        case #selector(sfPaste(_:)), #selector(sfPasteMove(_:)): return content.canPaste
+        case #selector(sfPasteMove(_:)): return content.canPaste
+        // ⌘V also goes to a path copied as text
+        // (only whether the text looks like a path: checking that it exists could stall on a slow volume)
+        case #selector(sfPaste(_:)): return content.canPaste || (model.activeTab != nil && PathInput.pastedPathText() != nil)
         case #selector(sfGetInfo(_:)): return hasFolder
         case #selector(sfToggleStatusBar(_:)):
             item.title = model.showStatusBar ? L("Hide Status Bar") : L("Show Status Bar")
@@ -854,8 +897,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             guard let tab = model.activeTab else { return false }
             item.title = L("Back to “%@”", tab.title)
             return tab.currentPath != tab.rootPath
-        case #selector(sfAddAsFolder(_:)), #selector(sfCopyPath(_:)), #selector(sfGoToFolder(_:)):
+        case #selector(sfAddAsFolder(_:)), #selector(sfCopyPath(_:)), #selector(sfCopyFolderPath(_:)):
             return hasFolder
+        // Typing a path also gets out of a folder that has gone missing
+        case #selector(sfGoToFolder(_:)): return model.activeTab != nil
         case #selector(sfDuplicate(_:)), #selector(sfReveal(_:)):
             return hasSelection && hasFolder
         case #selector(sfBiggerIcons(_:)): return model.viewMode == .icons && model.iconSize < 160
@@ -908,6 +953,14 @@ final class WorkspaceWindow: NSWindow {
         if event.type == .keyDown, event.keyCode == 48, mods.contains(.control), mods.isDisjoint(with: [.command, .option]),
            let controller = windowController as? WorkspaceWindowController {
             if mods.contains(.shift) { controller.sfPreviousFolder(nil) } else { controller.sfNextFolder(nil) }
+            return true
+        }
+        // ⌘L edits the path, as in a browser's address bar. Handled here rather than by a hidden menu item:
+        // hidden menu items don't take part in key equivalent matching.
+        if event.type == .keyDown, mods.intersection([.command, .option, .control, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "l",
+           let controller = windowController as? WorkspaceWindowController, controller.model.activeTab != nil {
+            controller.sfGoToFolder(nil)
             return true
         }
         return super.performKeyEquivalent(with: event)

@@ -27,8 +27,11 @@ If you split your work across desktops (one for a project, one for design, one f
 - **A workspace for each desktop.** One workspace can also span several desktops. Each workspace window holds the folders you need as tabs, with a sidebar, list and icon views, split view, and Quick Look. Move a folder tab to another workspace from its right-click menu or by dragging it onto that workspace.
 - **Remembered across restarts.** Bring up a desktop's workspace and its tabs and scroll positions are as you left them. Nothing to reassign. (Turn on “Open the Workspace When Switching to Its Desktop” in Settings to have it open by itself.)
 - **Folders never jump desktops.** The same folder can be open in two workspaces as two independent tabs.
+- **Command palette.** Press <kbd>⌘</kbd> <kbd>K</kbd> and type a few letters to jump to any folder in any workspace, find a file in this one, or run menu commands.
 - **Tidies up after itself.** Optionally close folders you haven't used for 12 hours up to 30 days (favorites and folders on screen are never closed). Any closed folder comes back where it was with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> or **Workspace › Recently Closed Folders**.
+- **Follows folders that move.** Rename a folder or move it elsewhere on the same disk, in Finder or anywhere else, and every workspace, favorite and history entry points at its new place.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
+- **Little Perspace.** Press <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> in any app for a small floating window to check a folder, preview or drag out a file, and close it with <kbd>Esc</kbd>. It belongs to no workspace; <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>T</kbd> opens the folder in this desktop's workspace if you want to keep it.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
 - **Localized** in English, Traditional Chinese, Simplified Chinese, and Japanese.
 
@@ -73,17 +76,19 @@ From then on, every desktop's workspace appears as soon as you visit it — even
 
 ## Keyboard shortcuts
 
-The first three work from any app and can be changed under **Keyboard Shortcuts** in the manager window, e.g. if <kbd>⌥</kbd> <kbd>Space</kbd> is already used by a launcher.
+The first four work from any app and can be changed under **Keyboard Shortcuts** in the manager window, e.g. if <kbd>⌥</kbd> <kbd>Space</kbd> is already used by a launcher.
 
 | Action | Shortcut |
 | --- | --- |
 | Show or hide this desktop's workspace | <kbd>⌥</kbd> <kbd>Space</kbd> |
 | Choose a workspace for this desktop | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
 | Edit workspaces and settings | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>Space</kbd> |
+| Open or close Little Perspace | <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> |
 | Back / Forward / Enclosing folder | <kbd>⌘</kbd> <kbd>[</kbd> · <kbd>⌘</kbd> <kbd>]</kbd> · <kbd>⌘</kbd> <kbd>↑</kbd> |
 | New folder tab / reopen closed folder | <kbd>⌘</kbd> <kbd>T</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> |
 | Next / previous folder in the workspace | <kbd>⌃</kbd> <kbd>Tab</kbd> · <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Tab</kbd> |
 | Jump to folder 1–9 | <kbd>⌘</kbd> <kbd>⌥</kbd> <kbd>1</kbd>…<kbd>9</kbd> |
+| Command palette: go to any folder, workspace or file, or run a command | <kbd>⌘</kbd> <kbd>K</kbd> |
 | Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | Undo / Redo file actions | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
@@ -128,6 +133,7 @@ SF_SELFTEST=/path/to/scratch/folder .build/debug/Perspace
 | `Sources/Perspace/WindowCoordinator.swift` | Lazy restore, one window per desktop, the desktop picker, hotkey behavior |
 | `Sources/Perspace/Store.swift`, `Models.swift` | Workspaces, tabs, and desktop bindings persisted to `state.json` |
 | `Sources/Perspace/BrowserModel.swift`, `FileContentViewController.swift` | The workspace window: tabs, file list, navigation |
+| `Sources/Perspace/LittlePerspace.swift` | The small floating window for a quick look at a folder |
 | `Sources/Perspace/FileOperations.swift` | Background copy/move, conflicts, undo/redo, compression, tags |
 | `Sources/Perspace/Localization.swift` | `L()` and the UI language setting; translations live in `Resources/Localization/*.lproj` |
 | `scripts/make-app.sh` | Builds and packages `build/Perspace.app` |

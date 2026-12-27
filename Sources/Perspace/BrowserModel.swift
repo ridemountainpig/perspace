@@ -104,6 +104,11 @@ final class BrowserModel: ObservableObject {
     }
     /// Spotlight is still gathering results
     @Published private(set) var isSearching = false
+    /// The path bar is a text field (clicked the current folder, ⇧⌘G or ⌘L)
+    @Published var isEditingPath = false
+    /// Shown briefly in the path bar after copying a path ("Path Copied")
+    @Published private(set) var copiedNotice: String?
+    private var copiedNoticeReset: DispatchWorkItem?
     @Published var selection: Set<URL> = [] {
         didSet {
             selectionVersion &+= 1
@@ -177,7 +182,8 @@ final class BrowserModel: ObservableObject {
     private var watcher: DirectoryWatcher?
     private var loadedPath: String?
     private var restoringSelection = false
-    private var sizeOperations: [Operation] = []
+    /// The size computation running or queued for each folder, so a newer one for the same folder can cancel it
+    private var sizeOperations: [URL: Operation] = [:]
     private var pendingSizes: [URL: Int64] = [:]
     private var sizeFlushScheduled = false
     /// Items sorted by the current sort order, before filtering. Type-to-filter only has to filter this, without re-sorting.
@@ -190,6 +196,7 @@ final class BrowserModel: ObservableObject {
     private var deepItems: [FileItem] = []
     private var deepGeneration = 0
     private var sharedPrefsObserver: NSObjectProtocol?
+    private var foldersMovedObserver: NSObjectProtocol?
     /// Which tab was loaded last (used after a split view change to decide whether to reload)
     private var loadedTabID: UUID?
 
@@ -223,11 +230,7 @@ final class BrowserModel: ObservableObject {
         // After adding or undoing tags, reread only those files
         tagObserver = NotificationCenter.default.addObserver(forName: FileOperationCenter.tagsDidChange, object: nil, queue: .main) { [weak self] note in
             guard let self, let urls = note.object as? [URL] else { return }
-            var next = self.fileTags
-            for url in urls { next[url] = FileOperationCenter.tags(of: url) }
-            self.fileTags = next
-            // The background pass may have read them before the tags changed, so applying it must not overwrite these
-            self.tagsEditedDuringPass.formUnion(urls)
+            self.rereadTags(of: urls)
         }
         // Another window or the other pane changed a shared setting: follow it (didSet re-sorts/reloads; no notification is sent again if the value is the same)
         sharedPrefsObserver = NotificationCenter.default.addObserver(forName: .sharedBrowserPrefsChanged, object: nil, queue: .main) { [weak self] note in
@@ -236,14 +239,20 @@ final class BrowserModel: ObservableObject {
             self.showHidden = source.showHidden
             self.showStatusBar = source.showStatusBar
         }
+        // The folder shown was renamed or moved and its tab now points at the new place: show it from there
+        foldersMovedObserver = NotificationCenter.default.addObserver(forName: Store.foldersDidMove, object: store, queue: .main) { [weak self] _ in
+            guard let self, let path = self.activeTab?.currentPath, path != self.loadedPath else { return }
+            self.reload()
+        }
         reload()
     }
 
     deinit {
         if let tagObserver { NotificationCenter.default.removeObserver(tagObserver) }
         if let sharedPrefsObserver { NotificationCenter.default.removeObserver(sharedPrefsObserver) }
+        if let foldersMovedObserver { NotificationCenter.default.removeObserver(foldersMovedObserver) }
         // Closing a split pane or the window: stop background folder sizing, searches, and deferred refreshes too
-        sizeOperations.forEach { $0.cancel() }
+        sizeOperations.values.forEach { $0.cancel() }
         pendingWatchReload?.cancel()
         if let pendingIconSizeSave {
             pendingIconSizeSave.cancel()
@@ -321,6 +330,41 @@ final class BrowserModel: ObservableObject {
                 if next != self.fileTags { self.fileTags = next }
             }
         }
+    }
+
+    /// Tags were changed on these files (possibly from another window): reread the ones this pane shows.
+    /// Every open pane gets the notification, so files it doesn't list are skipped, and a large batch (tagging thousands of
+    /// selected files) is read in the background: reading extended attributes file by file on the main thread froze every pane in turn.
+    private func rereadTags(of urls: [URL]) {
+        var shown = Set(items.map(\.url))
+        shown.formUnion(deepItems.map(\.url))
+        let mine = urls.filter { shown.contains($0) }
+        guard !mine.isEmpty else { return }
+        // The background pass may have read them before the tags changed, so applying it must not overwrite these
+        tagsEditedDuringPass.formUnion(mine)
+        guard mine.count > Self.tagRereadInlineLimit else {
+            applyReadTags(mine.map { ($0, FileOperationCenter.tags(of: $0)) })
+            return
+        }
+        let path = loadedPath
+        Self.tagQueue.async { [weak self] in
+            let read = mine.map { ($0, FileOperationCenter.tags(of: $0)) }
+            DispatchQueue.main.async {
+                // Another folder by now: these files are no longer listed here
+                guard let self, self.loadedPath == path else { return }
+                self.tagsEditedDuringPass.formUnion(mine)
+                self.applyReadTags(read)
+            }
+        }
+    }
+
+    /// Up to this many files are reread right away on the main thread (instant); more go to the background
+    static let tagRereadInlineLimit = 200
+
+    private func applyReadTags(_ read: [(URL, [String])]) {
+        var next = fileTags
+        for (url, tags) in read { next[url] = tags.isEmpty ? nil : tags }
+        if next != fileTags { fileTags = next }
     }
 
     private func prefKey(_ name: String) -> String {
@@ -489,6 +533,7 @@ final class BrowserModel: ObservableObject {
         let showHidden = self.showHidden
         let loadedSnapshot = loadedPath
         let itemsSnapshot = items
+        let bookmarks = store.state.folderBookmarks
         let live = liveLoadGeneration
         live.set(generation)
         if requestedPath != loadedPath {
@@ -503,6 +548,17 @@ final class BrowserModel: ObservableObject {
             var path = requestedPath
             var fellBackToRoot = false
             if !Self.isDirectory(path) {
+                // Renamed or moved, rather than gone: follow it before giving up on it (or on the subfolder we were in)
+                let scan = FolderFollower.scan([requestedPath, rootPath], bookmarks: bookmarks)
+                if !scan.moved.isEmpty {
+                    DispatchQueue.main.async {
+                        guard let self, generation == self.loadGeneration else { return }
+                        self.store.follow(scan)
+                        // Normally foldersDidMove has already reloaded this pane
+                        if generation == self.loadGeneration { self.reload() }
+                    }
+                    return
+                }
                 if Self.isDirectory(rootPath) {
                     path = rootPath
                     fellBackToRoot = true
@@ -564,6 +620,28 @@ final class BrowserModel: ObservableObject {
     private static let listingQueue = DispatchQueue(label: "Perspace.listing", qos: .userInitiated, attributes: .concurrent)
     private var loadGeneration = 0
     private let liveLoadGeneration = AtomicCounter()
+
+    /// The window isn't on screen (on another desktop, minimized, hidden, or completely covered). Nothing it showed would be seen,
+    /// so it stops watching its folder: the FSEvents stream covers the whole subtree (every write under the home folder wakes it),
+    /// and each change it reported reread the folder, its tags and its subfolders' sizes. Shown again, it reads the folder once.
+    private(set) var isSuspended = false
+
+    func setSuspended(_ suspended: Bool) {
+        guard suspended != isSuspended else { return }
+        isSuspended = suspended
+        if suspended {
+            watcher = nil
+            pendingWatchReload?.cancel()
+            pendingWatchReload = nil
+            firstPendingWatchEvent = nil
+            pendingModifiedNames = []
+            pendingFullReload = false
+        } else {
+            // Whatever changed meanwhile: one listing, compared in the background (the view only updates if something differs),
+            // which also reopens the watcher and sizes folders that changed
+            reload()
+        }
+    }
 
     /// Invalidates all loads still in progress
     private func supersedeLoads() {
@@ -668,6 +746,8 @@ final class BrowserModel: ObservableObject {
     /// Coalesces folder content changes (e.g. a file being downloaded and written continuously) into one refresh
     /// If changes never stop (large copies, decompressing into the folder), it still updates at least once per second so the view doesn't look frozen.
     private func scheduleWatchReload(full: Bool, modified names: Set<String> = []) {
+        // An event already on its way when the watcher was closed
+        guard !isSuspended else { return }
         if full { pendingFullReload = true }
         pendingModifiedNames.formUnion(names)
         let now = Date()
@@ -698,8 +778,8 @@ final class BrowserModel: ObservableObject {
         if loadedPath != path {
             loadedPath = path
             watcher = nil
-            sizeOperations.forEach { $0.cancel() }
-            sizeOperations = []
+            sizeOperations.values.forEach { $0.cancel() }
+            sizeOperations = [:]
             sizesInFlight = [:]
             sizeUnavailable = []
             // Also drop sizes for the previous folder that came back but haven't been merged into the view yet
@@ -742,7 +822,7 @@ final class BrowserModel: ObservableObject {
 
     /// When a folder is deleted and recreated (e.g. rm -rf build && mkdir build), the old watcher is no longer valid and must be reopened
     private func ensureWatcher(_ path: String) {
-        guard watcher == nil else { return }
+        guard watcher == nil, !isSuspended else { return }
         watcher = DirectoryWatcher(path: path, onChange: { [weak self] invalidated in
             if invalidated { self?.watcher = nil }
             self?.scheduleWatchReload(full: true)
@@ -932,8 +1012,9 @@ final class BrowserModel: ObservableObject {
     /// While folder contents keep changing (e.g. a download), it refreshes every 0.3 s; folders already being sized aren't queued again,
     /// and cache hits are merged into one update, so the view isn't redrawn once per folder.
     private func requestSizes() {
-        guard viewMode == .list else { return }
-        sizeOperations.removeAll { $0.isFinished || $0.isCancelled }
+        // A window that isn't on screen starts no new sizing; it catches up when it's shown again (see setSuspended)
+        guard viewMode == .list, !isSuspended else { return }
+        sizeOperations = sizeOperations.filter { !$0.value.isFinished && !$0.value.isCancelled }
         var cachedHits: [URL: Int64] = [:]
         for item in items where item.needsComputedSize && folderSizes[item.url] == nil && !sizeUnavailable.contains(item.url)
             && sizesInFlight[item.url] != .some(item.modified) {
@@ -944,7 +1025,10 @@ final class BrowserModel: ObservableObject {
             let url = item.url
             let path = loadedPath
             let modified = item.modified
-            // Remember which modification date this was computed for: if the contents change midway, it's queued again with the new date and the old result is discarded when it arrives
+            // Remember which modification date this was computed for: if the contents change midway, it's queued again with the new date.
+            // The walk for the old date is cancelled: its result would be discarded anyway, and a folder that keeps changing
+            // (an archive being extracted into it, a package install) would otherwise pile up one full walk of the tree per refresh
+            sizeOperations[url]?.cancel()
             sizesInFlight[url] = modified
             let op = FolderSizer.shared.compute(url, modified: modified) { [weak self] size in
                 guard let self, self.loadedPath == path, self.sizesInFlight[url] == .some(modified) else { return }
@@ -959,7 +1043,7 @@ final class BrowserModel: ObservableObject {
                     self.objectWillChange.send()
                 }
             }
-            sizeOperations.append(op)
+            sizeOperations[url] = op
         }
         if !cachedHits.isEmpty {
             folderSizes.merge(cachedHits) { $1 }
@@ -1117,11 +1201,12 @@ final class BrowserModel: ObservableObject {
         selectTab(all[number - 1].id)
     }
 
-    /// 「前往資料夾」 ("Go to Folder"): accepts paths starting with ~; if it points to a file, opens its containing folder and selects it
+    /// 「前往資料夾」 ("Go to Folder"), the editable path bar, and pasting a path: accepts ~/, file:// URLs, quoted and
+    /// shell-escaped paths (see PathInput); if it points to a file, opens its containing folder and selects it
     func goTo(path raw: String) -> Bool {
-        let path = (raw.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         var isDir: ObjCBool = false
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return false }
+        guard activeTab != nil, let path = PathInput.existingPath(in: raw),
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return false }
         let url = URL(fileURLWithPath: path)
         if isDir.boolValue {
             navigate(to: url)
@@ -1429,6 +1514,17 @@ final class BrowserModel: ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(urls.map(\.path).sorted().joined(separator: "\n"), forType: .string)
+        showCopiedNotice(urls.count == 1 ? L("Path Copied") : L("%ld Paths Copied", urls.count))
+    }
+
+    private func showCopiedNotice(_ text: String) {
+        copiedNoticeReset?.cancel()
+        copiedNotice = text
+        let work = DispatchWorkItem { [weak self] in
+            self?.copiedNotice = nil
+        }
+        copiedNoticeReset = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
 
     func copyFiles(_ urls: [URL]) {
