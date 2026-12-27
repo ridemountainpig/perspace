@@ -77,8 +77,6 @@
 "No results for “%2$@” in “%1$@” and its subfolders" = "「%@」とそのサブフォルダに「%@」は見つかりませんでした";
 "This folder is empty" = "このフォルダは空です";
 "No items match “%@”" = "「%@」に一致する項目はありません";
-"Go to Folder" = "フォルダへ移動";
-"Couldn't find “%@”" = "「%@」が見つかりません";
 "untitled folder" = "名称未設定フォルダ";
 "Calculating…" = "計算中…";
 "(This Folder)" = "（この階層）";
@@ -227,7 +225,6 @@
 "Add selected folder (or current folder) to the workspace" = "選択したフォルダ（または現在のフォルダ）をワークスペースに追加";
 "Browsing (same as Finder)" = "ブラウズ（Finderと同じ）";
 "Back/Forward" = "戻る／進む";
-"Go to folder (accepts paths starting with ~/)" = "フォルダへ移動（~/で始まるパスも入力可能）";
 "Documents/Desktop/Home" = "書類／デスクトップ／ホーム";
 "Applications/Utilities" = "アプリケーション／ユーティリティ";
 "Search this folder (Esc to clear, Return to jump to results)" = "このフォルダを検索（Escでクリア、Returnで結果へ移動）";
@@ -513,3 +510,28 @@
 "Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
 "Check for Updates" = "アップデートを確認";
 "Check Now" = "今すぐ確認";
+"Open/close Little Perspace" = "Little Perspace を開く／閉じる";
+"A small window for a quick look at a folder" = "フォルダをさっと確認するための小さなウインドウ";
+"Close (Esc)" = "閉じる（Esc）";
+"Go to Another Folder" = "ほかのフォルダへ移動";
+"Open in This Desktop's Workspace (⌃⌘T)" = "このデスクトップのワークスペースで開く（⌃⌘T）";
+"Add to Workspace" = "ワークスペースに追加";
+"Command Palette…" = "コマンドパレット…";
+"Command Palette" = "コマンドパレット";
+"Go to a folder or file, or run a command" = "フォルダやファイルへ移動、またはコマンドを実行";
+"Command palette: go to any folder, workspace or file, or run a command" = "コマンドパレット：フォルダ、ワークスペース、ファイルへ移動、またはコマンドを実行";
+"Workspaces" = "ワークスペース";
+"Commands" = "コマンド";
+"Files in This Workspace" = "このワークスペースのファイル";
+"Opens in a new tab here" = "ここで新しいタブに開く";
+"Open in New Tab" = "新しいタブで開く";
+"Run" = "実行";
+"Close" = "閉じる";
+
+"Copy Current Folder Path" = "現在のフォルダのパスをコピー";
+"%ld Paths Copied" = "%ld 個のパスをコピーしました";
+"Click to type a path (⌘L)" = "クリックしてパスを入力（⌘L）";
+"Edit Path" = "パスを編集";
+"Type a path in the path bar (Tab to autocomplete)" = "パスバーにパスを入力（Tab で補完）";
+"Paste a copied path to go there (a file opens with it selected)" = "コピーしたパスをペーストして移動（ファイルなら選択した状態で開く）";
+"Path" = "パス";

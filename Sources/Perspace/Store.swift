@@ -6,7 +6,16 @@ import SwiftUI
 final class Store: ObservableObject {
     static let shared = Store()
 
-    @Published private(set) var state: AppState
+    @Published private(set) var state: AppState {
+        didSet { workspaceCache.removeAll(keepingCapacity: true) }
+    }
+    /// Workspaces as each window sees them, worked out once per change of state. One redraw of a window asks dozens of times
+    /// (the sidebar asks per row), and for a window browsing through a view each answer rebuilds every folder's place.
+    private var workspaceCache: [WorkspaceCacheKey: Workspace] = [:]
+    private struct WorkspaceCacheKey: Hashable {
+        let id: UUID
+        let view: UUID?
+    }
     /// Views of the workspace windows open now (kept up to date by WindowCoordinator); they survive their desktop being unbound
     var openViewIDs: Set<UUID> = []
     let fileURL: URL
@@ -60,6 +69,13 @@ final class Store: ObservableObject {
         }
     }
 
+    /// In memory only: nothing is read or ever written (Little Perspace)
+    init(unsaved state: AppState) {
+        self.state = state
+        fileURL = URL(fileURLWithPath: "/dev/null")
+        savingBlocked = true
+    }
+
     /// The settings file couldn't be read at launch
     private(set) var loadFailed = false
     private(set) var loadProblemBackup: URL?
@@ -91,36 +107,85 @@ final class Store: ObservableObject {
         update { $0.updateWorkspace(id, view: view, body) }
     }
 
+    /// Posted (with the store as object) after folders in the settings were pointed at their new places
+    static let foldersDidMove = Notification.Name("Perspace.foldersDidMove")
+
+    /// Applies what FolderFollower found: moved folders are followed everywhere, and bookmarks are kept for the folders in use.
+    /// Returns whether any folder was followed.
+    @discardableResult
+    func follow(_ scan: FolderFollower.Scan) -> Bool {
+        update { s in
+            s.followMoves(scan.moved)
+            s.folderBookmarks.merge(scan.bookmarks) { $1 }
+            let tracked = s.trackedFolderPaths
+            s.folderBookmarks = s.folderBookmarks.filter { tracked.contains($0.key) }
+        }
+        guard !scan.moved.isEmpty else { return false }
+        NotificationCenter.default.post(name: Self.foldersDidMove, object: self)
+        return true
+    }
+
     private func scheduleSave() {
         pendingSave?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.saveNow() }
+        let work = DispatchWorkItem { [weak self] in self?.saveInBackground() }
         pendingSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
+    /// Writes happen here, in order. Encoding every workspace, folder, history and selection and replacing the file
+    /// used to run on the main thread after every browse or selection.
+    private let saveQueue = DispatchQueue(label: "Perspace.save", qos: .utility)
+
+    /// The scheduled save: the main thread only takes a copy of the settings
+    private func saveInBackground() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard !savingBlocked else { return }
+        let snapshot = state, url = fileURL
+        saveQueue.async { [weak self] in
+            let error = Self.write(snapshot, to: url)
+            DispatchQueue.main.async { self?.saveFinished(error) }
+        }
+    }
+
+    /// Saves before returning (quitting, tests). Runs after any scheduled save still being written, so an older copy can't land on top of this one.
     func saveNow() {
         pendingSave?.cancel()
         pendingSave = nil
         guard !savingBlocked else { return }
+        let snapshot = state, url = fileURL
+        let error = saveQueue.sync { Self.write(snapshot, to: url) }
+        saveFinished(error)
+    }
+
+    private static func write(_ state: AppState, to url: URL) -> Error? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         do {
             let data = try encoder.encode(state)
-            try data.write(to: fileURL, options: .atomic)
-            saveFailureReported = false
+            try data.write(to: url, options: .atomic)
+            return nil
         } catch {
-            NSLog("Perspace: couldn't save settings: %@", error.localizedDescription)
-            // Alert only once per streak of failures (saves happen every 0.5 s, so it can't alert every time); alert again only after a success followed by another failure.
-            // Defer the dialog to the next run loop pass: saveNow may be called while the app is quitting, which shouldn't get stuck on a dialog.
-            guard !saveFailureReported else { return }
-            saveFailureReported = true
-            let path = fileURL.path
-            DispatchQueue.main.async {
-                Prompt.info(L("Couldn't save workspace settings"),
-                            message: L("Changes made now may be lost after reopening. Make sure the disk has free space and this location is writable:\n%@\n\n%@",
-                                       path, error.localizedDescription))
-            }
+            return error
+        }
+    }
+
+    private func saveFinished(_ error: Error?) {
+        guard let error else {
+            saveFailureReported = false
+            return
+        }
+        NSLog("Perspace: couldn't save settings: %@", error.localizedDescription)
+        // Alert only once per streak of failures (saves happen every 0.5 s, so it can't alert every time); alert again only after a success followed by another failure.
+        // Defer the dialog to the next run loop pass: saveNow may be called while the app is quitting, which shouldn't get stuck on a dialog.
+        guard !saveFailureReported else { return }
+        saveFailureReported = true
+        let path = fileURL.path
+        DispatchQueue.main.async {
+            Prompt.info(L("Couldn't save workspace settings"),
+                        message: L("Changes made now may be lost after reopening. Make sure the disk has free space and this location is writable:\n%@\n\n%@",
+                                   path, error.localizedDescription))
         }
     }
 
@@ -130,7 +195,11 @@ final class Store: ObservableObject {
     // MARK: - Workspaces
 
     func workspace(_ id: UUID, view: UUID? = nil) -> Workspace? {
-        state.workspace(id, view: view)
+        let key = WorkspaceCacheKey(id: id, view: view)
+        if let cached = workspaceCache[key] { return cached }
+        guard let workspace = state.workspace(id, view: view) else { return nil }
+        workspaceCache[key] = workspace
+        return workspace
     }
 
     /// Appends a number when the name is taken, e.g. "DEV 2"
@@ -250,6 +319,18 @@ final class Store: ObservableObject {
     /// Moves one of a workspace's own folders to another workspace (see AppState.moveTab)
     func moveTab(_ tabID: UUID, from sourceID: UUID, view: UUID? = nil, to targetID: UUID) {
         update { $0.moveTab(tabID, from: sourceID, view: view, to: targetID) }
+    }
+
+    /// Adds folders to a workspace as temporary ones, without showing them
+    func addFolders(_ urls: [URL], to workspaceID: UUID) {
+        updateWorkspace(workspaceID) { ws in
+            for url in urls {
+                var tab = FolderTab(path: url.standardizedFileURL.path)
+                tab.lastUsed = FolderTab.stamp(Date())
+                ws.tabs.append(tab)
+            }
+            ws.keepPinnedFirst()
+        }
     }
 
     func moveFavorites(from source: IndexSet, to destination: Int) {

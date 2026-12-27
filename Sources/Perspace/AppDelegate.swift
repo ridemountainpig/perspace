@@ -18,10 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Settings couldn't be read: the workspaces to carry the old setting over to aren't known, so keep it for a later launch.
         // (Checked first: reporting the problem clears loadFailed)
         if !Store.shared.loadFailed {
-            BrowserModel.migrateSharedShowHidden(to: Store.shared.state.workspaces.map(\.id))
+            BrowserModel.migrateSharedShowHidden(to: Store.shared.state.workspaces.map(\.id) + [LittlePerspaceController.workspaceID])
         }
         Store.shared.reportLoadProblemIfNeeded()
         Store.shared.startClosingStaleTabs()
+        FolderFollower.shared.start()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile
         let showOnboarding = Onboarding.shouldShowOnLaunch
         WindowCoordinator.shared.isPaused = showOnboarding
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         }
-        // ⌥Space (workspace), ⇧⌥Space (manager), ⌃⌥Space (picker); all configurable in Settings
+        // ⌥Space (workspace), ⇧⌥Space (manager), ⌃⌥Space (picker), ⌃⇧Space (Little Perspace); all configurable in Settings
         GlobalShortcut.registerAll()
         DockPreference.apply()
         // Sparkle: checks GitHub Releases once a day (only in a packaged, signed build; see Updater.swift)
@@ -196,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Paste"), #selector(NSText.paste(_:)), "v")
             add(m, L("Move Item Here"), #selector(W.sfPasteMove(_:)), "v", [.command, .option])
             add(m, L("Copy Pathname"), #selector(W.sfCopyPath(_:)), "c", [.command, .option])
+            add(m, L("Copy Current Folder Path"), #selector(W.sfCopyFolderPath(_:)), "c", [.command, .shift])
             add(m, L("Select All"), #selector(NSText.selectAll(_:)), "a")
             m.addItem(.separator())
             add(m, L("Search"), #selector(W.sfFind(_:)), "f")
@@ -217,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Show Hidden Files"), #selector(W.sfToggleHidden(_:)), ".", [.command, .shift])
         }
         menu(L("Go")) { m in
+            add(m, L("Command Palette…"), #selector(W.sfCommandPalette(_:)), "k")
+            m.addItem(.separator())
             add(m, L("Back"), #selector(W.sfGoBack(_:)), "[")
             add(m, L("Forward"), #selector(W.sfGoForward(_:)), "]")
             add(m, L("Enclosing Folder"), #selector(W.sfGoUp(_:)), "\u{F700}")

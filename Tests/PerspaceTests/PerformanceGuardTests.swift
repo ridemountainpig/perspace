@@ -125,3 +125,106 @@ final class SelectedTotalSizeTests: XCTestCase {
         XCTAssertNil(BrowserModel.totalSize([]) { $0.size })
     }
 }
+
+/// A model backed by its own Store and a temporary folder, for the behavior that keeps work off screen and off the main thread
+final class BackgroundWorkTests: XCTestCase {
+    private var dir: URL!
+    private var root: URL!
+    private var store: Store!
+    private var workspaceID: UUID!
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("sftests-\(UUID().uuidString)").standardizedFileURL
+        root = dir.appendingPathComponent("root")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data(count: 10).write(to: root.appendingPathComponent("a.txt"))
+        store = Store(stateDirectory: dir.appendingPathComponent("state"))
+        store.update { $0.defaultFolders = [] }
+        workspaceID = store.addWorkspace(named: "A").id
+        let tab = FolderTab(path: root.path)
+        store.updateWorkspace(workspaceID) { $0.tabs = [tab]; $0.activeTabID = tab.id }
+    }
+
+    override func tearDownWithError() throws {
+        let defaults = UserDefaults.standard
+        for name in ["viewMode", "iconSize", "sortKey", "sortAscending"] {
+            defaults.removeObject(forKey: "\(name).\(workspaceID.uuidString)")
+        }
+        store.saveNow()
+        store = nil
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func loadedModel() -> BrowserModel {
+        let model = BrowserModel(workspaceID: workspaceID, store: store)
+        waitForLoad(model)
+        return model
+    }
+
+    private func waitForLoad(_ model: BrowserModel) {
+        let loaded = expectation(description: "loaded")
+        model.reload { loaded.fulfill() }
+        wait(for: [loaded], timeout: 10)
+    }
+
+    private func pause(_ seconds: TimeInterval) {
+        let passed = expectation(description: "pause")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { passed.fulfill() }
+        wait(for: [passed], timeout: seconds + 10)
+    }
+
+    /// A window that isn't on screen doesn't follow its folder; shown again, it reads it once
+    func testSuspendedModelStopsWatchingAndCatchesUp() throws {
+        let model = loadedModel()
+        XCTAssertEqual(model.items.map(\.name), ["a.txt"])
+
+        model.setSuspended(true)
+        try Data(count: 10).write(to: root.appendingPathComponent("b.txt"))
+        pause(1.5)
+        XCTAssertEqual(model.items.map(\.name), ["a.txt"], "No refresh while off screen")
+
+        model.setSuspended(false)
+        waitForLoad(model)
+        XCTAssertEqual(Set(model.items.map(\.name)), ["a.txt", "b.txt"])
+    }
+
+    func testWatchesAgainAfterResuming() throws {
+        let model = loadedModel()
+        model.setSuspended(true)
+        model.setSuspended(false)
+        waitForLoad(model)
+        try Data(count: 10).write(to: root.appendingPathComponent("c.txt"))
+        pause(2)
+        XCTAssertEqual(Set(model.items.map(\.name)), ["a.txt", "c.txt"])
+    }
+
+    /// Every open pane hears about a tag change; one that doesn't list the file has nothing to read
+    func testTagChangeElsewhereIsIgnored() {
+        let model = loadedModel()
+        let elsewhere = URL(fileURLWithPath: "/tmp/sftests-elsewhere-\(UUID().uuidString)")
+        NotificationCenter.default.post(name: FileOperationCenter.tagsDidChange, object: [elsewhere])
+        XCTAssertNil(model.fileTags[elsewhere])
+    }
+
+    func testExistingDestinationsListsOnlyTakenNames() {
+        let incoming = [URL(fileURLWithPath: "/elsewhere/a.txt"), URL(fileURLWithPath: "/elsewhere/new.txt")]
+        XCTAssertEqual(FileOperationCenter.existingDestinations(for: incoming, in: root), [root.appendingPathComponent("a.txt").path])
+    }
+
+    /// Store remembers the workspace it worked out, but never past a change
+    func testWorkspaceLookupFollowsUpdates() {
+        XCTAssertEqual(store.workspace(workspaceID)?.name, "A")
+        store.updateWorkspace(workspaceID) { $0.name = "B" }
+        XCTAssertEqual(store.workspace(workspaceID)?.name, "B")
+        store.deleteWorkspace(workspaceID)
+        XCTAssertNil(store.workspace(workspaceID))
+    }
+
+    /// The scheduled save is written in the background; saveNow still leaves the latest settings on disk before it returns
+    func testSaveNowWritesLatestState() throws {
+        store.updateWorkspace(workspaceID) { $0.name = "Saved" }
+        store.saveNow()
+        let reloaded = Store(stateDirectory: dir.appendingPathComponent("state"))
+        XCTAssertEqual(reloaded.workspace(workspaceID)?.name, "Saved")
+    }
+}
