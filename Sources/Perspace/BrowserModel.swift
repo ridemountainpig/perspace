@@ -168,11 +168,13 @@ final class BrowserModel: ObservableObject {
             NotificationCenter.default.post(name: .sharedBrowserPrefsChanged, object: self)
         }
     }
+    /// Show hidden files (⇧⌘.), remembered per workspace: both panes and all of the workspace's windows follow it, other workspaces don't
     @Published var showHidden: Bool {
         didSet {
             guard showHidden != oldValue else { return }
-            defaults.set(showHidden, forKey: "showHidden")
+            defaults.set(showHidden, forKey: Self.showHiddenKey(workspaceID))
             reload()
+            refilterDeepSearch()
             NotificationCenter.default.post(name: .sharedBrowserPrefsChanged, object: self)
         }
     }
@@ -217,7 +219,7 @@ final class BrowserModel: ObservableObject {
         iconSize = savedIcon >= 32 ? savedIcon : 64
         sortKey = SortKey(rawValue: saved("sortKey") as? String ?? "") ?? .name
         sortAscending = saved("sortAscending") as? Bool ?? true
-        showHidden = d.bool(forKey: "showHidden")
+        showHidden = d.bool(forKey: Self.showHiddenKey(workspaceID))
         foldersFirst = d.object(forKey: "foldersFirst") as? Bool ?? true
         // Only forward changes relevant to this window (this workspace itself, and workspace order, which affects the accent color).
         // Other workspaces saving selection state and the like shouldn't redraw this whole window.
@@ -236,7 +238,7 @@ final class BrowserModel: ObservableObject {
         sharedPrefsObserver = NotificationCenter.default.addObserver(forName: .sharedBrowserPrefsChanged, object: nil, queue: .main) { [weak self] note in
             guard let self, let source = note.object as? BrowserModel, source !== self else { return }
             self.foldersFirst = source.foldersFirst
-            self.showHidden = source.showHidden
+            if source.workspaceID == self.workspaceID { self.showHidden = source.showHidden }
             self.showStatusBar = source.showStatusBar
         }
         // The folder shown was renamed or moved and its tab now points at the new place: show it from there
@@ -330,6 +332,19 @@ final class BrowserModel: ObservableObject {
                 if next != self.fileTags { self.fileTags = next }
             }
         }
+    }
+
+    private static func showHiddenKey(_ workspaceID: UUID) -> String { "showHidden.\(workspaceID.uuidString)" }
+
+    /// Hidden files used to be one setting shared by every workspace. If it was on, the workspaces there are now keep showing them;
+    /// after that each has its own setting, and new workspaces start with hidden files off. Call at launch, before any window opens.
+    static func migrateSharedShowHidden(to workspaceIDs: [UUID], defaults: UserDefaults = .standard) {
+        if defaults.bool(forKey: "showHidden") {
+            for id in workspaceIDs where defaults.object(forKey: showHiddenKey(id)) == nil {
+                defaults.set(true, forKey: showHiddenKey(id))
+            }
+        }
+        defaults.removeObject(forKey: "showHidden")
     }
 
     /// Tags were changed on these files (possibly from another window): reread the ones this pane shows.
@@ -968,6 +983,13 @@ final class BrowserModel: ObservableObject {
                 self.setDisplayItems(Self.sorted(items, by: self.sortKey, ascending: self.sortAscending, foldersFirst: self.foldersFirst, sizes: self.folderSizes))
             }
         }
+    }
+
+    /// Show Hidden Files changed: Spotlight's results are the same, only which of them are listed differs, so there's no need to search again.
+    /// A search that hasn't started yet picks up the new setting by itself.
+    private func refilterDeepSearch() {
+        guard isDeepSearch, let query else { return }
+        collectResults(finished: !query.isGathering && pendingQuery == nil)
     }
 
     /// Whether the results were truncated

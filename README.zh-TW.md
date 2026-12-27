@@ -91,6 +91,7 @@ open /Applications/Perspace.app
 | 指令面板：前往任何資料夾、工作區或檔案，或執行指令 | <kbd>⌘</kbd> <kbd>K</kbd> |
 | 搜尋這個資料夾（包含子資料夾） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | 顯示或隱藏側邊欄 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
+| 在這個工作區顯示隱藏檔案 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> |
 | 還原／重做檔案動作 | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
 | 用 AirDrop 傳送選取的項目 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 

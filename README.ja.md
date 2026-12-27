@@ -91,6 +91,7 @@ open /Applications/Perspace.app
 | コマンドパレット：フォルダ、ワークスペース、ファイルへ移動、またはコマンドを実行 | <kbd>⌘</kbd> <kbd>K</kbd> |
 | このフォルダを検索（サブフォルダも含む） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | サイドバーの表示／非表示 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
+| このワークスペースで隠しファイルを表示 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> |
 | ファイル操作の取り消し／やり直し | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
 | 選択した項目を AirDrop で送信 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 

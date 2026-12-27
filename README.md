@@ -91,6 +91,7 @@ The first four work from any app and can be changed under **Keyboard Shortcuts**
 | Command palette: go to any folder, workspace or file, or run a command | <kbd>⌘</kbd> <kbd>K</kbd> |
 | Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
+| Show hidden files in this workspace | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>.</kbd> |
 | Undo / Redo file actions | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
 | AirDrop the selection | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 
