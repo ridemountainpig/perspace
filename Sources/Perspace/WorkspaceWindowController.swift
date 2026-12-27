@@ -762,6 +762,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc(copy:) func sfCopy(_ sender: Any?) { content.copySelection() }
     @objc(paste:) func sfPaste(_ sender: Any?) { content.pasteFiles() }
 
+    /// ⌘K
+    @objc func sfCommandPalette(_ sender: Any?) { CommandPalette.shared.toggle(for: self) }
+
     // Workspace folders
     @objc func sfNextFolder(_ sender: Any?) { model.selectAdjacentTab(1) }
     @objc func sfPreviousFolder(_ sender: Any?) { model.selectAdjacentTab(-1) }
