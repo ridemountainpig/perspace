@@ -701,7 +701,9 @@ final class FileContentViewController: NSViewController {
     }
 
     private func indexes(of urls: Set<URL>) -> IndexSet {
-        IndexSet(urls.compactMap { rowIndex[$0] })
+        // In order: an index set built from rows in the Set's arbitrary order keeps splitting and merging its ranges
+        // (noticeable with 20,000 selected); in order, each row just extends the last range
+        IndexSet(urls.compactMap { rowIndex[$0] }.sorted())
     }
 
     private func applySelectionFromModel(scroll: Bool) {
@@ -1046,6 +1048,8 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !applyingSelection else { return }
         model.selection = Set(tableView.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0].url : nil })
+        // The table already shows this selection: the refresh that follows needn't map it back to rows and compare
+        shownSelectionVersion = model.selectionVersion
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
@@ -1092,6 +1096,8 @@ extension FileContentViewController: NSCollectionViewDataSource, NSCollectionVie
         model.selection = Set(collectionView.selectionIndexPaths.compactMap {
             rows.indices.contains($0.item) ? rows[$0.item].url : nil
         })
+        // The grid already shows this selection (see tableViewSelectionDidChange)
+        shownSelectionVersion = model.selectionVersion
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
