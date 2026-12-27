@@ -78,6 +78,16 @@ final class LittlePerspaceTests: XCTestCase {
         XCTAssertEqual(model.tabs.count, 1)
     }
 
+    /// ⌘L, as in the workspace windows
+    func testCommandLEditsThePath() throws {
+        let controller = LittlePerspaceController(startingAt: dir.path)
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: "l", charactersIgnoringModifiers: "l", isARepeat: false, keyCode: 37))
+        XCTAssertEqual(controller.window?.performKeyEquivalent(with: event), true)
+        XCTAssertTrue(controller.model.isEditingPath)
+    }
+
     func testDefaultShortcutsDiffer() {
         let combos = GlobalShortcut.all.map(\.defaultCombo.display)
         XCTAssertEqual(Set(combos).count, combos.count)

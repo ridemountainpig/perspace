@@ -110,7 +110,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
 
         chrome.little = LittlePerspaceActions(
             close: { [weak self] in self?.window?.performClose(nil) },
-            goToFolder: { [weak self] in self?.content.goToFolderPrompt() },
+            goToFolder: { [weak self] in self?.content.beginPathEditing() },
             addToWorkspace: { [weak self] in self?.addToWorkspaceHere($0) })
         chrome.showActionMenu = { [weak self] in self?.showActionMenu() }
         chrome.focusFiles = { [weak self] in self?.content.focusFileView() }
@@ -220,7 +220,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfGoBack(_ sender: Any?) { model.goBack() }
     @objc func sfGoForward(_ sender: Any?) { model.goForward() }
     @objc func sfGoUp(_ sender: Any?) { model.goUp() }
-    @objc func sfGoToFolder(_ sender: Any?) { content.goToFolderPrompt() }
+    @objc func sfGoToFolder(_ sender: Any?) { content.beginPathEditing() }
     @objc func sfGoHome(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: NSHomeDirectory())) }
     @objc func sfGoApplications(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: "/Applications")) }
     @objc func sfGoUtilities(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: "/Applications/Utilities")) }
@@ -249,6 +249,9 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfOpenInFinder(_ sender: Any?) { model.openCurrentInFinder() }
     @objc func sfOpenInTerminal(_ sender: Any?) { model.openInTerminal() }
     @objc func sfCopyPath(_ sender: Any?) { content.copySelectionPaths() }
+    @objc func sfCopyFolderPath(_ sender: Any?) {
+        if let url = model.currentURL { model.copyPaths([url]) }
+    }
     @objc func sfPasteMove(_ sender: Any?) { content.pasteFiles(move: true) }
     @objc(copy:) func sfCopy(_ sender: Any?) { content.copySelection() }
     @objc(paste:) func sfPaste(_ sender: Any?) { content.pasteFiles() }
@@ -265,7 +268,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        // While renaming, these keys belong to the text field (see WorkspaceWindowController)
+        // While renaming or typing a path, these keys belong to the text field (see WorkspaceWindowController)
         if window?.firstResponder is NSText {
             switch item.action {
             case #selector(sfTrash(_:)), #selector(sfGoUp(_:)), #selector(sfOpenSelection(_:)): return false
@@ -285,7 +288,9 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         case #selector(sfExtract(_:)):
             let urls = content.targetURLs()
             return !urls.isEmpty && urls.allSatisfy(FileOperationCenter.isArchive)
-        case #selector(sfPaste(_:)), #selector(sfPasteMove(_:)): return content.canPaste
+        case #selector(sfPasteMove(_:)): return content.canPaste
+        // ⌘V also goes to a path copied as text
+        case #selector(sfPaste(_:)): return content.canPaste || PathInput.pastedPathText() != nil
         case #selector(sfIconMode(_:)):
             item.state = model.viewMode == .icons ? .on : .off
             return true
@@ -337,7 +342,7 @@ final class LittlePerspacePanel: NSPanel {
     /// The standard close button is hidden, so close directly instead of clicking it
     override func performClose(_ sender: Any?) { close() }
 
-    /// Esc closes the window, except while renaming or with a dialog open. Handled here because the file list keeps Esc to itself.
+    /// Esc closes the window, except while renaming, typing a path or with a dialog open. Handled here because the file list keeps Esc to itself.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.keyCode == 53, attachedSheet == nil, !(firstResponder is NSText),
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
@@ -347,6 +352,17 @@ final class LittlePerspacePanel: NSPanel {
             return
         }
         super.sendEvent(event)
+    }
+
+    /// ⌘L edits the path, as in the workspace windows (see WorkspaceWindow)
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           event.charactersIgnoringModifiers?.lowercased() == "l",
+           let controller = windowController as? LittlePerspaceController {
+            controller.sfGoToFolder(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 
