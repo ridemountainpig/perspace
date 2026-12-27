@@ -294,9 +294,12 @@ final class PaletteFileSearch {
 
     deinit { stop() }
 
+    /// Spotlight refuses to start a query with quotes in the name; backslashes are kept out too, being its escape character
+    private static let unsupported = CharacterSet(charactersIn: "\"'\\")
+
     /// One letter matches nearly everything; one Chinese or Japanese character is already a word
     static func isWorthSearching(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let trimmed = text.trimmingCharacters(in: .whitespaces.union(unsupported))
         return trimmed.count > 1 || trimmed.unicodeScalars.contains { $0.value >= 0x2E80 }
     }
 
@@ -337,12 +340,15 @@ final class PaletteFileSearch {
         return false
     }
 
-    /// The name contains every typed word
+    /// The name contains every typed word. Quotes and backslashes match anything here: the palette then lists only the names
+    /// that really have them.
     static func predicate(for text: String) -> NSPredicate {
-        let words = text.split(whereSeparator: \.isWhitespace).map { word in
-            let escaped = word.replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
-            return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
+        let words = text.split(whereSeparator: \.isWhitespace).compactMap { word -> NSPredicate? in
+            let parts = word.components(separatedBy: unsupported).filter { !$0.isEmpty }.map {
+                $0.replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
+            }
+            guard !parts.isEmpty else { return nil }
+            return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(parts.joined(separator: "*"))*")
         }
         // Spotlight doesn't take a compound predicate with a single part
         return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)

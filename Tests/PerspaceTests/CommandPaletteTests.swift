@@ -167,9 +167,17 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertFalse(matches("report v2.pdf"))
     }
 
+    func testFilePredicateMatchesNamesWithQuotes() {
+        let predicate = PaletteFileSearch.predicate(for: "ann's \"draft\"")
+        XCTAssertTrue(predicate.evaluate(with: [NSMetadataItemFSNameKey: "Ann's \"Draft\" 2.pdf"]))
+        XCTAssertFalse(predicate.evaluate(with: [NSMetadataItemFSNameKey: "Ann's notes.pdf"]))
+        XCTAssertFalse(PaletteFileSearch.isWorthSearching("\"\""))
+        XCTAssertFalse(PaletteFileSearch.isWorthSearching("' \""))
+    }
+
     /// Spotlight raises an exception for a query it can't take, which would quit the app: run real ones
     func testSpotlightTakesTheQueries() {
-        for text in ["do", "do pa", "a*b?", "it's \"x\""] {
+        for text in ["do", "do pa", "a*b?", "it's", "\"x\" y", "a\\b", "say \""] {
             let search = PaletteFileSearch()
             let done = expectation(description: text)
             done.assertForOverFulfill = false
