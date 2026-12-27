@@ -833,11 +833,21 @@ final class FileContentViewController: NSViewController {
         if !urls.isEmpty { model.copyFiles(urls) }
     }
 
-    /// ⌘V copies here; ⌥⌘V moves here (same as Finder)
+    /// ⌘V copies here; ⌥⌘V moves here (same as Finder).
+    /// If the clipboard holds a path as text instead of copied files, ⌘V goes there (a file: its folder, with the file selected).
     func pasteFiles(move: Bool = false) {
-        guard let dir = model.currentURL else { return }
         let urls = BrowserModel.fileURLs(on: .general)
-        if !urls.isEmpty { model.transfer(urls, into: dir, copy: !move) }
+        if !urls.isEmpty {
+            guard let dir = model.currentURL else { return }
+            model.transfer(urls, into: dir, copy: !move)
+        } else if !move, let text = PathInput.pastedPathText() {
+            if !model.goTo(path: text) { NSSound.beep() }
+        }
+    }
+
+    /// Turns the path bar into a text field (⇧⌘G, ⌘L, or a click on the current folder in the path bar)
+    func beginPathEditing() {
+        model.isEditingPath = true
     }
 
     func showInfo() {
@@ -893,18 +903,6 @@ final class FileContentViewController: NSViewController {
         model.navigate(to: url.deletingLastPathComponent()) { [weak self] in
             guard let self else { return }
             self.model.selection = Set(self.model.items.filter { $0.url.standardizedFileURL == file }.map(\.url))
-        }
-    }
-
-    func goToFolderPrompt() {
-        guard let window = view.window else { return }
-        let initial = (model.currentURL?.path ?? NSHomeDirectory()) as NSString
-        Prompt.textSheet(on: window, title: L("Go to Folder"), initial: initial.abbreviatingWithTildeInPath, ok: L("Go")) { [weak self] path in
-            guard let self else { return }
-            if !self.model.goTo(path: path) {
-                Prompt.info(L("Couldn't find “%@”", path))
-            }
-            self.focusFileView()
         }
     }
 
@@ -1163,7 +1161,22 @@ extension FileContentViewController: NSMenuDelegate {
             let paste = item(L("Paste Item"), #selector(menuPaste), symbol: "doc.on.clipboard")
             paste.isEnabled = canPaste
             menu.addItem(paste)
+            // Existence isn't checked here (a slow volume would hold up the menu); going there beeps if it's gone
+            if model.activeTab != nil, let text = PathInput.pastedPathText(), let path = PathInput.parse(text) {
+                // The plain last component, not the localized display name: looking that up can block on a slow volume too
+                let name = (path as NSString).lastPathComponent
+                let title = L("Go to “%@”", name.isEmpty ? "/" : name)
+                let go = NSMenuItem(title: title, action: #selector(menuGoToPastedPath), keyEquivalent: "")
+                go.target = self
+                go.representedObject = text
+                go.image = NSImage(systemSymbolName: "arrow.right.circle", accessibilityDescription: nil)
+                go.toolTip = (path as NSString).abbreviatingWithTildeInPath
+                menu.addItem(go)
+            }
             menu.addItem(.separator())
+            if let current = model.currentURL {
+                menu.addItem(item(L("Copy Path"), #selector(menuCopyPath), symbol: "link", [current]))
+            }
             menu.addItem(item(L("Open in Finder"), #selector(menuOpenInFinder), symbol: "macwindow"))
             menu.addItem(item(L("Open in Terminal"), #selector(menuOpenInTerminal), symbol: "terminal"))
             menu.addItem(.separator())
@@ -1297,6 +1310,9 @@ extension FileContentViewController: NSMenuDelegate {
     @objc private func menuShowEnclosing(_ sender: Any?) { if let url = urls(sender).first { showEnclosingFolder(url) } }
     @objc private func menuNoop(_ sender: Any?) {}
     @objc private func menuPaste(_ sender: Any?) { pasteFiles() }
+    @objc private func menuGoToPastedPath(_ sender: Any?) {
+        if let text = (sender as? NSMenuItem)?.representedObject as? String, !model.goTo(path: text) { NSSound.beep() }
+    }
     @objc private func menuOpenInFinder(_ sender: Any?) { model.openCurrentInFinder() }
     @objc private func menuOpenInTerminal(_ sender: Any?) { model.openInTerminal(urls(sender).first) }
     @objc private func menuIconMode(_ sender: Any?) { model.viewMode = .icons }
@@ -1416,10 +1432,23 @@ struct ContentHeader: View {
             }
             ChromeIconButton(symbol: "chevron.left", help: L("Back (⌘[)"), enabled: model.canGoBack) { model.goBack() }
             ChromeIconButton(symbol: "chevron.right", help: L("Forward (⌘])"), enabled: model.canGoForward) { model.goForward() }
-            Breadcrumb(model: model)
-                .padding(.leading, 4)
-                .layoutPriority(1)
-            WindowDragArea().frame(minWidth: 12, maxWidth: .infinity)
+            if model.isEditingPath {
+                PathField(model: model) { chrome.focusFiles() }
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Breadcrumb(model: model)
+                    .padding(.leading, 4)
+                    .layoutPriority(1)
+            }
+            if let notice = model.copiedNotice {
+                CopiedNotice(text: notice)
+                    .padding(.leading, 6)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if !model.isEditingPath {
+                WindowDragArea().frame(minWidth: 12, maxWidth: .infinity)
+            }
             if !model.filter.isEmpty {
                 FilterChip(text: model.filter) { model.filter = "" }
             }
@@ -1438,6 +1467,7 @@ struct ContentHeader: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.height)
+        .animation(.easeOut(duration: 0.18), value: model.copiedNotice)
         // Part of this bar sits under the transparent title bar; don't let the safe area push it down
         .ignoresSafeArea()
     }
@@ -1485,9 +1515,17 @@ struct Breadcrumb: View {
                         .foregroundStyle(.tertiary)
                 }
                 let isLast = index == parts.count - 1
-                Crumb(title: FolderPicker.displayName(url.path),
-                      isLast: isLast, help: url.path, truncates: truncateLast && isLast) {
-                    model.navigate(to: url)
+                // Clicking the current folder turns the bar into a text field to type or paste a path
+                Crumb(title: FolderPicker.displayName(url.path), isLast: isLast,
+                      help: isLast ? url.path + "\n" + L("Click to type a path (⌘L)") : url.path,
+                      truncates: truncateLast && isLast) {
+                    if isLast { model.isEditingPath = true } else { model.navigate(to: url) }
+                }
+                .contextMenu {
+                    Button(L("Copy Path")) { model.copyPaths([url]) }
+                    if isLast {
+                        Button(L("Edit Path")) { model.isEditingPath = true }
+                    }
                 }
             }
         }
