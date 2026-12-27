@@ -294,16 +294,19 @@ final class PaletteFileSearch {
 
     deinit { stop() }
 
+    /// Spotlight refuses to start a query with quotes in the name; backslashes are kept out too, being its escape character
+    private static let unsupported = CharacterSet(charactersIn: "\"'\\")
+
     /// One letter matches nearly everything; one Chinese or Japanese character is already a word
     static func isWorthSearching(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let trimmed = text.trimmingCharacters(in: .whitespaces.union(unsupported))
         return trimmed.count > 1 || trimmed.unicodeScalars.contains { $0.value >= 0x2E80 }
     }
 
     /// Waits a moment, so it isn't started again on every keystroke
     func search(_ text: String, in roots: [String]) {
         stop()
-        let work = DispatchWorkItem { [weak self] in self?.start(text, in: roots) }
+        let work = DispatchWorkItem { [weak self] in _ = self?.start(text, in: roots) }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
@@ -317,7 +320,9 @@ final class PaletteFileSearch {
         query = nil
     }
 
-    private func start(_ text: String, in roots: [String]) {
+    /// Returns whether Spotlight took the query
+    @discardableResult
+    func start(_ text: String, in roots: [String]) -> Bool {
         let q = NSMetadataQuery()
         q.searchScopes = roots.map { URL(fileURLWithPath: $0, isDirectory: true) }
         q.predicate = Self.predicate(for: text)
@@ -329,18 +334,21 @@ final class PaletteFileSearch {
             })
         }
         query = q
-        if !q.start() {
-            stop()
-            onResults([], true)
-        }
+        if q.start() { return true }
+        stop()
+        onResults([], true)
+        return false
     }
 
-    /// The name contains every typed word
+    /// The name contains every typed word. Quotes and backslashes match anything here: the palette then lists only the names
+    /// that really have them.
     static func predicate(for text: String) -> NSPredicate {
-        let words = text.split(whereSeparator: \.isWhitespace).map { word in
-            let escaped = word.replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
-            return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
+        let words = text.split(whereSeparator: \.isWhitespace).compactMap { word -> NSPredicate? in
+            let parts = word.components(separatedBy: unsupported).filter { !$0.isEmpty }.map {
+                $0.replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
+            }
+            guard !parts.isEmpty else { return nil }
+            return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(parts.joined(separator: "*"))*")
         }
         // Spotlight doesn't take a compound predicate with a single part
         return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
