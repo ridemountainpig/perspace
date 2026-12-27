@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusMenu = StatusMenuController()
         Store.shared.reportLoadProblemIfNeeded()
         Store.shared.startClosingStaleTabs()
+        FolderFollower.shared.start()
         // First run: show the welcome tour first, pausing auto-opening workspaces and the picker meanwhile
         let showOnboarding = Onboarding.shouldShowOnLaunch
         WindowCoordinator.shared.isPaused = showOnboarding
@@ -191,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Paste"), #selector(NSText.paste(_:)), "v")
             add(m, L("Move Item Here"), #selector(W.sfPasteMove(_:)), "v", [.command, .option])
             add(m, L("Copy Pathname"), #selector(W.sfCopyPath(_:)), "c", [.command, .option])
+            add(m, L("Copy Current Folder Path"), #selector(W.sfCopyFolderPath(_:)), "c", [.command, .shift])
             add(m, L("Select All"), #selector(NSText.selectAll(_:)), "a")
             m.addItem(.separator())
             add(m, L("Search"), #selector(W.sfFind(_:)), "f")

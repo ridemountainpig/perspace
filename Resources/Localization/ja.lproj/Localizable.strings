@@ -77,8 +77,6 @@
 "No results for “%2$@” in “%1$@” and its subfolders" = "「%@」とそのサブフォルダに「%@」は見つかりませんでした";
 "This folder is empty" = "このフォルダは空です";
 "No items match “%@”" = "「%@」に一致する項目はありません";
-"Go to Folder" = "フォルダへ移動";
-"Couldn't find “%@”" = "「%@」が見つかりません";
 "untitled folder" = "名称未設定フォルダ";
 "Calculating…" = "計算中…";
 "(This Folder)" = "（この階層）";
@@ -227,7 +225,6 @@
 "Add selected folder (or current folder) to the workspace" = "選択したフォルダ（または現在のフォルダ）をワークスペースに追加";
 "Browsing (same as Finder)" = "ブラウズ（Finderと同じ）";
 "Back/Forward" = "戻る／進む";
-"Go to folder (accepts paths starting with ~/)" = "フォルダへ移動（~/で始まるパスも入力可能）";
 "Documents/Desktop/Home" = "書類／デスクトップ／ホーム";
 "Applications/Utilities" = "アプリケーション／ユーティリティ";
 "Search this folder (Esc to clear, Return to jump to results)" = "このフォルダを検索（Escでクリア、Returnで結果へ移動）";
@@ -513,3 +510,11 @@
 "Automatically Download and Install Updates" = "アップデートを自動的にダウンロードしてインストール";
 "Check for Updates" = "アップデートを確認";
 "Check Now" = "今すぐ確認";
+
+"Copy Current Folder Path" = "現在のフォルダのパスをコピー";
+"%ld Paths Copied" = "%ld 個のパスをコピーしました";
+"Click to type a path (⌘L)" = "クリックしてパスを入力（⌘L）";
+"Edit Path" = "パスを編集";
+"Type a path in the path bar (Tab to autocomplete)" = "パスバーにパスを入力（Tab で補完）";
+"Paste a copied path to go there (a file opens with it selected)" = "コピーしたパスをペーストして移動（ファイルなら選択した状態で開く）";
+"Path" = "パス";
