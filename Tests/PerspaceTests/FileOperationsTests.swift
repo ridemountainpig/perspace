@@ -204,6 +204,17 @@ final class FileOperationTests: XCTestCase {
         XCTAssertThrowsError(try center.createFolder(folder), "Fails if it already exists instead of overwriting")
     }
 
+    func testCreateFile() throws {
+        let file = dst.appendingPathComponent("new.txt")
+        try center.createFile(file)
+        XCTAssertEqual(try Data(contentsOf: file).count, 0)
+        XCTAssertTrue(center.undoManager.canUndo)
+
+        let existing = src.appendingPathComponent("a.txt")
+        XCTAssertThrowsError(try center.createFile(existing), "Fails if it already exists instead of overwriting")
+        XCTAssertEqual(text(existing), "hello")
+    }
+
     func testCompressAndExtract() throws {
         let zipped = expectation(description: "compress")
         var archive: URL?
