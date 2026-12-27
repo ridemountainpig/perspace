@@ -536,3 +536,8 @@
 "Type a path in the path bar (Tab to autocomplete)" = "在路徑列輸入路徑（按 Tab 自動完成）";
 "Paste a copied path to go there (a file opens with it selected)" = "貼上拷貝的路徑直接前往（檔案會打開所在資料夾並選取）";
 "Path" = "路徑";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "用選取的項目新增資料夾";
+"New Folder With Items" = "含有項目的新資料夾";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "用選取的項目新增資料夾（⌘Z 一次就放回原位）";

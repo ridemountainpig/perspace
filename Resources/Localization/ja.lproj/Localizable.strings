@@ -535,3 +535,8 @@
 "Type a path in the path bar (Tab to autocomplete)" = "パスバーにパスを入力（Tab で補完）";
 "Paste a copied path to go there (a file opens with it selected)" = "コピーしたパスをペーストして移動（ファイルなら選択した状態で開く）";
 "Path" = "パス";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "選択項目から新規フォルダ";
+"New Folder With Items" = "項目を含む新規フォルダ";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "選択項目を入れた新規フォルダ（⌘Z 1回で元に戻す）";

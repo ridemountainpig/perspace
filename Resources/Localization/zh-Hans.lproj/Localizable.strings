@@ -535,3 +535,8 @@
 "Type a path in the path bar (Tab to autocomplete)" = "在路径栏输入路径（按 Tab 自动补全）";
 "Paste a copied path to go there (a file opens with it selected)" = "粘贴拷贝的路径直接前往（文件会打开所在文件夹并选中）";
 "Path" = "路径";
+
+/* New Folder with Selection */
+"New Folder with Selection" = "用所选项目新建文件夹";
+"New Folder With Items" = "包含项目的新建文件夹";
+"New folder with the selected items in it (one ⌘Z puts them back)" = "用所选项目新建文件夹（⌘Z 一次即可放回原处）";
