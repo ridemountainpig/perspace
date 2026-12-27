@@ -174,7 +174,7 @@ final class CommandPaletteTests: XCTestCase {
             let done = expectation(description: text)
             done.assertForOverFulfill = false
             search.onResults = { _, finished in if finished { done.fulfill() } }
-            search.search(text, in: [NSTemporaryDirectory()])
+            XCTAssertTrue(search.start(text, in: [NSTemporaryDirectory()]), text)
             // Where Spotlight is off it may never finish; being accepted is what matters
             _ = XCTWaiter.wait(for: [done], timeout: 2)
             search.stop()

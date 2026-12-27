@@ -303,7 +303,7 @@ final class PaletteFileSearch {
     /// Waits a moment, so it isn't started again on every keystroke
     func search(_ text: String, in roots: [String]) {
         stop()
-        let work = DispatchWorkItem { [weak self] in self?.start(text, in: roots) }
+        let work = DispatchWorkItem { [weak self] in _ = self?.start(text, in: roots) }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
@@ -317,7 +317,9 @@ final class PaletteFileSearch {
         query = nil
     }
 
-    private func start(_ text: String, in roots: [String]) {
+    /// Returns whether Spotlight took the query
+    @discardableResult
+    func start(_ text: String, in roots: [String]) -> Bool {
         let q = NSMetadataQuery()
         q.searchScopes = roots.map { URL(fileURLWithPath: $0, isDirectory: true) }
         q.predicate = Self.predicate(for: text)
@@ -329,10 +331,10 @@ final class PaletteFileSearch {
             })
         }
         query = q
-        if !q.start() {
-            stop()
-            onResults([], true)
-        }
+        if q.start() { return true }
+        stop()
+        onResults([], true)
+        return false
     }
 
     /// The name contains every typed word

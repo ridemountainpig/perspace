@@ -75,7 +75,10 @@ final class CommandPalette: NSObject, NSWindowDelegate {
                     }
                     if WindowCoordinator.shared.goTo(workspaceID, selecting: tabID) { return }
                 }
-                Self.open(URL(fileURLWithPath: path, isDirectory: true), newTab: true, in: controller)
+                // Not through open: the tab may be browsing inside a package, which that shows as a file in its folder
+                guard FileManager.default.fileExists(atPath: path) else { NSSound.beep(); return }
+                controller.model.addTabs([URL(fileURLWithPath: path, isDirectory: true)])
+                controller.content.focusFileView()
             case .workspace(let id):
                 if alternate { WindowCoordinator.shared.useWorkspaceHere(id) } else { WindowCoordinator.shared.goTo(id) }
             case .command(let menuItem):
