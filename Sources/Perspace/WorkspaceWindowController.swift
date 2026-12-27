@@ -910,6 +910,30 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
 
 // MARK: - Window skeleton
 
+/// NSWindow's built-in undo:/redo: and Edit-menu validation ignore a Swift override of `undoManager`.
+/// File windows therefore looked at AppKit's empty window undo manager, so Edit > Undo stayed disabled
+/// and ⌘Z did nothing after paste, rename, or trash, even though FileOperationCenter had a step waiting.
+/// While a text field has focus, use that field's own undo manager so typing undo stays separate.
+extension NSWindow {
+    var focusedUndoManager: UndoManager? {
+        (firstResponder as? NSText)?.undoManager ?? undoManager
+    }
+
+    /// Titles and enables Undo and Redo; nil for any other menu item
+    func validateUndoItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case Selector(("undo:")):
+            item.title = focusedUndoManager?.undoMenuItemTitle ?? L("Undo")
+            return focusedUndoManager?.canUndo ?? false
+        case Selector(("redo:")):
+            item.title = focusedUndoManager?.redoMenuItemTitle ?? L("Redo")
+            return focusedUndoManager?.canRedo ?? false
+        default:
+            return nil
+        }
+    }
+}
+
 /// All workspace windows share one undo manager; ⌘Z undoes "the last file operation" (same as Finder).
 /// While editing text (inline rename, search field), the window's own undo manager is used instead, so typing undo doesn't mix with file operations.
 final class WorkspaceWindow: NSWindow {
@@ -917,6 +941,13 @@ final class WorkspaceWindow: NSWindow {
 
     override var undoManager: UndoManager? {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
+    }
+
+    @objc func undo(_ sender: Any?) { focusedUndoManager?.undo() }
+    @objc func redo(_ sender: Any?) { focusedUndoManager?.redo() }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        validateUndoItem(item) ?? super.validateMenuItem(item)
     }
 
     /// ⌃Tab / ⌃⇧Tab switch folders. Handled here by key code instead of relying on the menu's key equivalent:

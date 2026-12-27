@@ -339,6 +339,13 @@ final class LittlePerspacePanel: NSPanel {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
+    @objc func undo(_ sender: Any?) { focusedUndoManager?.undo() }
+    @objc func redo(_ sender: Any?) { focusedUndoManager?.redo() }
+
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        validateUndoItem(item) ?? super.validateMenuItem(item)
+    }
+
     /// The standard close button is hidden, so close directly instead of clicking it
     override func performClose(_ sender: Any?) { close() }
 
