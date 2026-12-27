@@ -277,6 +277,21 @@ final class WindowCoordinator: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
+    /// Shows the current desktop's workspace and opens these folders in it (from Little Perspace). Returns false when there is none here.
+    func openInWorkspaceHere(_ urls: [URL]) -> Bool {
+        let snapshot = SpaceReader.snapshot()
+        let space = snapshot.flatMap { $0.current.isFullscreen ? nil : $0.current }
+        var target = slotsOnActiveSpace(snapshot).first
+        if target == nil, let snapshot, let space {
+            target = Store.shared.resolveBinding(for: space, in: snapshot).map(slot(for:))
+        }
+        guard let target else { return false }
+        openHere(target, space: space)
+        guard let controller = controllers[target] else { return false }
+        controller.model.addTabs(urls)
+        return true
+    }
+
     /// "Show workspace picker" hotkey: open the desktop picker on the current desktop (even if bound, skipped, or set to "no workspace"); press again to close.
     func togglePickerForActiveSpace() {
         guard !isPaused else { return }

@@ -45,6 +45,8 @@ final class ChromeState: ObservableObject {
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
     var share: (NSView) -> Void = { _ in }
+    /// Set only in the Little Perspace window, which has no sidebar and belongs to no workspace
+    var little: LittlePerspaceActions?
 
     init(theme: WorkspaceTheme) {
         self.theme = theme
