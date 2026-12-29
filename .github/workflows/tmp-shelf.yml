@@ -124,16 +124,10 @@ jobs:
           D=~/Downloads
           up() { touch /tmp/undo-probe; sleep 1; }
           key 49 "$LITTLE"; win; press "1 opened"
-          key 45 "using {command down, shift down}"; sleep 1; key 36; ls $D; now "2 new folder"; up
-          key 6 "using {command down}"; sleep 2; ls $D; now "3 cmd-z new folder"; up
-          /tmp/mouse drag $((X+80)) $(row 1) $((X+80)) $(row 0) 1; sleep 2; ls $D $D/invoices; now "4 list drag"; up
-          key 6 "using {command down}"; sleep 2; ls $D; now "5 cmd-z"; up
-          touch /tmp/undo-send; sleep 2; ls $D; now "6 sendAction"; up
-          touch /tmp/undo-direct; sleep 2; ls $D; now "7 direct"; up
-          /tmp/mouse drag $((X+80)) $(row 1) $((X-60)) $((Y+250)) 1; sleep 2; snap 01-dropped-textedit; press "17 dropped outside: goes to TextEdit"
+          /tmp/mouse drag $((X+80)) $(row 1) $((X+W+60)) $((Y+250)) 1; sleep 3; ls ~/Desktop; snap 01-dropped-desktop; press "17 dropped outside"
           /tmp/mouse click $((X+W/2)) $(row 7); sleep 1; press "18 click brings it back"
-          /tmp/mouse drag $((X+80)) $(row 1) $((X-60)) $((Y+250)) 1; sleep 2; key 49 "$LITTLE"; press "19 hotkey brings it back"; snap 02-hotkey
-          key 53; sleep 1; now "20 esc closes"
+          /tmp/mouse drag $((X+80)) $(row 1) $((X+W+60)) $((Y+150)) 1; sleep 3; key 49 "$LITTLE"; press "19 hotkey brings it back"; snap 02-hotkey
+          key 49 "$LITTLE"; now "20 hotkey closes"
           cp /tmp/live/log.txt /tmp/live/log2.txt; : > /tmp/live/log.txt
           cat /tmp/live/log2.txt >> /tmp/live/log.txt
           grep PROBE /tmp/live/log.txt
