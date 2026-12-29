@@ -17,17 +17,22 @@ jobs:
           s+="""
           enum KeyProbe {
               static var started = false
+              static func desc(_ w: NSWindow?) -> String { w.map { "\\(type(of: $0)) key=\\($0.isKeyWindow) fr=\\($0.firstResponder.map { String(describing: type(of: $0)) } ?? "nil")" } ?? "none" }
               static func start(_ w: NSWindow) {
                   guard !started else { return }; started = true
                   for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
                       NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { NSLog("PROBE %@ %@", $0.name.rawValue, String(describing: type(of: $0.object!))) }
                   }
-                  NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) { e in NSLog("PROBE event %ld key=%d", Int(e.type.rawValue), w.isKeyWindow ? 1 : 0); return e }
-                  Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { _ in
+                  NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) { e in NSLog("PROBE event %ld code=%d in %@", Int(e.type.rawValue), e.type == .keyDown ? Int(e.keyCode) : -1, desc(e.window)); return e }
+                  Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
                       func take(_ f: String) -> Bool { (try? FileManager.default.removeItem(atPath: f)) != nil }
-                      if take("/tmp/state-now") { NSLog("PROBE now key=%d active=%d fr=%@", w.isKeyWindow ? 1 : 0, NSApp.isActive ? 1 : 0, String(describing: w.firstResponder.map { type(of: $0) })) }
-                      if take("/tmp/fix1") { w.resignKey(); w.makeKey(); NSLog("PROBE fix1") }
-                      if take("/tmp/fix2") { let p = LittlePerspacePanel(contentRect: .zero, styleMask: [.nonactivatingPanel], backing: .buffered, defer: false); p.isReleasedWhenClosed = false; p.orderFrontRegardless(); p.makeKey(); w.makeKey(); p.orderOut(nil); NSLog("PROBE fix2") }
+                      let l = LittlePerspaceController.current?.window
+                      if let t = try? String(contentsOfFile: "/tmp/state-now", encoding: .utf8) { try? FileManager.default.removeItem(atPath: "/tmp/state-now")
+                          let u = NSApp.keyWindow?.firstResponder?.undoManager
+                          NSLog("PROBE == %@: little[%@] keyWindow[%@] active=%d canUndo=%d shared=%d", t, desc(l), desc(NSApp.keyWindow), NSApp.isActive ? 1 : 0, u?.canUndo == true ? 1 : 0, u === FileOperationCenter.shared.undoManager ? 1 : 0) }
+                      if take("/tmp/fixA"), let l { let r = l.firstResponder; l.orderOut(nil); l.orderFrontRegardless(); l.makeKey(); l.makeFirstResponder(r); NSLog("PROBE fixA") }
+                      if take("/tmp/fixB"), let l { let p = LittlePerspacePanel(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false); p.isReleasedWhenClosed = false; p.orderFrontRegardless(); p.makeKey(); l.makeKey(); p.orderOut(nil); NSLog("PROBE fixB") }
+                      if take("/tmp/fixC"), let l { l.orderFrontRegardless(); l.makeKey(); NSLog("PROBE fixC") }
                   }
               }
           }
@@ -99,27 +104,28 @@ jobs:
             end repeat
           end tell" | tr -d ','; }
           LITTLE='using {control down, shift down}'; ADD='using {command down, shift down}'
-          now() { echo "--- $1"; touch /tmp/state-now; sleep 1; }
+          now() { echo "--- $1"; echo -n "$1" > /tmp/s; mv /tmp/s /tmp/state-now; sleep 1; }
+          row() { echo $((Y+8+44+28+14+$1*24)); }
+          press() { key 125; now "$1"; }
           set +e
-          key 49 "$LITTLE"; win; now opened
-          key 125; key 125; key 1 "$ADD"; key 125; key 1 "$ADD"; key 125; key 1 "$ADD"; snap 01-added-by-key; st added; now added
-          /tmp/mouse click $((X+50)) $((Y+H-35)); sleep 1; now chip-clicked
-          key 49; snap 02-ql; key 124; snap 03-ql-next; key 53; snap 04-esc-closes-preview; now after-ql
-          rm ~/Downloads/note-2.txt; mv ~/Downloads/note-1.txt ~/Downloads/renamed.txt; sleep 2; snap 05-missing-renamed; st renamed
-          key 53; sleep 1; key 49 "using {control down, option down}"; key 18; sleep 2; win; now workspace; snap 06-workspace
-          /tmp/mouse drag $((X+W-60)) $((Y+H-35)) $((X+W-200)) $((Y+200)) 1; sleep 2; snap 07-dragged-all; st dragged; ls ~/Work/website
-          key 6 "using {command down}"; sleep 2; ls ~/Downloads ~/Work/website
-          /tmp/mouse click $((X+W-94)) $((Y+H-62)); sleep 2; st copied; ls ~/Work/website
-          /tmp/mouse click $((X+W-177)) $((Y+H-62)); sleep 3; snap 08-moved; st moved; ls ~/Work/website ~/Downloads
-          osascript -e 'tell application "System Events" to key code 53'; snap 09-after
-          /tmp/mouse click $((X+W-33)) $((Y+H-62)); sleep 2; snap 10-cleared; st cleared
-          key 13 "using {command down}"; open -a TextEdit; sleep 2
-          key 49 "$LITTLE"; win; now reopened
-          /tmp/mouse drag $((X+80)) $((Y+8+44+28+14)) $((X+W/2)) $((Y+H-40)) 1; sleep 2; now after-drag
-          key 125; now key-after-drag
-          /tmp/mouse click $((X+50)) $((Y+H-35)); sleep 1; now click-after-drag; key 49; snap 11-space-after-drag
-          touch /tmp/fix1; sleep 1; key 49; now tried-fix1; snap 12-fix1
-          touch /tmp/fix2; sleep 1; key 49; now tried-fix2; snap 13-fix2
+          key 49 "$LITTLE"; win; press "1 opened"
+          /tmp/mouse drag $((X+80)) $(row 1) $((X+80)) $(row 0) 1; sleep 2; snap 01-list-drag; press "2 after list drag"; ls ~/Downloads ~/Downloads/invoices
+          touch /tmp/fixC; sleep 1; press "3 fixC"
+          touch /tmp/fixB; sleep 1; press "4 fixB"
+          touch /tmp/fixA; sleep 1; press "5 fixA"
+          key 49 "$LITTLE"; sleep 1; snap 02-hotkey; press "6 hotkey again"
+          key 49 "$LITTLE"; sleep 1; snap 03-hotkey; press "7 hotkey twice"
+          /tmp/mouse click $((X+W/2)) $(row 5); sleep 1; press "8 click in list"
+          osascript -e 'tell application "Perspace" to quit' ; sleep 2; kill $pid; sleep 1
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log2.txt 2>&1 & pid=$!
+          sleep 4; open -a TextEdit; sleep 3
+          key 49 "$LITTLE"; win; press "20 opened"
+          /tmp/mouse drag $((X+80)) $(row 1) $((X+W/2)) $((Y+H-40)) 1; sleep 2; st dropped; press "21 after shelf drag"; snap 04-shelf-drag
+          touch /tmp/fixA; sleep 1; press "22 fixA"
+          key 49 "using {control down, option down}"; key 18; sleep 2; win; now "30 workspace"
+          /tmp/mouse drag $((X+50)) $((Y+H-35)) $((X+W-200)) $((Y+250)) 1; sleep 2; ls ~/Work/website; now "31 dropped"; snap 05-ws
+          key 6 "using {command down}"; sleep 2; ls ~/Work/website; now "32 undone"
+          cat /tmp/live/log2.txt >> /tmp/live/log.txt
           grep PROBE /tmp/live/log.txt
           kill $pid || true; cat /tmp/live/log.txt | tail -20
       - name: Print
