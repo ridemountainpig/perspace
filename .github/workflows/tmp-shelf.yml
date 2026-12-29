@@ -1,0 +1,104 @@
+name: tmp shelf
+on:
+  push:
+    branches: [claude/project-thread-w1ir5a]
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+  drive:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/make-app.sh
+      - name: Drive
+        run: |
+          mkdir -p ~/Work/website/docs ~/Work/Assets ~/Downloads/invoices /tmp/state /tmp/live
+          for n in 1 2 3 4; do echo "file $n" > ~/Downloads/note-$n.txt; done
+          cp Resources/Wallpapers/wallpaper-1.jpg ~/Downloads/photo.jpg; echo hi > ~/Work/website/README.md
+          python3 - <<'PY'
+          import json,os,uuid
+          h=os.path.expanduser('~'); u=lambda:str(uuid.uuid4()).upper()
+          t=lambda p:dict(id=u(),rootPath=p,currentPath=p,backStack=[],forwardStack=[],selection=[],lastUsed='2026-12-29T10:00:00Z')
+          a=dict(id=u(),name='Development',symbol='terminal.fill',tabs=[t(h+'/Work/website')])
+          b=dict(id=u(),name='Design',symbol='paintbrush.fill',tabs=[t(h+'/Work/Assets')])
+          for w in (a,b): w['activeTabID']=w['tabs'][0]['id']
+          json.dump(dict(schemaVersion=1,workspaces=[a,b],favoriteFolders=[h,h+'/Downloads'],onboardingVersion=99,askOnUnboundDesktop=False),open('/tmp/state/state.json','w'))
+          PY
+          cat > /tmp/mouse.swift <<'SW'
+          import AppKit
+          let a = CommandLine.arguments
+          func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap) }
+          if a[1] == "win" {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+            for w in list where (w[kCGWindowOwnerName as String] as? String) == "Perspace" {
+              let b = w[kCGWindowBounds as String] as! [String: Double]
+              if b["Height"]! > 200 { print(Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!)); break }
+            }
+          } else {
+            let p = a[2...].map { CGFloat(Double($0)!) }
+            let s = CGPoint(x: p[0], y: p[1])
+            post(.mouseMoved, s); usleep(200_000); post(.leftMouseDown, s); usleep(150_000)
+            if a[1] == "drag" {
+              let e = CGPoint(x: p[2], y: p[3])
+              for i in 1...40 { let t = CGFloat(i)/40; post(.leftMouseDragged, CGPoint(x: s.x+(e.x-s.x)*t, y: s.y+(e.y-s.y)*t)); usleep(30_000) }
+              for i in 0..<Int(p.count > 4 ? p[4]*10 : 10) { post(.leftMouseDragged, CGPoint(x: e.x+CGFloat(i%2), y: e.y)); usleep(100_000) }
+              post(.leftMouseUp, e)
+            } else { post(.leftMouseUp, s) }
+          }
+          SW
+          swiftc -O /tmp/mouse.swift -o /tmp/mouse
+          A=build/Perspace.app/Contents/MacOS/Perspace
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
+          sleep 5; open -a TextEdit; sleep 4
+          key() { osascript -e "tell application \"System Events\" to key code $1 ${2:-}" || true; sleep 1.5; }
+          snap() { echo "[$1] front=$(lsappinfo info -only name $(lsappinfo front))"; screencapture -x /tmp/live/$1.png || true; }
+          st() { sleep 1; python3 -c "import json;print('$1 SHELF',[i['path'].split('/runner/')[-1]+('+bm' if i.get('bookmark') else '') for i in json.load(open('/tmp/state/state.json')).get('shelf',[])])"; }
+          win() { read X Y W H < <(/tmp/mouse win); echo "win $X $Y $W $H"; }
+          # Center of the first element whose name or value starts with $1
+          at() { osascript -e "tell application \"System Events\" to tell process \"Perspace\"
+            repeat with w in windows
+              repeat with e in (entire contents of w)
+                try
+                  set n to \"\"
+                  try
+                    set n to (name of e) as text
+                  end try
+                  if n is \"\" or n is \"missing value\" then set n to (value of e) as text
+                  if n starts with \"$1\" then
+                    set p to position of e
+                    set s to size of e
+                    return ((item 1 of p) + (item 1 of s) / 2 as integer) & \" \" & ((item 2 of p) + (item 2 of s) / 2 as integer) as text
+                  end if
+                end try
+              end repeat
+            end repeat
+          end tell" | tr -d ','; }
+          LITTLE='using {control down, shift down}'; ADD='using {command down, shift down}'
+          key 49 "$LITTLE"; win; snap 01-little
+          # Empty shelf: drag the last row down and hold it over the strip
+          /tmp/mouse drag $((X+80)) $((Y+8+44+28+14)) $((X+W/2)) $((Y+H-40)) 3 & sleep 2.8; snap 02-drag-empty; wait %2 2>/dev/null || sleep 3; sleep 1; snap 03-dropped; st dropped
+          key 125; key 125; key 1 "$ADD"; key 125; key 1 "$ADD"; key 125; key 1 "$ADD"; snap 04-added; st added
+          P=$(at note-2.txt); echo "chip or row at $P"
+          /tmp/mouse click $((X+60)) $((Y+H-30)); sleep 1; snap 05-chip-selected
+          key 49; snap 06-quicklook; key 124; snap 07-quicklook-next; key 53; snap 08-esc
+          key 53; key 49 "using {control down, option down}"; key 18; sleep 2; win; snap 09-workspace
+          rm ~/Downloads/note-2.txt; mv ~/Downloads/note-1.txt ~/Downloads/renamed.txt; sleep 2; snap 10-missing-and-renamed; st renamed
+          P=$(at 拖出全部); echo "drag all at $P"
+          /tmp/mouse drag $P $((X+W-200)) $((Y+200)) 2; sleep 2; snap 11-dragged-all; st dragged; ls ~/Work/website
+          key 6 "using {command down}"; sleep 2; ls ~/Downloads
+          P=$(at 全部移到這裡); echo "move all at $P"
+          /tmp/mouse click $P; sleep 3; snap 12-moved-all; st moved; ls ~/Work/website ~/Downloads
+          P=$(at 清空); echo "clear at $P"; /tmp/mouse click $P; sleep 2; snap 13-cleared; st cleared
+          kill $pid || true; cat /tmp/live/log.txt | tail -20
+      - name: Print
+        if: always()
+        run: |
+          for f in /tmp/live/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1200 $f --out /tmp/o.jpg >/dev/null
+            echo "SHOT-BEGIN $(basename $f .png)"; base64 -i /tmp/o.jpg | fold -w 1000; echo "SHOT-END"
+          done
