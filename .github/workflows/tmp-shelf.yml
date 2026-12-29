@@ -4,7 +4,7 @@ on:
     branches: [claude/project-thread-w1ir5a]
 jobs:
   drive:
-    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-14]}}
+    strategy: {fail-fast: false, matrix: {os: [macos-15]}}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -24,12 +24,25 @@ jobs:
                       NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { NSLog("PROBE %@ %@", $0.name.rawValue, String(describing: type(of: $0.object!))) }
                   }
                   NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) { e in NSLog("PROBE event %ld code=%d in %@", Int(e.type.rawValue), e.type == .keyDown ? Int(e.keyCode) : -1, desc(e.window)); return e }
+                  for n in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerDidUndoChange, .NSUndoManagerWillRedoChange] {
+                      NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { NSLog("PROBE %@ shared=%d", $0.name.rawValue, ($0.object as? UndoManager) === FileOperationCenter.shared.undoManager ? 1 : 0) }
+                  }
                   Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
                       func take(_ f: String) -> Bool { (try? FileManager.default.removeItem(atPath: f)) != nil }
                       let l = LittlePerspaceController.current?.window
                       if let t = try? String(contentsOfFile: "/tmp/state-now", encoding: .utf8) { try? FileManager.default.removeItem(atPath: "/tmp/state-now")
                           let u = NSApp.keyWindow?.firstResponder?.undoManager
                           NSLog("PROBE == %@: little[%@] keyWindow[%@] active=%d canUndo=%d shared=%d", t, desc(l), desc(NSApp.keyWindow), NSApp.isActive ? 1 : 0, u?.canUndo == true ? 1 : 0, u === FileOperationCenter.shared.undoManager ? 1 : 0) }
+                      if take("/tmp/undo-probe") {
+                          let m = FileOperationCenter.shared.undoManager
+                          let edit = NSApp.mainMenu?.items.compactMap(\\.submenu).first { $0.items.contains { $0.action == Selector(("undo:")) } }
+                          edit?.update()
+                          let i = edit?.items.first { $0.action == Selector(("undo:")) }
+                          let t = NSApp.target(forAction: Selector(("undo:")), to: nil, from: i)
+                          NSLog("PROBE undo item title=%@ enabled=%d key=%@ target=%@ level=%d canUndo=%d name=%@", i?.title ?? "-", i?.isEnabled == true ? 1 : 0, i?.keyEquivalent ?? "-", String(describing: t.map { type(of: $0 as AnyObject) }), m.groupingLevel, m.canUndo ? 1 : 0, m.undoActionName)
+                      }
+                      if take("/tmp/undo-send") { NSLog("PROBE sendAction=%d", NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) ? 1 : 0) }
+                      if take("/tmp/undo-direct") { FileOperationCenter.shared.undoManager.undo(); NSLog("PROBE direct undo") }
                       if take("/tmp/fixA"), let l { let r = l.firstResponder; l.orderOut(nil); l.orderFrontRegardless(); l.makeKey(); l.makeFirstResponder(r); NSLog("PROBE fixA") }
                       if take("/tmp/fixB"), let l { let p = LittlePerspacePanel(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false); p.isReleasedWhenClosed = false; p.orderFrontRegardless(); p.makeKey(); l.makeKey(); p.orderOut(nil); NSLog("PROBE fixB") }
                       if take("/tmp/fixC"), let l { l.orderFrontRegardless(); l.makeKey(); NSLog("PROBE fixC") }
@@ -108,19 +121,19 @@ jobs:
           row() { echo $((Y+8+44+28+14+$1*24)); }
           press() { key 125; now "$1"; }
           set +e
+          D=~/Downloads
+          up() { touch /tmp/undo-probe; sleep 1; }
           key 49 "$LITTLE"; win; press "1 opened"
-          /tmp/mouse drag $((X+80)) $(row 1) $((X+80)) $(row 0) 1; sleep 2; press "2 after list drag"
-          key 6 "using {command down}"; sleep 2; ls ~/Downloads; now "3 undone list drag"
-          /tmp/mouse drag $((X+80)) $(row 1) $((X+W/2)) $((Y+H-40)) 1; sleep 2; st dropped; press "4 after drag to shelf"
-          /tmp/mouse drag $((X+50)) $((Y+H-35)) $((X+80)) $(row 0) 1; sleep 2; ls ~/Downloads/invoices; press "5 after chip drag"
-          key 6 "using {command down}"; sleep 2; ls ~/Downloads ~/Downloads/invoices; now "6 undone chip drag"
-          /tmp/mouse drag $((X+80)) $(row 1) 250 500 1; sleep 2; snap 01-dropped-textedit; press "7 dropped outside: goes to TextEdit"
-          /tmp/mouse click $((X+W/2)) $(row 7); sleep 1; press "8 click brings it back"
-          /tmp/mouse drag $((X+80)) $(row 1) 250 500 1; sleep 2; key 49 "$LITTLE"; press "9 hotkey brings it back"; snap 02-hotkey
-          key 53; sleep 1; now "10 esc closes"; open -a TextEdit; sleep 1
-          open build/Perspace.app 2>/dev/null; key 49 "using {control down, option down}"; key 18; sleep 2; win; now "30 workspace"
-          /tmp/mouse drag $((X+W-60)) $((Y+H-35)) $((X+W-200)) $((Y+250)) 1; sleep 2; ls ~/Work/website; now "31 dropped"; snap 05-ws
-          key 6 "using {command down}"; sleep 2; ls ~/Work/website; now "32 undone"; snap 06-undone
+          key 45 "using {command down, shift down}"; sleep 1; key 36; ls $D; now "2 new folder"; up
+          key 6 "using {command down}"; sleep 2; ls $D; now "3 cmd-z new folder"; up
+          /tmp/mouse drag $((X+80)) $(row 1) $((X+80)) $(row 0) 1; sleep 2; ls $D $D/invoices; now "4 list drag"; up
+          key 6 "using {command down}"; sleep 2; ls $D; now "5 cmd-z"; up
+          touch /tmp/undo-send; sleep 2; ls $D; now "6 sendAction"; up
+          touch /tmp/undo-direct; sleep 2; ls $D; now "7 direct"; up
+          /tmp/mouse drag $((X+80)) $(row 1) $((X-60)) $((Y+250)) 1; sleep 2; snap 01-dropped-textedit; press "17 dropped outside: goes to TextEdit"
+          /tmp/mouse click $((X+W/2)) $(row 7); sleep 1; press "18 click brings it back"
+          /tmp/mouse drag $((X+80)) $(row 1) $((X-60)) $((Y+250)) 1; sleep 2; key 49 "$LITTLE"; press "19 hotkey brings it back"; snap 02-hotkey
+          key 53; sleep 1; now "20 esc closes"
           cp /tmp/live/log.txt /tmp/live/log2.txt; : > /tmp/live/log.txt
           cat /tmp/live/log2.txt >> /tmp/live/log.txt
           grep PROBE /tmp/live/log.txt
