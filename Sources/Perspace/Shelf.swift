@@ -58,6 +58,8 @@ final class Shelf: ObservableObject {
     private var pendingCheck: DispatchWorkItem?
     private var checking = false
     private var checkAgain = false
+    /// Goes up with every change, so a scan of an earlier shelf isn't applied to this one
+    private var revision = 0
     /// The folders the items are in: anything added, removed or renamed there may be one of them
     private var watchers: [String: DispatchSourceFileSystemObject] = [:]
 
@@ -71,6 +73,7 @@ final class Shelf: ObservableObject {
                 guard let self else { return }
                 let pathsChanged = self.items.map(\.path) != next.map(\.path)
                 self.items = next
+                self.revision += 1
                 // $state is published before the store has the new value
                 if pathsChanged { DispatchQueue.main.async { [weak self] in self?.check() } }
             }
@@ -131,15 +134,15 @@ final class Shelf: ObservableObject {
     /// items that were skipped, failed or were cancelled stay on it, and so does everything after a copy.
     func transferAll(into model: BrowserModel, copy: Bool, completion: (() -> Void)? = nil) {
         // Moving a folder takes what's inside along, so such an item can't be moved by itself any more
-        let urls = copy ? available : Self.outermost(available)
+        let all = available
+        let urls = copy ? all : Self.outermost(all)
         guard let dir = model.currentURL?.standardizedFileURL, model.missingPath == nil, !urls.isEmpty else {
             NSSound.beep()
             return
         }
         FileOperationCenter.shared.transferPairs(urls, into: dir, copy: copy) { [weak self, weak model] done in
             if !copy {
-                // By both paths: a long job's first items may already have been followed to their new place
-                var finished = Set(done.flatMap { [$0.source.path, $0.destination.path] })
+                var finished = Self.taken(along: done.map { ($0.source.path, $0.destination.path) }, of: all.map(\.path))
                 // Already in this folder: nothing to move, and it's where it was wanted
                 finished.formUnion(urls.map(\.path).filter { ($0 as NSString).deletingLastPathComponent == dir.path })
                 self?.remove(finished)
@@ -147,6 +150,18 @@ final class Shelf: ObservableObject {
             model?.reloadSelecting(done.map(\.destination))
             completion?()
         }
+    }
+
+    /// The items that went along with these moves: the moved ones and what's inside a moved folder.
+    /// By both paths, as a long job's first items may already have been followed to their new place.
+    static func taken(along moves: [(from: String, to: String)], of paths: [String]) -> Set<String> {
+        var result = Set<String>()
+        for path in paths {
+            for move in moves where path == move.from || path.hasPrefix(move.from + "/") {
+                result.formUnion([path, move.to + path.dropFirst(move.from.count)])
+            }
+        }
+        return result
     }
 
     /// Without the items that are inside another one of them
@@ -186,13 +201,15 @@ final class Shelf: ObservableObject {
         }
         checking = true
         let knownIcons = Set(icons.keys)
+        let scanned = revision
         Self.scanQueue.async { [weak self] in
             let scan = Self.scan(current, knownIcons: knownIcons)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.checking = false
-                self.apply(scan)
-                if self.checkAgain {
+                let outdated = self.revision != scanned
+                if !outdated { self.apply(scan) }
+                if outdated || self.checkAgain {
                     self.checkAgain = false
                     self.check()
                 }
@@ -214,6 +231,8 @@ final class Shelf: ObservableObject {
         var result = Scan()
         for item in items {
             var path = item.path
+            // Whatever is at its path is the item, even when the original still exists elsewhere: many apps save by
+            // renaming the old file aside and writing a new one, and following the bookmark would lead to the backup
             if !FileManager.default.fileExists(atPath: path) {
                 guard let found = item.bookmark?.locate(foldersOnly: false), found != path else {
                     result.missing.insert(path)

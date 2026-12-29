@@ -171,6 +171,18 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(Shelf.outermost(urls).map(\.path), ["/x/folder", "/x/folder 2/b.txt"])
     }
 
+    func testItemsInsideAMovedFolderLeaveTheShelfWithIt() throws {
+        let shelf = Shelf(store: makeStore())
+        let folder = src.appendingPathComponent("folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        shelf.add([folder, try file("inside.txt", in: folder)])
+        transferAll(shelf, into: dst, copy: false)
+        XCTAssertTrue(exists(dst.appendingPathComponent("folder/inside.txt")))
+        XCTAssertTrue(shelf.items.isEmpty)
+        // A folder that wasn't moved takes nothing along, nor does one whose name only starts the same
+        XCTAssertEqual(Shelf.taken(along: [("/x/f", "/y/f 2")], of: ["/x/f/a", "/x/f b", "/z/f"]), ["/x/f/a", "/y/f 2/a"])
+    }
+
     // MARK: The strip
 
     func testTheStripIsThereOnlyWithItemsOrDuringADrag() throws {
@@ -201,5 +213,27 @@ final class ShelfTests: XCTestCase {
         bar.keyDown(with: delete)
         XCTAssertEqual(shelf.items.map(\.path), [b.path])
         XCTAssertTrue(exists(a))
+    }
+
+    func testARenamedItemStaysSelected() throws {
+        let store = makeStore()
+        let shelf = Shelf(store: store)
+        let a = try file("a.txt"), b = try file("b.txt")
+        shelf.add([a, b])
+        wait("bookmarks") { store.state.shelf.allSatisfy { $0.bookmark != nil } }
+        let bar = ShelfBarView(shelf: shelf)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 70), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = bar
+        XCTAssertTrue(window.makeFirstResponder(bar)) // Selects the first item
+        let renamed = src.appendingPathComponent("renamed.txt")
+        try FileManager.default.moveItem(at: a, to: renamed)
+        wait("followed") { shelf.items.first?.path == renamed.path }
+        let delete = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51))
+        bar.keyDown(with: delete)
+        XCTAssertEqual(shelf.items.map(\.path), [b.path])
+        XCTAssertTrue(exists(renamed))
     }
 }

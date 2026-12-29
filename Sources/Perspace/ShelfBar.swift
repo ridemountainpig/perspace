@@ -25,7 +25,7 @@ final class ShelfBarView: NSView {
     private let shelf: Shelf
     private let state = ShelfBarState()
     private let card = CardView()
-    private var itemsSubscription: AnyCancellable?
+    private var subscriptions: Set<AnyCancellable> = []
     private var dragWatch: Timer?
     private var dragSequence: Int?
     private var dragOperation: NSDragOperation = []
@@ -58,7 +58,8 @@ final class ShelfBarView: NSView {
             ])
         }
         registerForDraggedTypes([.fileURL])
-        itemsSubscription = shelf.$items.dropFirst().sink { [weak self] in self?.itemsChanged($0) }
+        shelf.$items.dropFirst().sink { [weak self] in self?.itemsChanged($0) }.store(in: &subscriptions)
+        shelf.$missing.dropFirst().sink { [weak self] _ in self?.refreshPreviewSoon() }.store(in: &subscriptions)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -71,9 +72,14 @@ final class ShelfBarView: NSView {
     }
 
     private func itemsChanged(_ items: [ShelfItem]) {
-        if let selected = state.selected, !items.contains(where: { $0.path == selected }) { state.selected = nil }
+        if let selected = state.selected, !items.contains(where: { $0.path == selected }) {
+            // Still the old items here. A renamed item keeps its place; after a removal, the next one takes it.
+            let i = shelf.items.firstIndex { $0.path == selected }
+            state.selected = i.flatMap { items.isEmpty ? nil : items[min($0, items.count - 1)].path }
+        }
         if items.isEmpty, window?.firstResponder === self { returnFocus() }
         updateWanted(hasItems: !items.isEmpty)
+        refreshPreviewSoon()
     }
 
     private func updateWanted(hasItems: Bool) {
@@ -258,6 +264,16 @@ final class ShelfBarView: NSView {
         panel.reloadData()
     }
 
+    /// The previewed item may have been renamed, removed or deleted. Published values arrive before the shelf has them, hence the next pass.
+    private func refreshPreviewSoon() {
+        guard visiblePanel != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.visiblePanel, panel.dataSource === self,
+                  self.previewURLs != [self.previewURL].compactMap({ $0 }) else { return }
+            if self.previewURL == nil { self.closeQuickLook() } else { self.reloadPreview() }
+        }
+    }
+
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
@@ -321,12 +337,18 @@ struct ShelfStrip: View {
             VStack(spacing: 6) {
                 header
                 HStack(spacing: 8) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(shelf.items) { item in
-                                ShelfChip(item: item, icon: shelf.icons[item.path], missing: shelf.isMissing(item),
-                                          selected: state.selected == item.path, actions: actions)
+                    ScrollViewReader { scroller in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(shelf.items) { item in
+                                    ShelfChip(item: item, icon: shelf.icons[item.path], missing: shelf.isMissing(item),
+                                              selected: state.selected == item.path, actions: actions)
+                                }
                             }
+                        }
+                        // ← and → can select an item that's scrolled out of view
+                        .onChange(of: state.selected) { selected in
+                            if let selected { withAnimation { scroller.scrollTo(selected) } }
                         }
                     }
                     if available.count > 1 { dragAll }
