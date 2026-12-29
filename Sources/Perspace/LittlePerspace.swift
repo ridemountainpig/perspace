@@ -22,7 +22,8 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     /// Hotkey: opens the window, brings it to this desktop when it's elsewhere or behind, or closes it when it has the keyboard
     static func toggle() {
         guard !WindowCoordinator.shared.isPaused else { return } // Welcome tour in progress
-        if let current, let window = current.window, window.isKeyWindow, window.isOnActiveSpace {
+        if let current, let window = current.window, window.isKeyWindow, window.isOnActiveSpace,
+           (window as? LittlePerspacePanel)?.lostKeyboard != true {
             window.performClose(nil)
         } else {
             show()
@@ -43,6 +44,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         // A non-activating panel takes the keyboard without activating the app, which would raise the workspace windows too
         window.orderFrontRegardless()
         window.makeKey()
+        (window as? LittlePerspacePanel)?.reclaimKeyboard()
         controller.content.focusFileView()
     }
 
@@ -352,11 +354,42 @@ final class LittlePerspacePanel: NSPanel {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
+    // MARK: Keyboard after a drag
+
+    /// Dragging a file out of this window gives the keyboard back to the app in front, but AppKit isn't told:
+    /// the window still counts as key, so neither makeKey nor a click would bring the keyboard back.
+    private(set) var lostKeyboard = false
+
+    /// Call when a drag that started in this window ends. Dropped in this window, it goes on working here;
+    /// dropped elsewhere, the keyboard stays with the other app until this window is clicked.
+    func dragEnded(at screenPoint: NSPoint) {
+        guard isKeyWindow, NSWorkspace.shared.frontmostApplication != NSRunningApplication.current else { return }
+        lostKeyboard = true
+        guard frame.contains(screenPoint) else { return }
+        DispatchQueue.main.async { [weak self] in self?.reclaimKeyboard() }
+    }
+
+    /// makeKey does nothing on a window that counts as key, so another panel takes the keyboard for a moment
+    func reclaimKeyboard() {
+        guard lostKeyboard else { return }
+        lostKeyboard = false
+        guard isVisible, isKeyWindow else { return }
+        let other = LittlePerspacePanel(contentRect: NSRect(x: frame.midX, y: frame.midY, width: 1, height: 1),
+                                        styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.alphaValue = 0
+        other.orderFrontRegardless()
+        other.makeKey()
+        makeKey()
+        other.orderOut(nil)
+    }
+
     /// The standard close button is hidden, so close directly instead of clicking it
     override func performClose(_ sender: Any?) { close() }
 
     /// Esc closes the window, except while renaming, typing a path or with a dialog open. Handled here because the file list keeps Esc to itself.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { reclaimKeyboard() }
         if event.type == .keyDown, event.keyCode == 53, attachedSheet == nil, !(firstResponder is NSText),
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
             // The preview first, then the window

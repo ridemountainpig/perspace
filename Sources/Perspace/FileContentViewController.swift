@@ -1063,6 +1063,10 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
         model.setSort(key: sortKey, ascending: first.ascending)
     }
 
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        (view.window as? LittlePerspacePanel)?.dragEnded(at: screenPoint)
+    }
+
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         rows.indices.contains(row) ? rows[row].url as NSURL : nil
     }
@@ -1115,6 +1119,10 @@ extension FileContentViewController: NSCollectionViewDataSource, NSCollectionVie
 
     func collectionView(_ collectionView: NSCollectionView, canDragItemsAt indexPaths: Set<IndexPath>, with event: NSEvent) -> Bool {
         true
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
+        (view.window as? LittlePerspacePanel)?.dragEnded(at: screenPoint)
     }
 
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {

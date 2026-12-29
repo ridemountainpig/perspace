@@ -504,4 +504,8 @@ private final class ShelfDragHandleView: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? [.move, .copy] : [.copy, .move, .link, .generic]
     }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        (window as? LittlePerspacePanel)?.dragEnded(at: screenPoint)
+    }
 }
