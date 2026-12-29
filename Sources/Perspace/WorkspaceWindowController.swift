@@ -45,6 +45,8 @@ final class ChromeState: ObservableObject {
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
     var share: (NSView) -> Void = { _ in }
+    /// Files are being dragged over a file area: called on every move
+    var fileDragOver: () -> Void = {}
     /// Set only in the Little Perspace window, which has no sidebar and belongs to no workspace
     var little: LittlePerspaceActions?
 
@@ -138,6 +140,10 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.focusFiles = { [weak self] in self?.content.focusFileView() }
         chrome.airDrop = { [weak self] in self?.content.airDropSelection() }
         chrome.share = { [weak self] in self?.content.shareSelection(from: $0) }
+        let shelfBar = frameController.shelfBar
+        shelfBar.target = { [weak self] in self?.model }
+        shelfBar.returnFocus = { [weak self] in self?.content.focusFileView() }
+        chrome.fileDragOver = { [weak shelfBar] in shelfBar?.fileDragOver() }
 
         cancellable = primaryModel.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
         refreshSubtitle()
@@ -758,6 +764,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfGoUtilities(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: "/Applications/Utilities")) }
     @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
+    @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
     @objc func sfAirDrop(_ sender: Any?) { content.airDropSelection() }
     @objc func sfShare(_ sender: Any?) { content.shareSelection() }
     @objc func sfCompress(_ sender: Any?) { content.compressSelection() }
@@ -844,7 +851,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         case #selector(sfGoBack(_:)): return model.canGoBack
         case #selector(sfGoForward(_:)): return model.canGoForward
         case #selector(sfGoUp(_:)): return model.canGoUp && hasFolder
-        case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)):
+        case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)),
+             #selector(sfAddToShelf(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
@@ -941,16 +949,19 @@ final class WorkspaceWindow: NSWindow {
     }
 }
 
-/// Bottom layer: frosted glass + the workspace accent color, with the split view on top
+/// Bottom layer: frosted glass + the workspace accent color, with the split view on top and the shelf below it
 final class WorkspaceFrameViewController: NSViewController {
     let split: NSSplitViewController
     let tintView = TintView()
+    let shelfBar = ShelfBarView()
+    private lazy var splitBottom = split.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
     private let effect = NSVisualEffectView()
 
     /// 0: the original frosted glass; higher values thin the glass so the desktop behind shows through more (the accent tint stays)
     func setTransparency(_ value: Double) {
         _ = view
         effect.alphaValue = CGFloat(1 - 0.85 * value)
+        shelfBar.transparency = CGFloat(value)
     }
     var onLayout: (() -> Void)?
 
@@ -985,12 +996,51 @@ final class WorkspaceFrameViewController: NSViewController {
         addChild(split)
         split.view.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(split.view)
+        shelfBar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(shelfBar)
+        let inset = FileContentViewController.cardInsetValue
         NSLayoutConstraint.activate([
             split.view.topAnchor.constraint(equalTo: root.topAnchor),
-            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            splitBottom,
             split.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            shelfBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            shelfBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
+            shelfBar.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            shelfBar.heightAnchor.constraint(equalToConstant: ShelfBarView.height),
         ])
+        shelfBar.isHidden = !shelfBar.isWanted
+        splitBottom.constant = shelfSpace
+        shelfBar.onWantedChange = { [weak self] in self?.updateShelf() }
+    }
+
+    /// The file cards end above the shelf, with the same gap as at the window's edge
+    private var shelfSpace: CGFloat {
+        shelfBar.isWanted ? -(ShelfBarView.height + FileContentViewController.cardInsetValue) : 0
+    }
+
+    private func updateShelf() {
+        let wanted = shelfBar.isWanted
+        guard view.window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            shelfBar.isHidden = !wanted
+            shelfBar.alphaValue = 1
+            splitBottom.constant = shelfSpace
+            return
+        }
+        if wanted, shelfBar.isHidden {
+            shelfBar.alphaValue = 0
+            shelfBar.isHidden = false
+        }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            splitBottom.animator().constant = shelfSpace
+            shelfBar.animator().alphaValue = wanted ? 1 : 0
+        }, completionHandler: { [weak self] in
+            // Wanted again by now: another animation is showing it
+            guard let self, !self.shelfBar.isWanted else { return }
+            self.shelfBar.isHidden = true
+        })
     }
 }
 

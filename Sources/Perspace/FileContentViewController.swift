@@ -896,6 +896,11 @@ final class FileContentViewController: NSViewController {
         Sharing.showPicker(for: urls.isEmpty ? [model.currentURL].compactMap { $0 } : urls, relativeTo: anchor ?? activeView)
     }
 
+    func addSelectionToShelf() {
+        let urls = targetURLs()
+        if !urls.isEmpty { Shelf.shared.add(urls) }
+    }
+
     func compressSelection() {
         let urls = targetURLs()
         if !urls.isEmpty { model.compress(urls) }
@@ -1151,6 +1156,7 @@ extension FileContentViewController {
         }
         let urls = cache.urls
         guard !urls.isEmpty else { return [] }
+        chrome.fileDragOver()
         let targetPath = target.standardizedFileURL.path
         for path in cache.paths {
             // Can't drop into itself or its own subfolders
@@ -1268,6 +1274,7 @@ extension FileContentViewController: NSMenuDelegate {
         }
         menu.addItem(item(single ? L("Copy") : L("Copy %ld Items", urls.count), #selector(menuCopy), symbol: "doc.on.doc", urls))
         menu.addItem(item(L("Copy Path"), #selector(menuCopyPath), symbol: "link", urls))
+        menu.addItem(item(L("Add to Shelf"), #selector(menuAddToShelf), symbol: "tray.and.arrow.down", urls))
         let compressTitle = single ? L("Compress “%@”", urls[0].lastPathComponent) : L("Compress %ld Items", urls.count)
         menu.addItem(item(compressTitle, #selector(menuCompress), symbol: "archivebox", urls))
         if urls.allSatisfy(FileOperationCenter.isArchive) {
@@ -1335,6 +1342,7 @@ extension FileContentViewController: NSMenuDelegate {
     @objc private func menuInfo(_ sender: Any?) { FinderBridge.showInfo(urls(sender)) }
     @objc private func menuCopy(_ sender: Any?) { model.copyFiles(urls(sender)) }
     @objc private func menuCopyPath(_ sender: Any?) { model.copyPaths(urls(sender)) }
+    @objc private func menuAddToShelf(_ sender: Any?) { Shelf.shared.add(urls(sender)) }
     @objc private func menuTrash(_ sender: Any?) { model.trash(urls(sender)) }
     @objc private func menuRename(_ sender: Any?) {
         let targets = urls(sender)

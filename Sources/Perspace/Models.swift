@@ -386,6 +386,8 @@ struct AppState: Codable, Equatable {
     var recentlyClosed: [ClosedFolder] = []
     /// How to find the folders above again after they're renamed or moved (by path; see FolderFollower)
     var folderBookmarks: [String: FolderBookmark] = [:]
+    /// Files kept on the shelf, shared by every workspace (see Shelf)
+    var shelf: [ShelfItem] = []
 
     static let recentlyClosedLimit = 30
     /// Choices offered in Settings, in hours; 0 means never
@@ -624,6 +626,7 @@ extension AppState {
         autoCloseHours = c.lenient(Int.self, forKey: .autoCloseHours)
         recentlyClosed = c.lenient(LossyArray<ClosedFolder>.self, forKey: .recentlyClosed)?.elements ?? []
         folderBookmarks = (c.lenient([String: Lossy<FolderBookmark>].self, forKey: .folderBookmarks) ?? [:]).compactMapValues(\.value)
+        shelf = c.lenient(LossyArray<ShelfItem>.self, forKey: .shelf)?.elements ?? []
         pruneViews()
     }
 }

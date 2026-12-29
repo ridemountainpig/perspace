@@ -12,6 +12,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     let model: BrowserModel
     let content: FileContentViewController
     private let chrome: ChromeState
+    private weak var shelfBar: ShelfBarView?
     private var titleSubscription: AnyCancellable?
     /// The app was in the background when the window opened: closing it gives the keyboard back to the app that had it
     private let appWasActive = NSApp.isActive
@@ -122,6 +123,11 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let frame = WorkspaceFrameViewController(split: split)
         window.contentViewController = frame
         frame.tintView.color = theme.frameTint
+        frame.shelfBar.keepsKeyboard = true
+        frame.shelfBar.target = { [weak self] in self?.model }
+        frame.shelfBar.returnFocus = { [weak self] in self?.content.focusFileView() }
+        shelfBar = frame.shelfBar
+        chrome.fileDragOver = { [weak self] in self?.shelfBar?.fileDragOver() }
         window.minSize = NSSize(width: 480, height: 280)
         let saved = UserDefaults.standard.string(forKey: Self.sizeKey).map(NSSizeFromString) ?? .zero
         window.setContentSize(saved.width >= 480 && saved.height >= 280 ? saved : NSSize(width: 680, height: 440))
@@ -143,10 +149,16 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let defaults = UserDefaults.standard
         defaults.set(NSStringFromSize(window.contentRect(forFrameRect: window.frame).size), forKey: Self.sizeKey)
         if let path = model.currentURL?.path { defaults.set(path, forKey: Self.folderKey) }
-        content.closeQuickLook()
+        closeQuickLook()
         if !appWasActive, window.isKeyWindow, NSApp.isActive { NSApp.deactivate() }
         Self.current = nil
         DispatchQueue.main.async { withExtendedLifetime(self) {} } // Freed once the click or key that closed it is handled
+    }
+
+    /// Closes the preview of a file in the folder or on the shelf; returns whether there was one
+    @discardableResult
+    func closeQuickLook() -> Bool {
+        content.closeQuickLook() || shelfBar?.closeQuickLook() == true
     }
 
     // MARK: - Keeping a folder
@@ -241,6 +253,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
+    @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
     @objc func sfAirDrop(_ sender: Any?) { content.airDropSelection() }
     @objc func sfShare(_ sender: Any?) { content.shareSelection() }
     @objc func sfCompress(_ sender: Any?) { content.compressSelection() }
@@ -281,7 +294,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         case #selector(sfGoForward(_:)): return model.canGoForward
         case #selector(sfGoUp(_:)): return model.canGoUp
         case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)),
-             #selector(sfDuplicate(_:)), #selector(sfReveal(_:)), #selector(sfCompress(_:)):
+             #selector(sfDuplicate(_:)), #selector(sfReveal(_:)), #selector(sfCompress(_:)), #selector(sfAddToShelf(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
@@ -348,7 +361,7 @@ final class LittlePerspacePanel: NSPanel {
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
             // The preview first, then the window
             let controller = windowController as? LittlePerspaceController
-            if controller?.content.closeQuickLook() != true { performClose(nil) }
+            if controller?.closeQuickLook() != true { performClose(nil) }
             return
         }
         super.sendEvent(event)

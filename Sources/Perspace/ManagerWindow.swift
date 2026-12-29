@@ -1087,6 +1087,7 @@ struct ShortcutsDetail: View {
         (L("File (same as Finder)"), [
             ("Return", L("Rename (Esc to cancel)")),
             (L("Space") + "　／　⌘ Y", L("Quick Look")),
+            ("⇧ ⌘ S", L("Add to Shelf")),
             ("⌘ I", L("Get Info")),
             ("⇧ ⌘ N", L("New folder (name it right away)")),
             ("⌘ D", L("Duplicate")),

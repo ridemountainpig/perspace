@@ -71,6 +71,11 @@ final class FileOperationCenter: ObservableObject {
     /// Entry point for drag and drop, paste, and duplicate. Asks first on name conflicts; copying within the same folder (duplicate) renames directly.
     /// completion is called on the main thread with the destinations actually completed (used for selection).
     func transfer(_ urls: [URL], into dir: URL, copy: Bool, completion: (([URL]) -> Void)? = nil) {
+        transferPairs(urls, into: dir, copy: copy) { completion?($0.map(\.destination)) }
+    }
+
+    /// The same, with completion told which source ended up where
+    func transferPairs(_ urls: [URL], into dir: URL, copy: Bool, completion: @escaping ([Pair]) -> Void) {
         let dir = dir.standardizedFileURL
         // Which names are already taken at the destination is one disk check per item: instant for a few, but pasting
         // thousands of files, or into a slow network volume, froze the window. A large batch is checked in the background.
@@ -101,7 +106,7 @@ final class FileOperationCenter: ObservableObject {
 
     /// Decides where each item goes, asking about name conflicts (main thread), then starts the job.
     /// existing: see existingDestinations; dir is standardized.
-    private func plan(_ urls: [URL], into dir: URL, copy: Bool, existing: Set<String>, completion: (([URL]) -> Void)?) {
+    private func plan(_ urls: [URL], into dir: URL, copy: Bool, existing: Set<String>, completion: @escaping ([Pair]) -> Void) {
         var pairs: [Pair] = []
         var replacing: [URL] = []
         var planned = Set<String>()
@@ -151,7 +156,7 @@ final class FileOperationCenter: ObservableObject {
                 case .skip:
                     continue plan
                 case .stop:
-                    completion?([])
+                    completion([])
                     return
                 }
             }
@@ -161,7 +166,7 @@ final class FileOperationCenter: ObservableObject {
         if !failures.isEmpty {
             Prompt.info(copy ? L("Some items couldn't be copied") : L("Some items couldn't be moved"), message: failures.joined(separator: "\n"))
         }
-        guard !pairs.isEmpty else { completion?([]); return }
+        guard !pairs.isEmpty else { completion([]); return }
         run(pairs, copy: copy, replacing: replacing, actionName: copy ? L("Copy") : L("Move"), completion: completion)
     }
 
@@ -169,7 +174,7 @@ final class FileOperationCenter: ObservableObject {
     @discardableResult
     private func run(_ pairs: [Pair], copy: Bool, replacing: [URL], actionName: String,
                      registerUndo: Bool = true, box: OutcomeBox? = nil, restoreAfter: [Restored] = [],
-                     completion: (([URL]) -> Void)? = nil) -> FileJob {
+                     completion: (([Pair]) -> Void)? = nil) -> FileJob {
         let destDir = pairs.first?.destination.deletingLastPathComponent()
         let dirName = destDir.map { FolderPicker.displayName($0.path) } ?? ""
         let title: String
@@ -213,7 +218,7 @@ final class FileOperationCenter: ObservableObject {
                     Prompt.info(copy ? L("Some items couldn't be copied") : L("Some items couldn't be moved"),
                                 message: outcome.failures.joined(separator: "\n"))
                 }
-                completion?(outcome.done.map(\.destination))
+                completion?(outcome.done)
             }
         }
         return job
