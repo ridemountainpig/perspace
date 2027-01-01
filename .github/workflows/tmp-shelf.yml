@@ -1,0 +1,120 @@
+name: tmp shelf
+on:
+  push:
+    branches: [claude/project-thread-w1ir5a]
+jobs:
+  drive:
+    strategy: {fail-fast: false, matrix: {os: [macos-15]}}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/make-app.sh
+      - name: Drive
+        run: |
+          mkdir -p ~/Work/website/docs ~/Work/Assets ~/Downloads/invoices /tmp/state /tmp/live
+          for n in 1 2 3 4; do printf "Notes $n\n\nSome text for the thumbnail" > ~/Downloads/note-$n.txt; done
+          for n in 1 2 3 4; do cp Resources/Wallpapers/wallpaper-$n.jpg ~/Downloads/photo-$n.jpg; done; echo hi > ~/Work/website/README.md
+          python3 - <<'PY'
+          import json,os,uuid
+          h=os.path.expanduser('~'); u=lambda:str(uuid.uuid4()).upper()
+          t=lambda p:dict(id=u(),rootPath=p,currentPath=p,backStack=[],forwardStack=[],selection=[],lastUsed='2026-12-29T10:00:00Z')
+          a=dict(id=u(),name='Development',symbol='terminal.fill',tabs=[t(h+'/Downloads'),t(h+'/Work/website')])
+          b=dict(id=u(),name='Design',symbol='paintbrush.fill',tabs=[t(h+'/Work/Assets')])
+          for w in (a,b): w['activeTabID']=w['tabs'][0]['id']
+          json.dump(dict(schemaVersion=1,workspaces=[a,b],favoriteFolders=[h,h+'/Downloads'],onboardingVersion=99,askOnUnboundDesktop=False),open('/tmp/state/state.json','w'))
+          PY
+          cat > /tmp/mouse.swift <<'SW'
+          import AppKit
+          let a = CommandLine.arguments
+          func post(_ t: CGEventType, _ p: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap) }
+          if a[1] == "win" {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+            for w in list where (w[kCGWindowOwnerName as String] as? String) == "Perspace" {
+              let b = w[kCGWindowBounds as String] as! [String: Double]
+              if b["Height"]! > 200 { print(Int(b["X"]!), Int(b["Y"]!), Int(b["Width"]!), Int(b["Height"]!)); break }
+            }
+          } else {
+            let p = a[2...].map { CGFloat(Double($0)!) }
+            let s = CGPoint(x: p[0], y: p[1])
+            post(.mouseMoved, s); usleep(200_000); if a[1] == "move" { exit(0) }; post(.leftMouseDown, s); usleep(150_000)
+            if a[1] == "drag" {
+              let e = CGPoint(x: p[2], y: p[3])
+              for i in 1...40 { let t = CGFloat(i)/40; post(.leftMouseDragged, CGPoint(x: s.x+(e.x-s.x)*t, y: s.y+(e.y-s.y)*t)); usleep(30_000) }
+              for i in 0..<Int(p.count > 4 ? p[4]*10 : 10) { post(.leftMouseDragged, CGPoint(x: e.x+CGFloat(i%2), y: e.y)); usleep(100_000) }
+              post(.leftMouseUp, e)
+            } else { post(.leftMouseUp, s) }
+          }
+          SW
+          swiftc -O /tmp/mouse.swift -o /tmp/mouse
+          A=build/Perspace.app/Contents/MacOS/Perspace
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
+          sleep 5; open -a TextEdit; sleep 4
+          key() { osascript -e "tell application \"System Events\" to key code $1 ${2:-}" || true; sleep 1.5; }
+          snap() { echo "[$1] front=$(lsappinfo info -only name $(lsappinfo front))"; screencapture -x /tmp/live/$1.png || true; }
+          st() { sleep 1; python3 -c "import json;print('$1 SHELF',[i['path'].split('/runner/')[-1]+('+bm' if i.get('bookmark') else '') for i in json.load(open('/tmp/state/state.json')).get('shelf',[])])"; }
+          win() { read X Y W H < <(/tmp/mouse win); echo "win $X $Y $W $H"; }
+          # Center of the first element whose name or value starts with $1
+          at() { osascript -e "tell application \"System Events\" to tell process \"Perspace\"
+            repeat with w in windows
+              repeat with e in (entire contents of w)
+                try
+                  set n to \"\"
+                  try
+                    set n to (name of e) as text
+                  end try
+                  if n is \"\" or n is \"missing value\" then set n to (value of e) as text
+                  if n starts with \"$1\" then
+                    set p to position of e
+                    set s to size of e
+                    return ((item 1 of p) + (item 1 of s) / 2 as integer) & \" \" & ((item 2 of p) + (item 2 of s) / 2 as integer) as text
+                  end if
+                end try
+              end repeat
+            end repeat
+          end tell" | tr -d ','; }
+          LITTLE='using {control down, shift down}'; ADD='using {command down, shift down}'; CMD='using {command down}'
+          set +e
+          D=~/Downloads
+          win; osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 2
+          # Corner of the file area: pile center; $1/$2 = offset from it
+          corner() { CX=$((X+W-10-12-46)); CY=$((Y+H-10-12-42)); }
+          corner; snap 01-empty
+          F=$(at photo-1.jpg); echo "photo-1 at $F"
+          ( sleep 2.6; screencapture -x /tmp/live/02-dropzone.png ) & /tmp/mouse drag $F $CX $CY 2; sleep 2; st dropped; snap 03-one
+          for f in note-1 photo-2 photo-3 photo-4; do /tmp/mouse click $(at $f); sleep 0.5; key 1 "$ADD"; done; st added; snap 04-pile
+          /tmp/mouse click $CX $CY; sleep 2; snap 05-open
+          /tmp/mouse move $((CX-100)) $((CY-42-8-10-32-10-20-40)); sleep 1; snap 06-hover
+          /tmp/mouse click $((CX-100)) $((CY-42-8-10-32-10-20-40)); sleep 1; key 126; snap 07-selected
+          key 49; sleep 2; snap 08-preview; key 49; key 53; sleep 1; snap 09-closed
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 3
+          /tmp/mouse click $CX $CY; sleep 2; snap 10-dark; /tmp/mouse click $CX $CY; sleep 1
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 2
+          ( sleep 2.2; screencapture -x /tmp/live/11-dragging.png ) & /tmp/mouse drag $CX $CY $((X+W+60)) $((Y+100)) 1; sleep 3; ls ~/Desktop; st afterdrag; snap 12-dragged
+          mv $D/photo-4.jpg ~/.Trash/ 2>/dev/null || rm $D/photo-4.jpg; sleep 2; snap 13-missing
+          # Little
+          key 49 "$LITTLE"; sleep 1; win; corner; snap 14-little
+          /tmp/mouse click $CX $CY; sleep 2; snap 15-little-open; key 53; sleep 1; snap 16-little-esc; key 53; sleep 1; snap 17-little-closed
+          # Move into another folder
+          osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 1; win; corner
+          key 19 'using {command down, option down}'; sleep 1; /tmp/mouse click $CX $CY; sleep 2; snap 18-other-folder
+          /tmp/mouse click $((CX-170)) $((CY-42-8-10-16)); sleep 4; st moved; ls ~/Work/website $D; snap 19-moved
+          kill $pid; sleep 2
+          # Split view
+          python3 - <<'PY'
+          import json
+          s=json.load(open('/tmp/state/state.json')); w=s['workspaces'][0]; t=w['tabs']
+          w['splitTabID']=t[1]['id']; w['activeTabID']=t[0]['id']
+          print('SPLITKEYS',list(w),s.get('views')); json.dump(s,open('/tmp/state/state.json','w'))
+          PY
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
+          sleep 6; osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 1
+          for f in note-2 note-3 note-4; do /tmp/mouse click $(at $f); sleep 0.5; key 1 "$ADD"; done; win; corner; /tmp/mouse click $CX $CY; sleep 2; snap 20-split
+          kill $pid || true; cat /tmp/live/log.txt | tail -20
+      - name: Print
+        if: always()
+        run: |
+          for f in /tmp/live/*.png; do
+            sips -s format jpeg -s formatOptions 60 -Z 1600 $f --out /tmp/o.jpg >/dev/null
+            echo "SHOT-BEGIN $(basename $f .png)"; base64 -i /tmp/o.jpg | fold -w 1000; echo "SHOT-END"
+          done
