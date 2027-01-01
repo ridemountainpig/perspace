@@ -288,9 +288,13 @@ final class ShelfTests: XCTestCase {
         let window = try XCTUnwrap(controller.window)
         window.contentView?.addSubview(bar)
         let item = NSMenuItem(title: "", action: #selector(LittlePerspaceController.sfTrash(_:)), keyEquivalent: "")
-        controller.model.selection = [a]
-        let loaded = Date().addingTimeInterval(5)
-        while controller.content.targetURLs().isEmpty, Date() < loaded { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        func wait(_ done: () -> Bool) {
+            let end = Date().addingTimeInterval(5)
+            while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        wait { controller.model.items.contains { $0.name == "a.txt" } } // Loading clears the selection
+        controller.model.selection = Set(controller.model.items.filter { $0.name == "a.txt" }.map(\.url))
+        wait { !controller.content.targetURLs().isEmpty }
         XCTAssertEqual(controller.content.targetURLs().map(\.lastPathComponent), ["a.txt"]) // What ⌘⌫ would trash
         XCTAssertTrue(controller.validateMenuItem(item))
         bar.setOpen(true)
