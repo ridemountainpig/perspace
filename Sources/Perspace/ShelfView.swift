@@ -559,7 +559,7 @@ private struct ShelfPile: View {
     let actions: ShelfContent.Actions
     @State private var hovering = false
 
-    private static let size: CGFloat = 52
+    private static let size: CGFloat = 54
     /// From the top item down
     private static let poses: [(angle: Double, x: CGFloat, y: CGFloat)] = [(-3, 0, 1), (10, 12, -1), (-13, -13, 1)]
 
@@ -592,7 +592,8 @@ private struct ShelfPile: View {
                 .frame(minWidth: 22, minHeight: 22)
                 .background(Capsule().fill(Color(nsColor: state.tint)))
                 .overlay(Capsule().inset(by: -1).stroke(Color(nsColor: .textBackgroundColor), lineWidth: 2))
-                .padding(4)
+                .padding(.top, 10)
+                .padding(.trailing, 6)
         }
         .overlay(ShelfDragHandle(
             items: { [shelf] in shelf.available.map { (url: $0, icon: shelf.icons[$0.path]) } },
@@ -695,6 +696,7 @@ private extension View {
     func shelfSurface(radius: CGFloat, highlight: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(shape.fill(highlight?.opacity(0.14) ?? .clear))
+            .background(shape.fill(Color(nsColor: .textBackgroundColor).opacity(0.55)))
             .background(.regularMaterial, in: shape)
             .overlay(shape.strokeBorder(highlight ?? Color.primary.opacity(0.1), lineWidth: highlight == nil ? 0.5 : 2))
             .shadow(color: .black.opacity(0.18), radius: 7, y: 3)

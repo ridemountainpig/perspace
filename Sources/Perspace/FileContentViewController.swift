@@ -22,6 +22,7 @@ final class FileContentViewController: NSViewController {
     private var previewTargetWidth: CGFloat = -1
     private var previewObserver: NSObjectProtocol?
     private var cardFrameObserver: NSObjectProtocol?
+    private var tableFrameObserver: NSObjectProtocol?
     private let dropOverlay = DropZoneOverlay()
     private var leadingInset: NSLayoutConstraint?
     private var trailingInset: NSLayoutConstraint?
@@ -73,6 +74,7 @@ final class FileContentViewController: NSViewController {
     deinit {
         if let previewObserver { NotificationCenter.default.removeObserver(previewObserver) }
         if let cardFrameObserver { NotificationCenter.default.removeObserver(cardFrameObserver) }
+        if let tableFrameObserver { NotificationCenter.default.removeObserver(tableFrameObserver) }
     }
 
     init(model: BrowserModel, chrome: ChromeState) {
@@ -184,6 +186,12 @@ final class FileContentViewController: NSViewController {
             self?.updatePreviewVisibility()
             // The table's own frame follows in the same layout pass; fit once it has settled
             DispatchQueue.main.async { self?.fitNameColumn() }
+        }
+        // The preview column sliding in or out changes only the width of the files
+        tableScroll.postsFrameChangedNotifications = true
+        tableFrameObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: tableScroll, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.updatePillSpace() }
         }
         refresh()
     }
