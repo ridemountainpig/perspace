@@ -9,7 +9,7 @@ ok "drop on a pile adds" '[ $(count) = 2 ]'
 $M drag $(f 2) $CX $CY 1; sleep 2; ok "same file twice is added once" '[ $(count) = 2 ]'
 $M click $CX $CY; sleep 1; mv $D/photo-1.jpg $D/renamed.jpg; sleep 3; st renamed; snap b03-renamed
 ok "rename followed" 'on $D/renamed.jpg'
-cp Resources/Wallpapers/wallpaper-2.jpg $D/renamed.jpg; sleep 3; snap b04-new-content
+cp Resources/Wallpapers/wallpaper-2.jpg $D/renamed.jpg; sleep 3; $M click $CX $CY; sleep 1; $M click $CX $CY; sleep 2; snap b04-new-content
 osascript -e 'quit app "Perspace"'; sleep 3; pgrep -x Perspace; launch; $M click $CX $CY; sleep 1; snap b05-reopened; ok "kept after reopening" '[ $(count) = 2 ]'
 hdiutil create -quiet -size 20m -fs HFS+ -volname Stick /tmp/stick.dmg; hdiutil attach -quiet /tmp/stick.dmg; cp $D/photo-3.jpg /Volumes/Stick/disk.jpg
 pkill -x Perspace; sleep 1; fresh $WS /Volumes/Stick/disk.jpg $D/note-3.txt; $M click $CX $CY; sleep 1; snap b06-disk
