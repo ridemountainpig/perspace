@@ -183,11 +183,11 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(Shelf.taken(along: [("/x/f", "/y/f 2")], of: ["/x/f/a", "/x/f b", "/z/f"]), ["/x/f/a", "/y/f 2/a"])
     }
 
-    // MARK: The strip
+    // MARK: The pile and its list
 
-    func testTheStripIsThereOnlyWithItemsOrDuringADrag() throws {
+    func testItIsThereOnlyWithItemsOrDuringADrag() throws {
         let shelf = Shelf(store: makeStore())
-        let bar = ShelfBarView(shelf: shelf)
+        let bar = ShelfView(shelf: shelf)
         XCTAssertFalse(bar.isWanted)
         shelf.add([try file("a.txt")])
         XCTAssertTrue(bar.isWanted)
@@ -202,10 +202,11 @@ final class ShelfTests: XCTestCase {
         let shelf = Shelf(store: makeStore())
         let a = try file("a.txt"), b = try file("b.txt")
         shelf.add([a, b])
-        let bar = ShelfBarView(shelf: shelf)
+        let bar = ShelfView(shelf: shelf)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 70), styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = bar
+        bar.setOpen(true)
         XCTAssertTrue(window.makeFirstResponder(bar)) // Selects the first item
         let delete = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
@@ -221,10 +222,11 @@ final class ShelfTests: XCTestCase {
         let a = try file("a.txt"), b = try file("b.txt")
         shelf.add([a, b])
         wait("bookmarks") { store.state.shelf.allSatisfy { $0.bookmark != nil } }
-        let bar = ShelfBarView(shelf: shelf)
+        let bar = ShelfView(shelf: shelf)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 70), styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = bar
+        bar.setOpen(true)
         XCTAssertTrue(window.makeFirstResponder(bar)) // Selects the first item
         let renamed = src.appendingPathComponent("renamed.txt")
         try FileManager.default.moveItem(at: a, to: renamed)
@@ -235,5 +237,44 @@ final class ShelfTests: XCTestCase {
         bar.keyDown(with: delete)
         XCTAssertEqual(shelf.items.map(\.path), [b.path])
         XCTAssertTrue(exists(renamed))
+    }
+
+    func testTheListOpensAndClosesAgainWhenEmptied() throws {
+        let shelf = Shelf(store: makeStore())
+        let bar = ShelfView(shelf: shelf)
+        bar.setOpen(true)
+        XCTAssertFalse(bar.isOpen) // Nothing to list
+        let a = try file("a.txt")
+        shelf.add([a])
+        XCTAssertFalse(bar.isOpen)
+        bar.setOpen(true)
+        XCTAssertTrue(bar.isOpen)
+        shelf.clear()
+        XCTAssertFalse(bar.isOpen || bar.isWanted)
+        shelf.add([a])
+        XCTAssertFalse(bar.isOpen)
+        XCTAssertTrue(bar.isWanted)
+    }
+
+    func testClicksBesideThePileGoToTheFilesBehind() throws {
+        let shelf = Shelf(store: makeStore())
+        shelf.add([try file("a.txt")])
+        let bar = ShelfView(shelf: shelf)
+        bar.setOpen(true)
+        let size = ShelfLayout.size(.open, items: 1)
+        bar.frame = NSRect(origin: .zero, size: size)
+        XCTAssertNil(bar.hitTest(NSPoint(x: 20, y: 20))) // Left of the pile, below the list
+        XCTAssertNotNil(bar.hitTest(NSPoint(x: size.width - 40, y: 40)))
+        XCTAssertNotNil(bar.hitTest(NSPoint(x: 40, y: size.height - 30)))
+    }
+
+    func testWhiteTextIsReadableOnEveryPresetColor() throws {
+        for preset in WorkspaceTheme.presets {
+            let theme = WorkspaceTheme(hex: preset.hex, strength: 0.5, symbol: "folder")
+            let c = try XCTUnwrap(theme.fill.usingColorSpace(.sRGB))
+            func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+            XCTAssertGreaterThanOrEqual(1.05 / (luminance + 0.05), 4.49, preset.name)
+        }
     }
 }

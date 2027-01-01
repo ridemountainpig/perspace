@@ -78,6 +78,15 @@ struct WorkspaceTheme: Equatable {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [nsColor]))
     }
 
+    /// The color to put white text on: darkened as far as it takes to read it (4.5 : 1)
+    var fill: NSColor {
+        guard var c = nsColor.usingColorSpace(.sRGB) else { return nsColor }
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        while 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent) > 1.05 / 4.5 - 0.05,
+              let darker = c.blended(withFraction: 0.05, of: .black)?.usingColorSpace(.sRGB) { c = darker }
+        return c
+    }
+
     /// Tint layer over the window's frosted-glass background (strength tuned separately for light and dark mode)
     var frameTint: NSColor {
         let base = nsColor

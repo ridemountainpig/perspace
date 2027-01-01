@@ -12,7 +12,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     let model: BrowserModel
     let content: FileContentViewController
     private let chrome: ChromeState
-    private weak var shelfBar: ShelfBarView?
+    private weak var shelfView: ShelfView?
     private var titleSubscription: AnyCancellable?
     /// The app was in the background when the window opened: closing it gives the keyboard back to the app that had it
     private let appWasActive = NSApp.isActive
@@ -125,11 +125,12 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let frame = WorkspaceFrameViewController(split: split)
         window.contentViewController = frame
         frame.tintView.color = theme.frameTint
-        frame.shelfBar.keepsKeyboard = true
-        frame.shelfBar.target = { [weak self] in self?.model }
-        frame.shelfBar.returnFocus = { [weak self] in self?.content.focusFileView() }
-        shelfBar = frame.shelfBar
-        chrome.fileDragOver = { [weak self] in self?.shelfBar?.fileDragOver() }
+        frame.shelfView.keepsKeyboard = true
+        frame.shelfView.target = { [weak self] in self?.model }
+        frame.shelfView.returnFocus = { [weak self] in self?.content.focusFileView() }
+        frame.shelfPane = { [weak self] in self?.content }
+        shelfView = frame.shelfView
+        chrome.fileDragOver = { [weak self] in self?.shelfView?.fileDragOver() }
         window.minSize = NSSize(width: 480, height: 280)
         let saved = UserDefaults.standard.string(forKey: Self.sizeKey).map(NSSizeFromString) ?? .zero
         window.setContentSize(saved.width >= 480 && saved.height >= 280 ? saved : NSSize(width: 680, height: 440))
@@ -157,10 +158,17 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         DispatchQueue.main.async { withExtendedLifetime(self) {} } // Freed once the click or key that closed it is handled
     }
 
+    /// Returns whether the list was open
+    func closeShelfList() -> Bool {
+        guard let shelfView, shelfView.isOpen else { return false }
+        shelfView.setOpen(false)
+        return true
+    }
+
     /// Closes the preview of a file in the folder or on the shelf; returns whether there was one
     @discardableResult
     func closeQuickLook() -> Bool {
-        content.closeQuickLook() || shelfBar?.closeQuickLook() == true
+        content.closeQuickLook() || shelfView?.closeQuickLook() == true
     }
 
     // MARK: - Keeping a folder
@@ -392,9 +400,9 @@ final class LittlePerspacePanel: NSPanel {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { reclaimKeyboard() }
         if event.type == .keyDown, event.keyCode == 53, attachedSheet == nil, !(firstResponder is NSText),
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
-            // The preview first, then the window
+            // The preview first, then the shelf's list, then the window
             let controller = windowController as? LittlePerspaceController
-            if controller?.closeQuickLook() != true { performClose(nil) }
+            if controller?.closeQuickLook() != true, controller?.closeShelfList() != true { performClose(nil) }
             return
         }
         super.sendEvent(event)

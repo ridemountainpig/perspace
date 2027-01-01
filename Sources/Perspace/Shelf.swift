@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import QuickLookThumbnailing
 
 /// A file or folder kept on the shelf. Only where it is gets remembered: nothing is copied, and taking it off the shelf never touches the file.
 struct ShelfItem: Codable, Equatable, Identifiable {
@@ -40,8 +41,8 @@ extension AppState {
     }
 }
 
-/// The shelf: files collected from anywhere, to drag out or move together later. One for the whole app, shown at the bottom of every
-/// workspace window and of Little Perspace (see ShelfBarView), and saved with the settings. Main thread only, apart from the scan.
+/// The shelf: files collected from anywhere, to drag out or move together later. One for the whole app, shown in the corner of every
+/// workspace window and of Little Perspace (see ShelfView), and saved with the settings. Main thread only, apart from the scan.
 final class Shelf: ObservableObject {
     static let shared = Shelf(store: .shared)
 
@@ -49,7 +50,11 @@ final class Shelf: ObservableObject {
     /// Paths of items that aren't there now: deleted, in the Trash, or on a disk that isn't connected
     @Published private(set) var missing: Set<String> = []
     @Published private(set) var icons: [String: NSImage] = [:]
-    /// Shown briefly in the bar when not everything fit
+    /// Pictures of the contents, for files that have one (images, PDFs…)
+    @Published private(set) var thumbnails: [String: NSImage] = [:]
+    /// Names of the folders the items are in, as Finder shows them
+    @Published private(set) var folderNames: [String: String] = [:]
+    /// Shown briefly in the list when not everything fit
     @Published private(set) var notice: String?
 
     private let store: Store
@@ -62,6 +67,9 @@ final class Shelf: ObservableObject {
     private var revision = 0
     /// The folders the items are in: anything added, removed or renamed there may be one of them
     private var watchers: [String: DispatchSourceFileSystemObject] = [:]
+
+    /// What each thumbnail was made from (or asked for): a changed file gets a new one
+    private var thumbnailDates: [String: Date] = [:]
 
     private static let scanQueue = DispatchQueue(label: "Perspace.shelf", qos: .utility)
 
@@ -97,6 +105,8 @@ final class Shelf: ObservableObject {
     var available: [URL] { items.filter { !missing.contains($0.path) }.map(\.url) }
 
     func isMissing(_ item: ShelfItem) -> Bool { missing.contains(item.path) }
+
+    func image(for item: ShelfItem) -> NSImage? { thumbnails[item.path] ?? icons[item.path] }
 
     func contains(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.path
@@ -196,6 +206,9 @@ final class Shelf: ObservableObject {
         guard !current.isEmpty else {
             if !missing.isEmpty { missing = [] }
             if !icons.isEmpty { icons = [:] }
+            if !thumbnails.isEmpty { thumbnails = [:] }
+            if !folderNames.isEmpty { folderNames = [:] }
+            thumbnailDates = [:]
             watch([])
             return
         }
@@ -224,11 +237,18 @@ final class Shelf: ObservableObject {
         var bookmarks: [String: FolderBookmark] = [:]
         var missing: Set<String> = []
         var icons: [String: NSImage] = [:]
+        /// Modification dates of the files (not folders, which have no picture of their contents)
+        var modified: [String: Date] = [:]
+        var folderNames: [String: String] = [:]
     }
 
     /// Runs in the background
     static func scan(_ items: [ShelfItem], knownIcons: Set<String> = []) -> Scan {
         var result = Scan()
+        func nameFolder(of path: String) {
+            let parent = (path as NSString).deletingLastPathComponent
+            if result.folderNames[parent] == nil { result.folderNames[parent] = FolderPicker.displayName(parent) }
+        }
         for item in items {
             var path = item.path
             // Whatever is at its path is the item, even when the original still exists elsewhere: many apps save by
@@ -236,6 +256,7 @@ final class Shelf: ObservableObject {
             if !FileManager.default.fileExists(atPath: path) {
                 guard let found = item.bookmark?.locate(foldersOnly: false), found != path else {
                     result.missing.insert(path)
+                    nameFolder(of: path)
                     continue
                 }
                 result.moved[path] = found
@@ -244,6 +265,9 @@ final class Shelf: ObservableObject {
             if path != item.path || item.bookmark?.matches(path) != true, let bookmark = FolderBookmark(path: path) {
                 result.bookmarks[path] = bookmark
             }
+            nameFolder(of: path)
+            let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
+            if values?.isDirectory != true { result.modified[path] = values?.contentModificationDate ?? .distantPast }
             if !knownIcons.contains(path) { result.icons[path] = NSWorkspace.shared.icon(forFile: path) }
         }
         return result
@@ -256,7 +280,28 @@ final class Shelf: ObservableObject {
         let paths = Set(items.map(\.path))
         let nextIcons = icons.merging(scan.icons) { $1 }.filter { paths.contains($0.key) }
         if !scan.icons.isEmpty || nextIcons.count != icons.count { icons = nextIcons }
+        if folderNames != scan.folderNames { folderNames = scan.folderNames }
+        for (old, new) in scan.moved {
+            if let image = thumbnails.removeValue(forKey: old) { thumbnails[new] = image }
+            thumbnailDates[new] = thumbnailDates.removeValue(forKey: old)
+        }
+        if thumbnails.keys.contains(where: { !paths.contains($0) }) { thumbnails = thumbnails.filter { paths.contains($0.key) } }
+        thumbnailDates = thumbnailDates.filter { paths.contains($0.key) }
+        for (path, date) in scan.modified where paths.contains(path) && thumbnailDates[path] != date { loadThumbnail(path, date: date) }
         watch(Set(items.map(\.parent)))
+    }
+
+    private func loadThumbnail(_ path: String, date: Date) {
+        thumbnailDates[path] = date
+        let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 64, height: 64),
+                                                   scale: NSScreen.screens.map(\.backingScaleFactor).max() ?? 2, representationTypes: .thumbnail)
+        QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
+            guard let image = thumbnail?.nsImage else { return } // The icon stays
+            DispatchQueue.main.async {
+                guard let self, self.thumbnailDates[path] == date else { return }
+                self.thumbnails[path] = image
+            }
+        }
     }
 
     private func watch(_ folders: Set<String>) {

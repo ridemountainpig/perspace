@@ -538,11 +538,11 @@
 "Add to Shelf" = "シェルフに追加";
 "Remove from Shelf" = "シェルフから取り除く";
 "Shelf" = "シェルフ";
-"Drop files here to keep them on the shelf" = "ここにドロップしてシェルフに置いておく";
 "Move All Here" = "すべてここに移動";
 "Copy All Here" = "すべてここにコピー";
 "Clear Shelf" = "空にする";
-"Drag Out All %ld" = "%ld項目をまとめてドラッグ";
+"Move Here" = "ここに移動";
+"Click to see what's on the shelf. Drag to take everything out." = "クリックでシェルフの中身を表示、ドラッグですべて取り出せます";
 "Moves these items to the current folder and takes them off the shelf" = "これらの項目を現在のフォルダに移動し、シェルフから取り除きます";
 "Copies these items to the current folder. They stay on the shelf." = "これらの項目を現在のフォルダにコピーします。シェルフには残ります。";
 "Takes everything off the shelf. The files aren't deleted." = "シェルフを空にします。ファイルは削除されません。";

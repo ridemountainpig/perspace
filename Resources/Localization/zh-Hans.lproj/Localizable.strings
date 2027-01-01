@@ -538,11 +538,11 @@
 "Add to Shelf" = "添加到暂存区";
 "Remove from Shelf" = "从暂存区移除";
 "Shelf" = "暂存区";
-"Drop files here to keep them on the shelf" = "拖到这里，先放进暂存区";
 "Move All Here" = "全部移到这里";
 "Copy All Here" = "全部拷贝到这里";
 "Clear Shelf" = "清空";
-"Drag Out All %ld" = "拖出全部 %ld 个";
+"Move Here" = "移到这里";
+"Click to see what's on the shelf. Drag to take everything out." = "点一下查看暂存区里的项目，拖动可以全部拖出";
 "Moves these items to the current folder and takes them off the shelf" = "将这些项目移到当前文件夹，并从暂存区移除";
 "Copies these items to the current folder. They stay on the shelf." = "将这些项目拷贝到当前文件夹，暂存区会保留";
 "Takes everything off the shelf. The files aren't deleted." = "清空暂存区，不会删除文件";

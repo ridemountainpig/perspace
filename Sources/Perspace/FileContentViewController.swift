@@ -206,8 +206,30 @@ final class FileContentViewController: NSViewController {
         super.viewDidLayout()
         updatePreviewVisibility()
         fitNameColumn()
-        let width = tableScroll.frame.width
+        updatePillSpace()
+    }
+
+    /// The capsule is centered, so what the shelf takes on the right is missing on the left too
+    private func updatePillSpace() {
+        let width = tableScroll.frame.width - 2 * shelfClearance
         if abs(pillSpace.width - width) >= 1 { pillSpace.width = width }
+    }
+
+    /// The files, without the header's and the preview column's width
+    var fileArea: NSView {
+        _ = view
+        return tableScroll
+    }
+
+    /// Width the shelf's pile covers in the bottom right corner; 0 when it isn't here
+    var shelfClearance: CGFloat = 0 {
+        didSet {
+            guard shelfClearance != oldValue else { return }
+            // The last files can be scrolled clear of it
+            let bottom = shelfClearance > 0 ? ShelfLayout.pile.height + ShelfLayout.margin : Self.pillClearance
+            for scroll in [tableScroll, gridScroll] { scroll.contentInsets.bottom = bottom }
+            updatePillSpace()
+        }
     }
 
     /// Column widths are shared by all windows and stored in settings; in narrower places (one pane of a split view, with the preview column open)

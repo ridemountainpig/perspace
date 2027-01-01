@@ -140,10 +140,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.focusFiles = { [weak self] in self?.content.focusFileView() }
         chrome.airDrop = { [weak self] in self?.content.airDropSelection() }
         chrome.share = { [weak self] in self?.content.shareSelection(from: $0) }
-        let shelfBar = frameController.shelfBar
-        shelfBar.target = { [weak self] in self?.model }
-        shelfBar.returnFocus = { [weak self] in self?.content.focusFileView() }
-        chrome.fileDragOver = { [weak shelfBar] in shelfBar?.fileDragOver() }
+        let shelfView = frameController.shelfView
+        shelfView.target = { [weak self] in self?.model }
+        shelfView.returnFocus = { [weak self] in self?.content.focusFileView() }
+        chrome.fileDragOver = { [weak shelfView] in shelfView?.fileDragOver() }
+        frameController.shelfPane = { [weak self] in self.map { $0.secondaryContent ?? $0.primaryContent } }
 
         cancellable = primaryModel.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
         refreshSubtitle()
@@ -303,6 +304,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         primaryContent.setCardInsets(leading: FileContentViewController.cardInsetValue, trailing: FileContentViewController.splitGapInset)
         c.setCardInsets(leading: FileContentViewController.splitGapInset, trailing: FileContentViewController.cardInsetValue)
         c.setTransparency(chrome.theme.transparency)
+        frameController.dockShelf()
         widenForSplitIfNeeded()
         DispatchQueue.main.async { [weak self] in self?.applySplitRatio() }
     }
@@ -316,6 +318,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         secondaryCancellable = nil
         split.splitViewItems[1].minimumThickness = 380
         primaryContent.setCardInsets(leading: FileContentViewController.cardInsetValue, trailing: FileContentViewController.cardInsetValue)
+        frameController.dockShelf()
         focusedPane = .primary
         chrome.focusedModel = primaryModel
         if hadFocus { window?.makeFirstResponder(primaryContent.activeView) }
@@ -686,6 +689,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         if appliedTint != theme {
             appliedTint = theme
             frameController.tintView.color = theme.frameTint
+            frameController.shelfView.tint = theme.fill
             applyTransparency(theme.transparency)
         }
     }
@@ -949,24 +953,27 @@ final class WorkspaceWindow: NSWindow {
     }
 }
 
-/// Bottom layer: frosted glass + the workspace accent color, with the split view on top and the shelf below it
+/// Bottom layer: frosted glass + the workspace accent color, with the split view on top and the shelf floating in its corner
 final class WorkspaceFrameViewController: NSViewController {
     let split: NSSplitViewController
     let tintView = TintView()
-    let shelfBar = ShelfBarView()
-    private lazy var splitBottom = split.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+    let shelfView = ShelfView()
+    /// The pane the shelf is in the corner of
+    var shelfPane: () -> FileContentViewController? = { nil }
+    private weak var dockedPane: FileContentViewController?
+    private var shelfTrailing: NSLayoutConstraint?
     private let effect = NSVisualEffectView()
 
     /// 0: the original frosted glass; higher values thin the glass so the desktop behind shows through more (the accent tint stays)
     func setTransparency(_ value: Double) {
         _ = view
         effect.alphaValue = CGFloat(1 - 0.85 * value)
-        shelfBar.transparency = CGFloat(value)
     }
     var onLayout: (() -> Void)?
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        dockShelf()
         onLayout?()
     }
 
@@ -996,51 +1003,39 @@ final class WorkspaceFrameViewController: NSViewController {
         addChild(split)
         split.view.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(split.view)
-        shelfBar.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(shelfBar)
+        shelfView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(shelfView)
         let inset = FileContentViewController.cardInsetValue
+        // Until there's a pane to go by (see dockShelf)
+        let edge = shelfView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
+        edge.priority = .defaultLow
         NSLayoutConstraint.activate([
             split.view.topAnchor.constraint(equalTo: root.topAnchor),
-            splitBottom,
+            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             split.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            shelfBar.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            shelfBar.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            shelfBar.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
-            shelfBar.heightAnchor.constraint(equalToConstant: ShelfBarView.height),
+            shelfView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset - 2),
+            shelfView.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: inset + ContentHeader.height),
+            edge,
         ])
-        shelfBar.isHidden = !shelfBar.isWanted
-        splitBottom.constant = shelfSpace
-        shelfBar.onWantedChange = { [weak self] in self?.updateShelf() }
+        shelfView.onShapeChange = { [weak self] in self?.updateShelfClearance() }
     }
 
-    /// The file cards end above the shelf, with the same gap as at the window's edge
-    private var shelfSpace: CGFloat {
-        shelfBar.isWanted ? -(ShelfBarView.height + FileContentViewController.cardInsetValue) : 0
+    /// Puts the shelf in the corner of the pane's files, beside the preview column
+    func dockShelf() {
+        guard let pane = shelfPane(), pane !== dockedPane || shelfTrailing?.isActive != true,
+              pane.fileArea.isDescendant(of: view) else { return }
+        shelfTrailing?.isActive = false
+        dockedPane?.shelfClearance = 0
+        let trailing = shelfView.trailingAnchor.constraint(equalTo: pane.fileArea.trailingAnchor, constant: -2)
+        trailing.isActive = true
+        shelfTrailing = trailing
+        dockedPane = pane
+        updateShelfClearance()
     }
 
-    private func updateShelf() {
-        let wanted = shelfBar.isWanted
-        guard view.window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            shelfBar.isHidden = !wanted
-            shelfBar.alphaValue = 1
-            splitBottom.constant = shelfSpace
-            return
-        }
-        if wanted, shelfBar.isHidden {
-            shelfBar.alphaValue = 0
-            shelfBar.isHidden = false
-        }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.2
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            splitBottom.animator().constant = shelfSpace
-            shelfBar.animator().alphaValue = wanted ? 1 : 0
-        }, completionHandler: { [weak self] in
-            // Wanted again by now: another animation is showing it
-            guard let self, !self.shelfBar.isWanted else { return }
-            self.shelfBar.isHidden = true
-        })
+    private func updateShelfClearance() {
+        dockedPane?.shelfClearance = shelfView.holdsItems ? ShelfLayout.pile.width + ShelfLayout.margin : 0
     }
 }
 
