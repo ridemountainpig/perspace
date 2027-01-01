@@ -692,14 +692,12 @@ private struct ShelfThumbnail: View {
 }
 
 private extension View {
-    /// Frosted and floating, like the status capsule
+    /// A floating card. Opaque, and only the card casts the shadow: through a see-through one, the shadow of everything on it would turn it gray.
     func shelfSurface(radius: CGFloat, highlight: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(shape.fill(highlight?.opacity(0.14) ?? .clear))
-            .background(shape.fill(Color(nsColor: .textBackgroundColor).opacity(0.55)))
-            .background(.regularMaterial, in: shape)
+        return background(shape.fill(highlight?.opacity(0.14) ?? Color.primary.opacity(0.03)))
+            .background(shape.fill(Color(nsColor: .textBackgroundColor)).shadow(color: .black.opacity(0.2), radius: 7, y: 3))
             .overlay(shape.strokeBorder(highlight ?? Color.primary.opacity(0.1), lineWidth: highlight == nil ? 0.5 : 2))
-            .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
     }
 }
 
