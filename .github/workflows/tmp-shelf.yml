@@ -48,8 +48,8 @@ jobs:
           SW
           swiftc -O /tmp/mouse.swift -o /tmp/mouse
           A=build/Perspace.app/Contents/MacOS/Perspace
-          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
-          sleep 5; open -a TextEdit; sleep 4
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" -showPreviewPanel NO > /tmp/live/log.txt 2>&1 & pid=$!
+          sleep 6
           key() { osascript -e "tell application \"System Events\" to key code $1 ${2:-}" || true; sleep 1.5; }
           snap() { echo "[$1] front=$(lsappinfo info -only name $(lsappinfo front))"; screencapture -x /tmp/live/$1.png || true; }
           st() { sleep 1; python3 -c "import json;print('$1 SHELF',[i['path'].split('/runner/')[-1]+('+bm' if i.get('bookmark') else '') for i in json.load(open('/tmp/state/state.json')).get('shelf',[])])"; }
@@ -76,13 +76,18 @@ jobs:
           LITTLE='using {control down, shift down}'; ADD='using {command down, shift down}'; CMD='using {command down}'
           set +e
           D=~/Downloads
-          win; osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 2
           # Corner of the file area: pile center; $1/$2 = offset from it
           corner() { CX=$((X+W-10-12-46)); CY=$((Y+H-10-12-42)); }
-          corner; snap 01-empty
-          F=$(at photo-1.jpg); echo "photo-1 at $F"
+          start() { key 49 "using {control down, option down}"; key 18; sleep 2
+            osascript -e 'tell application "System Events" to tell process "Perspace"
+              set position of window 1 to {20, 40}
+              set size of window 1 to {860, 600}
+            end tell'; sleep 1; win; corner; }
+          f() { echo $((X+260)) $((Y+99+28*$1)); }
+          start; snap 01-empty
+          F=$(f 5)
           ( sleep 2.6; screencapture -x /tmp/live/02-dropzone.png ) & /tmp/mouse drag $F $CX $CY 2; sleep 2; st dropped; snap 03-one
-          for f in note-1 photo-2 photo-3 photo-4; do /tmp/mouse click $(at $f); sleep 0.5; key 1 "$ADD"; done; st added; snap 04-pile
+          for n in 1 6 7 8; do /tmp/mouse click $(f $n); sleep 0.5; key 1 "$ADD"; done; st added; snap 04-pile
           /tmp/mouse click $CX $CY; sleep 2; snap 05-open
           /tmp/mouse move $((CX-100)) $((CY-42-8-10-32-10-20-40)); sleep 1; snap 06-hover
           /tmp/mouse click $((CX-100)) $((CY-42-8-10-32-10-20-40)); sleep 1; key 126; snap 07-selected
@@ -96,7 +101,7 @@ jobs:
           key 49 "$LITTLE"; sleep 1; win; corner; snap 14-little
           /tmp/mouse click $CX $CY; sleep 2; snap 15-little-open; key 53; sleep 1; snap 16-little-esc; key 53; sleep 1; snap 17-little-closed
           # Move into another folder
-          osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 1; win; corner
+          start
           key 20 'using {command down, option down}'; sleep 1; /tmp/mouse click $CX $CY; sleep 2; snap 18-other-folder
           /tmp/mouse click $((CX-170)) $((CY-42-8-10-16)); sleep 4; st moved; ls ~/Work/website $D; snap 19-moved
           kill $pid; sleep 2
@@ -108,8 +113,17 @@ jobs:
           print('SPLITKEYS',list(w),s.get('views')); json.dump(s,open('/tmp/state/state.json','w'))
           PY
           SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
-          sleep 6; osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 1
-          for f in note-2 note-3 note-4; do /tmp/mouse click $(at $f); sleep 0.5; key 1 "$ADD"; done; win; corner; /tmp/mouse click $CX $CY; sleep 2; snap 20-split
+          sleep 6; start; snap 20-split-empty
+          for n in 2 3 4; do /tmp/mouse click $(f $n); sleep 0.5; key 1 "$ADD"; done; snap 21-split; /tmp/mouse click $CX $CY; sleep 2; snap 22-split-open
+          kill $pid; sleep 2
+          python3 - <<'PY'
+          import json
+          s=json.load(open('/tmp/state/state.json')); s['workspaces'][0].pop('splitTabID',None)
+          for v in s.get('views',[]): v.pop('splitTabID',None)
+          json.dump(s,open('/tmp/state/state.json','w'))
+          PY
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
+          sleep 6; start; /tmp/mouse click $(f 5); sleep 3; snap 23-with-preview-column
           kill $pid || true; cat /tmp/live/log.txt | tail -20
       - name: Print
         if: always()
