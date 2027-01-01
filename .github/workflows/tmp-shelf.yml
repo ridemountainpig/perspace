@@ -97,13 +97,13 @@ jobs:
           /tmp/mouse click $CX $CY; sleep 2; snap 15-little-open; key 53; sleep 1; snap 16-little-esc; key 53; sleep 1; snap 17-little-closed
           # Move into another folder
           osascript -e 'tell application "System Events" to set frontmost of process "Perspace" to true'; sleep 1; win; corner
-          key 19 'using {command down, option down}'; sleep 1; /tmp/mouse click $CX $CY; sleep 2; snap 18-other-folder
+          key 20 'using {command down, option down}'; sleep 1; /tmp/mouse click $CX $CY; sleep 2; snap 18-other-folder
           /tmp/mouse click $((CX-170)) $((CY-42-8-10-16)); sleep 4; st moved; ls ~/Work/website $D; snap 19-moved
           kill $pid; sleep 2
           # Split view
           python3 - <<'PY'
           import json
-          s=json.load(open('/tmp/state/state.json')); w=s['workspaces'][0]; t=w['tabs']
+          s=json.load(open('/tmp/state/state.json')); w=s['workspaces'][0]; t=[next(x for x in w['tabs'] if x['rootPath'].endswith(e)) for e in ('/Downloads','/Work/website')]
           w['splitTabID']=t[1]['id']; w['activeTabID']=t[0]['id']
           print('SPLITKEYS',list(w),s.get('views')); json.dump(s,open('/tmp/state/state.json','w'))
           PY
