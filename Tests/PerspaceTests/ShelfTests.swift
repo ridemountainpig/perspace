@@ -261,7 +261,7 @@ final class ShelfTests: XCTestCase {
         shelf.add([try file("a.txt")])
         let bar = ShelfView(shelf: shelf)
         bar.setOpen(true)
-        let size = ShelfLayout.size(.open, items: 1)
+        let size = ShelfLayout.size(.open, beside: false, items: 1)
         bar.frame = NSRect(origin: .zero, size: size)
         XCTAssertNil(bar.hitTest(NSPoint(x: 20, y: 20))) // Left of the pile, below the list
         XCTAssertNotNil(bar.hitTest(NSPoint(x: size.width - 40, y: 40)))
@@ -296,5 +296,14 @@ final class ShelfTests: XCTestCase {
         controller.sfTrash(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+    }
+
+    /// Little Perspace at its smallest, where no file would fit in a list above the pile
+    func testInALowWindowTheListGoesBesideThePile() {
+        let low = CGSize(width: 462, height: 218)
+        XCTAssertTrue(ShelfLayout.fitsBetterBeside(items: 3, in: low))
+        XCTAssertFalse(ShelfLayout.fitsBetterBeside(items: 3, in: CGSize(width: 300, height: 218))) // Not wide enough
+        XCTAssertFalse(ShelfLayout.fitsBetterBeside(items: 3, in: CGSize(width: 640, height: 540)))
+        XCTAssertGreaterThanOrEqual(low.height - 2 * ShelfLayout.margin - ShelfLayout.listChrome, 2 * ShelfLayout.rowHeight)
     }
 }

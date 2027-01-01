@@ -11,6 +11,8 @@ final class ShelfViewState: ObservableObject {
     @Published var selected: String?
     /// Files are being dragged over it and would be added
     @Published var isTargeted = false
+    /// The list is beside the pile: above it, a low window has no room for the files
+    @Published fileprivate(set) var isBeside = false
     /// Fills the count and the main button; white text is readable on it
     @Published var tint: NSColor = .controlAccentColor
 
@@ -26,6 +28,10 @@ final class ShelfView: NSView {
     var returnFocus: () -> Void = {}
     /// Little Perspace keeps the keyboard while previewing (see FileContentViewController.toggleQuickLook)
     var keepsKeyboard = false
+    /// The space for the pile and the list
+    var room = CGSize(width: CGFloat.infinity, height: .infinity) {
+        didSet { if room != oldValue { updateSide(items: shelf.items.count) } }
+    }
     /// It appeared, went away, or got its first item
     var onShapeChange: () -> Void = {}
 
@@ -72,7 +78,7 @@ final class ShelfView: NSView {
         height.priority = NSLayoutConstraint.Priority(480)
         NSLayoutConstraint.activate([width, height])
         isHidden = !isWanted
-        setSize(ShelfLayout.size(state.shape, items: shelf.items.count))
+        setSize(ShelfLayout.size(state.shape, beside: false, items: shelf.items.count))
         registerForDraggedTypes([.fileURL])
         shelf.$items.dropFirst().sink { [weak self] in self?.itemsChanged($0) }.store(in: &subscriptions)
         shelf.$missing.dropFirst().sink { [weak self] _ in self?.refreshPreviewSoon() }.store(in: &subscriptions)
@@ -89,7 +95,7 @@ final class ShelfView: NSView {
     /// Clicks beside the pile and the list go to the files behind
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        guard ShelfLayout.parts(state.shape, in: bounds).contains(where: { $0.contains(local) }) else { return nil }
+        guard ShelfLayout.parts(state.shape, beside: state.isBeside, in: bounds).contains(where: { $0.contains(local) }) else { return nil }
         return super.hitTest(point)
     }
 
@@ -99,19 +105,29 @@ final class ShelfView: NSView {
         guard holdsItems, open != isOpen else { return }
         if !open, window?.firstResponder === self { returnFocus() }
         update(open ? .open : .pile, items: shelf.items.count)
+        if open { shelf.check() } // A file that was overwritten in place gets a new thumbnail
+    }
+
+    private func updateSide(items: Int) {
+        let beside = ShelfLayout.fitsBetterBeside(items: items, in: room)
+        guard beside != state.isBeside else { return }
+        state.isBeside = beside
+        if isOpen, settling == nil { setSize(ShelfLayout.size(.open, beside: beside, items: items)) }
     }
 
     private func update(_ shape: ShelfViewState.Shape, items: Int) {
+        updateSide(items: items)
         let changed = shape != state.shape
-        let size = ShelfLayout.size(shape, items: items)
         settling?.cancel()
         let settle: () -> Void = { [weak self] in
             guard let self else { return }
-            self.setSize(size)
+            self.settling = nil
+            self.setSize(ShelfLayout.size(shape, beside: self.state.isBeside, items: items))
             self.isHidden = !self.isWanted
         }
         if shape != .hidden { isHidden = false }
         if window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let size = ShelfLayout.size(shape, beside: state.isBeside, items: items)
             // Room for both while one turns into the other
             setSize(NSSize(width: max(size.width, width.constant), height: max(size.height, height.constant)))
             let work = DispatchWorkItem(block: settle)
@@ -407,19 +423,27 @@ enum ShelfLayout {
     /// Everything in the list but the rows: padding, title and buttons
     static let listChrome: CGFloat = 10 + 26 + 10 + 32 + 10
 
-    static func size(_ shape: ShelfViewState.Shape, items: Int) -> CGSize {
+    /// The list goes beside the pile when that shows more of it and there's enough width
+    static func fitsBetterBeside(items: Int, in room: CGSize) -> Bool {
+        let above = room.height - 2 * margin - pile.height - gap - listChrome
+        return above < CGFloat(min(items, 3)) * rowHeight && room.width >= size(.open, beside: true, items: items).width
+    }
+
+    static func size(_ shape: ShelfViewState.Shape, beside: Bool, items: Int) -> CGSize {
         switch shape {
         case .hidden: return .zero
         case .drop: return CGSize(width: drop.width + 2 * margin, height: drop.height + 2 * margin)
         case .pile: return CGSize(width: pile.width + 2 * margin, height: pile.height + 2 * margin)
         case .open:
-            return CGSize(width: listWidth + 2 * margin,
-                          height: listChrome + CGFloat(min(items, visibleRows)) * rowHeight + gap + pile.height + 2 * margin)
+            let list = listChrome + CGFloat(min(items, visibleRows)) * rowHeight
+            return beside
+                ? CGSize(width: listWidth + gap + pile.width + 2 * margin, height: max(list, pile.height) + 2 * margin)
+                : CGSize(width: listWidth + 2 * margin, height: list + gap + pile.height + 2 * margin)
         }
     }
 
     /// Where the parts are in the view: always in its bottom right corner (y points up)
-    static func parts(_ shape: ShelfViewState.Shape, in bounds: CGRect) -> [CGRect] {
+    static func parts(_ shape: ShelfViewState.Shape, beside: Bool, in bounds: CGRect) -> [CGRect] {
         func corner(_ size: CGSize) -> CGRect {
             CGRect(x: bounds.maxX - margin - size.width, y: bounds.minY + margin, width: size.width, height: size.height)
         }
@@ -428,8 +452,9 @@ enum ShelfLayout {
         case .drop: return [corner(drop)]
         case .pile: return [corner(pile)]
         case .open:
-            let bottom = bounds.minY + margin + pile.height + gap
-            return [corner(pile), CGRect(x: bounds.maxX - margin - listWidth, y: bottom, width: listWidth,
+            let bottom = bounds.minY + margin + (beside ? 0 : pile.height + gap)
+            let right = bounds.maxX - margin - (beside ? pile.width + gap : 0)
+            return [corner(pile), CGRect(x: right - listWidth, y: bottom, width: listWidth,
                                          height: max(0, bounds.maxY - margin - bottom))]
         }
     }
@@ -452,7 +477,9 @@ struct ShelfContent: View {
     let actions: Actions
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: ShelfLayout.gap) {
+        let layout = state.isBeside ? AnyLayout(HStackLayout(alignment: .bottom, spacing: ShelfLayout.gap))
+                                    : AnyLayout(VStackLayout(alignment: .trailing, spacing: ShelfLayout.gap))
+        layout {
             if state.shape == .open {
                 list.transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
             }
@@ -517,7 +544,7 @@ struct ShelfContent: View {
     private var header: some View {
         HStack(spacing: 8) {
             if let notice = shelf.notice {
-                Text(notice).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(1).truncationMode(.middle).help(notice)
+                Text(notice).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2).minimumScaleFactor(0.8).help(notice)
             } else {
                 Text(L("Shelf")).font(.system(size: 13, weight: .bold))
             }
@@ -680,7 +707,7 @@ private struct ShelfThumbnail: View {
                     .clipShape(shape)
                     .padding(framed ? 2 : 0)
                     .background { if framed { shape.fill(.white) } }
-                    .overlay(shape.strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                    .overlay(shape.strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5))
             } else if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
             } else {
