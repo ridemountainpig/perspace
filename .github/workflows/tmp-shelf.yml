@@ -96,7 +96,7 @@ jobs:
           /tmp/mouse click $CX $CY; sleep 2; snap 10-dark; /tmp/mouse click $CX $CY; sleep 1
           osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 2
           ( sleep 2.2; screencapture -x /tmp/live/11-dragging.png ) & /tmp/mouse drag $CX $CY $((X+W+60)) $((Y+100)) 1; sleep 3; ls ~/Desktop; st afterdrag; snap 12-dragged
-          mv $D/photo-4.jpg ~/.Trash/ 2>/dev/null || rm $D/photo-4.jpg; sleep 2; snap 13-missing
+          rm ~/Desktop/photo-4.jpg; sleep 2; /tmp/mouse click $CX $CY; sleep 1; sleep 2; snap 13-missing; /tmp/mouse click $CX $CY
           # Little
           key 49 "$LITTLE"; sleep 1; win; corner; snap 14-little
           /tmp/mouse click $CX $CY; sleep 2; snap 15-little-open; key 53; sleep 1; snap 16-little-esc; key 53; sleep 1; snap 17-little-closed
