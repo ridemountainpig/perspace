@@ -262,7 +262,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
     @objc func sfTrash(_ sender: Any?) {
-        if !(window?.firstResponder is ShelfView) { content.trashSelection() }
+        if window?.shelfHasKeyboard != true { content.trashSelection() }
     }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
@@ -302,7 +302,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
             }
         }
         // The shelf has the keyboard: files selected behind it (by a copy that just finished, say) aren't what ⌘⌫ is meant for
-        if item.action == #selector(sfTrash(_:)), window?.firstResponder is ShelfView { return false }
+        if item.action == #selector(sfTrash(_:)), window?.shelfHasKeyboard == true { return false }
         let hasSelection = !model.selection.isEmpty
         switch item.action {
         case #selector(sfGoBack(_:)): return model.canGoBack

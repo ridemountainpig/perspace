@@ -408,6 +408,18 @@ extension ShelfView: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     }
 }
 
+extension NSWindow {
+    /// The shelf itself, or one of its buttons (with Keyboard navigation on, Tab gets there)
+    var shelfHasKeyboard: Bool {
+        var view = firstResponder as? NSView
+        while let current = view {
+            if current is ShelfView { return true }
+            view = current.superview
+        }
+        return false
+    }
+}
+
 // MARK: - What it shows
 
 /// Sizes of the parts, shared by the view (which has to know where clicks belong) and its SwiftUI content

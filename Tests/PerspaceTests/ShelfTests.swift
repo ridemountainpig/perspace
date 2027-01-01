@@ -289,9 +289,19 @@ final class ShelfTests: XCTestCase {
         window.contentView?.addSubview(bar)
         let item = NSMenuItem(title: "", action: #selector(LittlePerspaceController.sfTrash(_:)), keyEquivalent: "")
         controller.model.selection = [a]
+        let loaded = Date().addingTimeInterval(5)
+        while controller.content.targetURLs().isEmpty, Date() < loaded { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertEqual(controller.content.targetURLs().map(\.lastPathComponent), ["a.txt"]) // What ⌘⌫ would trash
         XCTAssertTrue(controller.validateMenuItem(item))
         bar.setOpen(true)
         XCTAssertTrue(window.makeFirstResponder(bar))
+        XCTAssertFalse(controller.validateMenuItem(item))
+        controller.sfTrash(nil)
+        // One of its buttons
+        final class Focusable: NSView { override var acceptsFirstResponder: Bool { true } }
+        let button = Focusable()
+        bar.addSubview(button)
+        XCTAssertTrue(window.makeFirstResponder(button))
         XCTAssertFalse(controller.validateMenuItem(item))
         controller.sfTrash(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

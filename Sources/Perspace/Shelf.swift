@@ -241,6 +241,7 @@ final class Shelf: ObservableObject {
         var icons: [String: NSImage] = [:]
         /// Modification dates of the files (not folders, which have no picture of their contents)
         var modified: [String: Date] = [:]
+        var folders: Set<String> = []
         var folderNames: [String: String] = [:]
     }
 
@@ -269,7 +270,11 @@ final class Shelf: ObservableObject {
             }
             nameFolder(of: path)
             let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
-            if values?.isDirectory != true { result.modified[path] = values?.contentModificationDate ?? .distantPast }
+            if values?.isDirectory == true {
+                result.folders.insert(path)
+            } else {
+                result.modified[path] = values?.contentModificationDate ?? .distantPast
+            }
             if !knownIcons.contains(path) { result.icons[path] = NSWorkspace.shared.icon(forFile: path) }
         }
         return result
@@ -292,6 +297,12 @@ final class Shelf: ObservableObject {
         if thumbnails.keys.contains(where: { !paths.contains($0) }) { thumbnails = thumbnails.filter { paths.contains($0.key) } }
         thumbnailDates = thumbnailDates.filter { paths.contains($0.key) }
         pendingThumbnails.formIntersection(paths)
+        // A folder took the place of a file: it has the file's picture and icon
+        for path in scan.folders where thumbnailDates.removeValue(forKey: path) != nil {
+            pendingThumbnails.remove(path)
+            if thumbnails[path] != nil { thumbnails[path] = nil }
+            icons[path] = NSWorkspace.shared.icon(forFile: path)
+        }
         for (path, date) in scan.modified where paths.contains(path) && thumbnailDates[path] != date { loadThumbnail(path, date: date) }
         watch(Set(items.map(\.parent)))
     }
