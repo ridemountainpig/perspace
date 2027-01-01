@@ -13,7 +13,7 @@ jobs:
       - name: Drive
         run: |
           mkdir -p ~/Work/website/docs ~/Work/Assets ~/Downloads/invoices /tmp/state /tmp/live
-          for n in 1 2 3 4; do printf "Notes $n\n\nSome text for the thumbnail" > ~/Downloads/note-$n.txt; done
+          for n in 1 2 3 4; do for i in $(seq 40); do echo "$n.$i  Meeting notes: ship the shelf, check the corner, and follow up with the team about the next release"; done > ~/Downloads/note-$n.txt; done
           for n in 1 2 3 4; do cp Resources/Wallpapers/wallpaper-$n.jpg ~/Downloads/photo-$n.jpg; done; echo hi > ~/Work/website/README.md
           python3 - <<'PY'
           import json,os,uuid
@@ -48,7 +48,7 @@ jobs:
           SW
           swiftc -O /tmp/mouse.swift -o /tmp/mouse
           A=build/Perspace.app/Contents/MacOS/Perspace
-          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" -showPreviewPanel NO > /tmp/live/log.txt 2>&1 & pid=$!
+          SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" -showPreviewPanel "<false/>" > /tmp/live/log.txt 2>&1 & pid=$!
           sleep 6
           key() { osascript -e "tell application \"System Events\" to key code $1 ${2:-}" || true; sleep 1.5; }
           snap() { echo "[$1] front=$(lsappinfo info -only name $(lsappinfo front))"; screencapture -x /tmp/live/$1.png || true; }
@@ -108,8 +108,9 @@ jobs:
           # Split view
           python3 - <<'PY'
           import json
-          s=json.load(open('/tmp/state/state.json')); w=s['workspaces'][0]; t=[next(x for x in w['tabs'] if x['rootPath'].endswith(e)) for e in ('/Downloads','/Work/website')]
-          w['splitTabID']=t[1]['id']; w['activeTabID']=t[0]['id']
+          s=json.load(open('/tmp/state/state.json')); w=s['workspaces'][0]; vs=[v for v in s.get('views',[]) if v.get('activeTabID')]
+          t=next(x['id'] for o in [w]+vs for x in o.get('tabs',[]) if x['rootPath'].endswith('website'))
+          for o in [w]+vs: o['splitTabID']=t
           print('SPLITKEYS',list(w),s.get('views')); json.dump(s,open('/tmp/state/state.json','w'))
           PY
           SF_STATE_DIR=/tmp/state $A -AppleLanguages "(zh-Hant)" > /tmp/live/log.txt 2>&1 & pid=$!
