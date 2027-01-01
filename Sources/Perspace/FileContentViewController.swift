@@ -1215,7 +1215,9 @@ extension FileContentViewController {
     private func performDrop(_ info: NSDraggingInfo, into target: URL?) -> Bool {
         let op = dragOperation(info, into: target)
         guard let target, !op.isEmpty else { return false }
-        let urls = BrowserModel.fileURLs(on: info.draggingPasteboard)
+        let dropped = BrowserModel.fileURLs(on: info.draggingPasteboard)
+        // The shelf can hold a folder and something inside it: moving the folder takes that along
+        let urls = op == .copy ? dropped : Shelf.outermost(dropped)
         // Wait for the drop animation to finish before moving files, so an error message doesn't freeze the drag
         DispatchQueue.main.async { [weak self] in
             self?.model.transfer(urls, into: target, copy: op == .copy)

@@ -766,7 +766,9 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfCloseSplitPane(_ sender: Any?) { closePane(focusedPane) }
     @objc func sfOtherPane(_ sender: Any?) { focus(focusedPane == .primary ? .secondary : .primary, makeFirstResponder: true) }
     @objc func sfGoUtilities(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: "/Applications/Utilities")) }
-    @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
+    @objc func sfTrash(_ sender: Any?) {
+        if !(window?.firstResponder is ShelfView) { content.trashSelection() }
+    }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
     @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
     @objc func sfAirDrop(_ sender: Any?) { content.airDropSelection() }
@@ -849,6 +851,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             default: break
             }
         }
+        // The shelf has the keyboard: files selected behind it (by a copy that just finished, say) aren't what ⌘⌫ is meant for
+        if item.action == #selector(sfTrash(_:)), window?.firstResponder is ShelfView { return false }
         let hasSelection = !model.selection.isEmpty
         let hasFolder = model.currentURL != nil && model.missingPath == nil
         switch item.action {

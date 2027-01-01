@@ -70,6 +70,7 @@ final class Shelf: ObservableObject {
 
     /// What each thumbnail was made from (or asked for): a changed file gets a new one
     private var thumbnailDates: [String: Date] = [:]
+    private var pendingThumbnails: Set<String> = []
 
     private static let scanQueue = DispatchQueue(label: "Perspace.shelf", qos: .utility)
 
@@ -209,6 +210,7 @@ final class Shelf: ObservableObject {
             if !thumbnails.isEmpty { thumbnails = [:] }
             if !folderNames.isEmpty { folderNames = [:] }
             thumbnailDates = [:]
+            pendingThumbnails = []
             watch([])
             return
         }
@@ -283,23 +285,28 @@ final class Shelf: ObservableObject {
         if folderNames != scan.folderNames { folderNames = scan.folderNames }
         for (old, new) in scan.moved {
             if let image = thumbnails.removeValue(forKey: old) { thumbnails[new] = image }
-            thumbnailDates[new] = thumbnailDates.removeValue(forKey: old)
+            // One that's still being made is for the old path: ask again
+            let date = thumbnailDates.removeValue(forKey: old)
+            if pendingThumbnails.remove(old) == nil { thumbnailDates[new] = date }
         }
         if thumbnails.keys.contains(where: { !paths.contains($0) }) { thumbnails = thumbnails.filter { paths.contains($0.key) } }
         thumbnailDates = thumbnailDates.filter { paths.contains($0.key) }
+        pendingThumbnails.formIntersection(paths)
         for (path, date) in scan.modified where paths.contains(path) && thumbnailDates[path] != date { loadThumbnail(path, date: date) }
         watch(Set(items.map(\.parent)))
     }
 
     private func loadThumbnail(_ path: String, date: Date) {
         thumbnailDates[path] = date
+        pendingThumbnails.insert(path)
         let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 64, height: 64),
                                                    scale: NSScreen.screens.map(\.backingScaleFactor).max() ?? 2, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
-            guard let image = thumbnail?.nsImage else { return } // The icon stays
+            let image = thumbnail?.nsImage // Without one, the icon is shown
             DispatchQueue.main.async {
                 guard let self, self.thumbnailDates[path] == date else { return }
-                self.thumbnails[path] = image
+                self.pendingThumbnails.remove(path)
+                if image != nil || self.thumbnails[path] != nil { self.thumbnails[path] = image }
             }
         }
     }

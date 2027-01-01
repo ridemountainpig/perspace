@@ -277,4 +277,24 @@ final class ShelfTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(1.05 / (luminance + 0.05), 4.49, preset.name)
         }
     }
+
+    /// A copy that finishes while the shelf has the keyboard selects the new files behind it
+    func testCommandDeleteLeavesTheFilesAloneWhileTheShelfHasTheKeyboard() throws {
+        let a = try file("a.txt")
+        let shelf = Shelf(store: makeStore())
+        shelf.add([a])
+        let bar = ShelfView(shelf: shelf)
+        let controller = LittlePerspaceController(startingAt: a.deletingLastPathComponent().path)
+        let window = try XCTUnwrap(controller.window)
+        window.contentView?.addSubview(bar)
+        let item = NSMenuItem(title: "", action: #selector(LittlePerspaceController.sfTrash(_:)), keyEquivalent: "")
+        controller.model.selection = [a]
+        XCTAssertTrue(controller.validateMenuItem(item))
+        bar.setOpen(true)
+        XCTAssertTrue(window.makeFirstResponder(bar))
+        XCTAssertFalse(controller.validateMenuItem(item))
+        controller.sfTrash(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+    }
 }

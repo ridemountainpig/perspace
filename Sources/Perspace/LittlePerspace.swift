@@ -125,6 +125,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let frame = WorkspaceFrameViewController(split: split)
         window.contentViewController = frame
         frame.tintView.color = theme.frameTint
+        frame.shelfView.tint = NSColor(name: nil) { _ in NSColor.controlAccentColor.readableBehindWhite }
         frame.shelfView.keepsKeyboard = true
         frame.shelfView.target = { [weak self] in self?.model }
         frame.shelfView.returnFocus = { [weak self] in self?.content.focusFileView() }
@@ -260,7 +261,9 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
-    @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
+    @objc func sfTrash(_ sender: Any?) {
+        if !(window?.firstResponder is ShelfView) { content.trashSelection() }
+    }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
     @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
@@ -298,6 +301,8 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
             default: break
             }
         }
+        // The shelf has the keyboard: files selected behind it (by a copy that just finished, say) aren't what ⌘⌫ is meant for
+        if item.action == #selector(sfTrash(_:)), window?.firstResponder is ShelfView { return false }
         let hasSelection = !model.selection.isEmpty
         switch item.action {
         case #selector(sfGoBack(_:)): return model.canGoBack
