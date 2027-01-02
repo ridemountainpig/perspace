@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(m, L("Rename"), #selector(W.sfRename(_:)))          // Return (pressed in the list)
             add(m, L("Duplicate"), #selector(W.sfDuplicate(_:)), "d")
             add(m, L("Quick Look"), #selector(W.sfQuickLook(_:)), "y")
+            add(m, L("Add to Shelf"), #selector(W.sfAddToShelf(_:)), "s", [.command, .shift])
             m.addItem(.separator())
             add(m, L("Send with AirDrop…"), #selector(W.sfAirDrop(_:)), "r", [.command, .shift])
             add(m, L("Share…"), #selector(W.sfShare(_:)))

@@ -15,6 +15,8 @@ final class FileContentViewController: NSViewController {
     private let cardView = CardView()
     /// Width available to the status bar (the file area width); when narrow, the status bar uses a shorter wording
     private let pillSpace = PillSpace()
+    private weak var pill: NSView?
+    private var pillCenter: NSLayoutConstraint?
     /// Preview column on the right (can be turned off in Settings; collapses automatically when the file area is too narrow)
     private lazy var previewHost = NSHostingView(rootView: PreviewPanelContainer(model: model))
     private lazy var previewWidth = previewHost.widthAnchor.constraint(equalToConstant: 0)
@@ -22,6 +24,7 @@ final class FileContentViewController: NSViewController {
     private var previewTargetWidth: CGFloat = -1
     private var previewObserver: NSObjectProtocol?
     private var cardFrameObserver: NSObjectProtocol?
+    private var tableFrameObserver: NSObjectProtocol?
     private let dropOverlay = DropZoneOverlay()
     private var leadingInset: NSLayoutConstraint?
     private var trailingInset: NSLayoutConstraint?
@@ -73,6 +76,7 @@ final class FileContentViewController: NSViewController {
     deinit {
         if let previewObserver { NotificationCenter.default.removeObserver(previewObserver) }
         if let cardFrameObserver { NotificationCenter.default.removeObserver(cardFrameObserver) }
+        if let tableFrameObserver { NotificationCenter.default.removeObserver(tableFrameObserver) }
     }
 
     init(model: BrowserModel, chrome: ChromeState) {
@@ -112,6 +116,9 @@ final class FileContentViewController: NSViewController {
         let preview = previewHost
         preview.sizingOptions = []
         pill.sizingOptions = [.intrinsicContentSize]
+        let pillCenter = pill.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor)
+        self.pill = pill
+        self.pillCenter = pillCenter
 
         shadow.translatesAutoresizingMaskIntoConstraints = false
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -141,7 +148,7 @@ final class FileContentViewController: NSViewController {
             header.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: ContentHeader.height),
             // The status bar is centered within the file area (excluding the preview column)
-            pill.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor),
+            pillCenter,
             pill.widthAnchor.constraint(lessThanOrEqualTo: tableScroll.widthAnchor),
             preview.topAnchor.constraint(equalTo: header.bottomAnchor),
             preview.trailingAnchor.constraint(equalTo: card.trailingAnchor),
@@ -185,6 +192,12 @@ final class FileContentViewController: NSViewController {
             // The table's own frame follows in the same layout pass; fit once it has settled
             DispatchQueue.main.async { self?.fitNameColumn() }
         }
+        // The preview column sliding in or out changes only the width of the files
+        tableScroll.postsFrameChangedNotifications = true
+        tableFrameObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: tableScroll, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async { self?.updatePillSpace() }
+        }
         refresh()
     }
 
@@ -206,8 +219,42 @@ final class FileContentViewController: NSViewController {
         super.viewDidLayout()
         updatePreviewVisibility()
         fitNameColumn()
-        let width = tableScroll.frame.width
+        updatePillSpace()
+    }
+
+    /// The capsule is centered, so what the shelf's pile takes on the right is missing on the left too.
+    /// The open list takes more: the capsule moves to the middle of what's left, or away when that's too little.
+    private func updatePillSpace() {
+        let beside = tableScroll.frame.width - shelfListClearance
+        let width = shelfListClearance > 0 ? beside : tableScroll.frame.width - 2 * shelfClearance
+        pill?.isHidden = shelfListClearance > 0 && beside < 120
         if abs(pillSpace.width - width) >= 1 { pillSpace.width = width }
+    }
+
+    /// The files, without the header's and the preview column's width
+    var fileArea: NSView {
+        _ = view
+        return tableScroll
+    }
+
+    /// Width the shelf's open list covers; 0 when it's closed
+    var shelfListClearance: CGFloat = 0 {
+        didSet {
+            guard shelfListClearance != oldValue else { return }
+            pillCenter?.constant = -shelfListClearance / 2
+            updatePillSpace()
+        }
+    }
+
+    /// Width the shelf's pile covers in the bottom right corner; 0 when it isn't here
+    var shelfClearance: CGFloat = 0 {
+        didSet {
+            guard shelfClearance != oldValue else { return }
+            // The last files can be scrolled clear of it
+            let bottom = shelfClearance > 0 ? ShelfLayout.pile.height + ShelfLayout.margin : Self.pillClearance
+            for scroll in [tableScroll, gridScroll] { scroll.contentInsets.bottom = bottom }
+            updatePillSpace()
+        }
     }
 
     /// Column widths are shared by all windows and stored in settings; in narrower places (one pane of a split view, with the preview column open)
@@ -896,6 +943,11 @@ final class FileContentViewController: NSViewController {
         Sharing.showPicker(for: urls.isEmpty ? [model.currentURL].compactMap { $0 } : urls, relativeTo: anchor ?? activeView)
     }
 
+    func addSelectionToShelf() {
+        let urls = targetURLs()
+        if !urls.isEmpty { Shelf.shared.add(urls) }
+    }
+
     func compressSelection() {
         let urls = targetURLs()
         if !urls.isEmpty { model.compress(urls) }
@@ -1058,6 +1110,10 @@ extension FileContentViewController: NSTableViewDataSource, NSTableViewDelegate 
         model.setSort(key: sortKey, ascending: first.ascending)
     }
 
+    func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        (view.window as? LittlePerspacePanel)?.dragEnded(at: screenPoint)
+    }
+
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
         rows.indices.contains(row) ? rows[row].url as NSURL : nil
     }
@@ -1112,6 +1168,10 @@ extension FileContentViewController: NSCollectionViewDataSource, NSCollectionVie
         true
     }
 
+    func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) {
+        (view.window as? LittlePerspacePanel)?.dragEnded(at: screenPoint)
+    }
+
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
         rows.indices.contains(indexPath.item) ? rows[indexPath.item].url as NSURL : nil
     }
@@ -1151,6 +1211,7 @@ extension FileContentViewController {
         }
         let urls = cache.urls
         guard !urls.isEmpty else { return [] }
+        chrome.fileDragOver()
         let targetPath = target.standardizedFileURL.path
         for path in cache.paths {
             // Can't drop into itself or its own subfolders
@@ -1179,7 +1240,9 @@ extension FileContentViewController {
     private func performDrop(_ info: NSDraggingInfo, into target: URL?) -> Bool {
         let op = dragOperation(info, into: target)
         guard let target, !op.isEmpty else { return false }
-        let urls = BrowserModel.fileURLs(on: info.draggingPasteboard)
+        let dropped = BrowserModel.fileURLs(on: info.draggingPasteboard)
+        // The shelf can hold a folder and something inside it: moving the folder takes that along
+        let urls = op == .copy ? dropped : Shelf.outermost(dropped)
         // Wait for the drop animation to finish before moving files, so an error message doesn't freeze the drag
         DispatchQueue.main.async { [weak self] in
             self?.model.transfer(urls, into: target, copy: op == .copy)
@@ -1268,6 +1331,7 @@ extension FileContentViewController: NSMenuDelegate {
         }
         menu.addItem(item(single ? L("Copy") : L("Copy %ld Items", urls.count), #selector(menuCopy), symbol: "doc.on.doc", urls))
         menu.addItem(item(L("Copy Path"), #selector(menuCopyPath), symbol: "link", urls))
+        menu.addItem(item(L("Add to Shelf"), #selector(menuAddToShelf), symbol: "tray.and.arrow.down", urls))
         let compressTitle = single ? L("Compress “%@”", urls[0].lastPathComponent) : L("Compress %ld Items", urls.count)
         menu.addItem(item(compressTitle, #selector(menuCompress), symbol: "archivebox", urls))
         if urls.allSatisfy(FileOperationCenter.isArchive) {
@@ -1335,6 +1399,7 @@ extension FileContentViewController: NSMenuDelegate {
     @objc private func menuInfo(_ sender: Any?) { FinderBridge.showInfo(urls(sender)) }
     @objc private func menuCopy(_ sender: Any?) { model.copyFiles(urls(sender)) }
     @objc private func menuCopyPath(_ sender: Any?) { model.copyPaths(urls(sender)) }
+    @objc private func menuAddToShelf(_ sender: Any?) { Shelf.shared.add(urls(sender)) }
     @objc private func menuTrash(_ sender: Any?) { model.trash(urls(sender)) }
     @objc private func menuRename(_ sender: Any?) {
         let targets = urls(sender)

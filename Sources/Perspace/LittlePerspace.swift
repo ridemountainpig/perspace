@@ -12,6 +12,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     let model: BrowserModel
     let content: FileContentViewController
     private let chrome: ChromeState
+    private weak var shelfView: ShelfView?
     private var titleSubscription: AnyCancellable?
     /// The app was in the background when the window opened: closing it gives the keyboard back to the app that had it
     private let appWasActive = NSApp.isActive
@@ -21,7 +22,8 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     /// Hotkey: opens the window, brings it to this desktop when it's elsewhere or behind, or closes it when it has the keyboard
     static func toggle() {
         guard !WindowCoordinator.shared.isPaused else { return } // Welcome tour in progress
-        if let current, let window = current.window, window.isKeyWindow, window.isOnActiveSpace {
+        if let current, let window = current.window, window.isKeyWindow, window.isOnActiveSpace,
+           (window as? LittlePerspacePanel)?.lostKeyboard != true {
             window.performClose(nil)
         } else {
             show()
@@ -42,6 +44,7 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         // A non-activating panel takes the keyboard without activating the app, which would raise the workspace windows too
         window.orderFrontRegardless()
         window.makeKey()
+        (window as? LittlePerspacePanel)?.reclaimKeyboard()
         controller.content.focusFileView()
     }
 
@@ -122,6 +125,13 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let frame = WorkspaceFrameViewController(split: split)
         window.contentViewController = frame
         frame.tintView.color = theme.frameTint
+        frame.shelfView.tint = NSColor(name: nil) { _ in NSColor.controlAccentColor.readableBehindWhite }
+        frame.shelfView.keepsKeyboard = true
+        frame.shelfView.target = { [weak self] in self?.model }
+        frame.shelfView.returnFocus = { [weak self] in self?.content.focusFileView() }
+        frame.shelfPane = { [weak self] in self?.content }
+        shelfView = frame.shelfView
+        chrome.fileDragOver = { [weak self] in self?.shelfView?.fileDragOver() }
         window.minSize = NSSize(width: 480, height: 280)
         let saved = UserDefaults.standard.string(forKey: Self.sizeKey).map(NSSizeFromString) ?? .zero
         window.setContentSize(saved.width >= 480 && saved.height >= 280 ? saved : NSSize(width: 680, height: 440))
@@ -143,10 +153,23 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
         let defaults = UserDefaults.standard
         defaults.set(NSStringFromSize(window.contentRect(forFrameRect: window.frame).size), forKey: Self.sizeKey)
         if let path = model.currentURL?.path { defaults.set(path, forKey: Self.folderKey) }
-        content.closeQuickLook()
+        closeQuickLook()
         if !appWasActive, window.isKeyWindow, NSApp.isActive { NSApp.deactivate() }
         Self.current = nil
         DispatchQueue.main.async { withExtendedLifetime(self) {} } // Freed once the click or key that closed it is handled
+    }
+
+    /// Returns whether the list was open
+    func closeShelfList() -> Bool {
+        guard let shelfView, shelfView.isOpen else { return false }
+        shelfView.setOpen(false)
+        return true
+    }
+
+    /// Closes the preview of a file in the folder or on the shelf; returns whether there was one
+    @discardableResult
+    func closeQuickLook() -> Bool {
+        content.closeQuickLook() || shelfView?.closeQuickLook() == true
     }
 
     // MARK: - Keeping a folder
@@ -238,9 +261,12 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
     @objc func sfNewFolder(_ sender: Any?) { content.newFolder() }
     @objc func sfRename(_ sender: Any?) { content.beginInlineRename() }
     @objc func sfDuplicate(_ sender: Any?) { content.duplicateSelection() }
-    @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
+    @objc func sfTrash(_ sender: Any?) {
+        if window?.shelfHasKeyboard != true { content.trashSelection() }
+    }
     @objc func sfGetInfo(_ sender: Any?) { content.showInfo() }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
+    @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
     @objc func sfAirDrop(_ sender: Any?) { content.airDropSelection() }
     @objc func sfShare(_ sender: Any?) { content.shareSelection() }
     @objc func sfCompress(_ sender: Any?) { content.compressSelection() }
@@ -275,13 +301,15 @@ final class LittlePerspaceController: NSWindowController, NSWindowDelegate, NSMe
             default: break
             }
         }
+        // The shelf has the keyboard: files selected behind it (by a copy that just finished, say) aren't what ⌘⌫ is meant for
+        if item.action == #selector(sfTrash(_:)), window?.shelfHasKeyboard == true { return false }
         let hasSelection = !model.selection.isEmpty
         switch item.action {
         case #selector(sfGoBack(_:)): return model.canGoBack
         case #selector(sfGoForward(_:)): return model.canGoForward
         case #selector(sfGoUp(_:)): return model.canGoUp
         case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)),
-             #selector(sfDuplicate(_:)), #selector(sfReveal(_:)), #selector(sfCompress(_:)):
+             #selector(sfDuplicate(_:)), #selector(sfReveal(_:)), #selector(sfCompress(_:)), #selector(sfAddToShelf(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
@@ -339,16 +367,47 @@ final class LittlePerspacePanel: NSPanel {
         firstResponder is NSText ? textUndoManager : FileOperationCenter.shared.undoManager
     }
 
+    // MARK: Keyboard after a drag
+
+    /// Dragging a file out of this window gives the keyboard back to the app in front, but AppKit isn't told:
+    /// the window still counts as key, so neither makeKey nor a click would bring the keyboard back.
+    private(set) var lostKeyboard = false
+
+    /// Call when a drag that started in this window ends. Dropped in this window, it goes on working here;
+    /// dropped elsewhere, the keyboard stays with the other app until this window is clicked.
+    func dragEnded(at screenPoint: NSPoint) {
+        guard isKeyWindow, NSWorkspace.shared.frontmostApplication != NSRunningApplication.current else { return }
+        lostKeyboard = true
+        guard frame.contains(screenPoint) else { return }
+        DispatchQueue.main.async { [weak self] in self?.reclaimKeyboard() }
+    }
+
+    /// makeKey does nothing on a window that counts as key, so another panel takes the keyboard for a moment
+    func reclaimKeyboard() {
+        guard lostKeyboard else { return }
+        lostKeyboard = false
+        guard isVisible, isKeyWindow else { return }
+        let other = LittlePerspacePanel(contentRect: NSRect(x: frame.midX, y: frame.midY, width: 1, height: 1),
+                                        styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.alphaValue = 0
+        other.orderFrontRegardless()
+        other.makeKey()
+        makeKey()
+        other.orderOut(nil)
+    }
+
     /// The standard close button is hidden, so close directly instead of clicking it
     override func performClose(_ sender: Any?) { close() }
 
     /// Esc closes the window, except while renaming, typing a path or with a dialog open. Handled here because the file list keeps Esc to itself.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { reclaimKeyboard() }
         if event.type == .keyDown, event.keyCode == 53, attachedSheet == nil, !(firstResponder is NSText),
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
-            // The preview first, then the window
+            // The preview first, then the shelf's list, then the window
             let controller = windowController as? LittlePerspaceController
-            if controller?.content.closeQuickLook() != true { performClose(nil) }
+            if controller?.closeQuickLook() != true, controller?.closeShelfList() != true { performClose(nil) }
             return
         }
         super.sendEvent(event)

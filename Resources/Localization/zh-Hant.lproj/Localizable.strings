@@ -126,6 +126,7 @@
 "Canceling…" = "正在取消…";
 "“%@”: can't be moved into itself" = "「%@」：不能放進它自己裡面";
 "“%@”: can't be replaced because it contains an item being moved" = "「%@」：無法取代，因為它包含要搬移的項目";
+"“%@”: can't be replaced because it's being copied too" = "「%@」：無法取代，因為它也在這次要拷貝的項目裡";
 "Some items couldn't be copied" = "有些項目無法拷貝";
 "Some items couldn't be moved" = "有些項目無法搬移";
 "Move" = "搬移";
@@ -536,3 +537,15 @@
 "Type a path in the path bar (Tab to autocomplete)" = "在路徑列輸入路徑（按 Tab 自動完成）";
 "Paste a copied path to go there (a file opens with it selected)" = "貼上拷貝的路徑直接前往（檔案會打開所在資料夾並選取）";
 "Path" = "路徑";
+"Add to Shelf" = "加入暫存區";
+"Remove from Shelf" = "從暫存區移除";
+"Shelf" = "暫存區";
+"Move All Here" = "全部移到這裡";
+"Copy All Here" = "全部拷貝到這裡";
+"Clear Shelf" = "清空";
+"Move Here" = "移到這裡";
+"Click to see what's on the shelf. Drag to take everything out." = "點一下看暫存區裡的項目，拖曳可以全部拖出";
+"Moves these items to the current folder and takes them off the shelf" = "把這些項目移到目前的資料夾，並從暫存區移除";
+"Copies these items to the current folder. They stay on the shelf." = "把這些項目拷貝到目前的資料夾，暫存區會保留";
+"Takes everything off the shelf. The files aren't deleted." = "清空暫存區，不會刪除檔案";
+"The shelf is full (up to %ld items). Not added: %ld" = "暫存區已滿（最多 %ld 個），有 %ld 個沒有加入";

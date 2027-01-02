@@ -32,6 +32,7 @@ If you split your work across desktops (one for a project, one for design, one f
 - **Follows folders that move.** Rename a folder or move it elsewhere on the same disk, in Finder or anywhere else, and every workspace, favorite and history entry points at its new place.
 - **Real file management.** Background copy/move with progress and cancel, conflict handling (keep both / replace / skip), undo and redo for every file action, compress and extract, Finder tags, AirDrop and Share, Open With, Spotlight search in subfolders, external drives and iCloud Drive.
 - **Little Perspace.** Press <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> in any app for a small floating window to check a folder, preview or drag out a file, and close it with <kbd>Esc</kbd>. It belongs to no workspace; <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>T</kbd> opens the folder in this desktop's workspace if you want to keep it.
+- **Shelf.** Collect files from any folder or workspace with <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> or by dragging them to the corner of the window. They wait there as a pile: drag it to take everything out, or click it to see the files and move them here together. Little Perspace shows the same shelf. Files stay where they are until you move them.
 - **Menu bar overview.** See every workspace, which desktop it is bound to, and whether it is open.
 - **Localized** in English, Traditional Chinese, Simplified Chinese, and Japanese.
 
@@ -92,6 +93,7 @@ The first four work from any app and can be changed under **Keyboard Shortcuts**
 | Search this folder (and its subfolders) | <kbd>⌘</kbd> <kbd>F</kbd> |
 | Toggle sidebar | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | Undo / Redo file actions | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
+| Add the selection to the shelf | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | AirDrop the selection | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 
 Closing a workspace with the red button keeps it closed on that desktop until the next restart; bring it back with <kbd>⌥</kbd> <kbd>Space</kbd>.
@@ -134,6 +136,7 @@ SF_SELFTEST=/path/to/scratch/folder .build/debug/Perspace
 | `Sources/Perspace/Store.swift`, `Models.swift` | Workspaces, tabs, and desktop bindings persisted to `state.json` |
 | `Sources/Perspace/BrowserModel.swift`, `FileContentViewController.swift` | The workspace window: tabs, file list, navigation |
 | `Sources/Perspace/LittlePerspace.swift` | The small floating window for a quick look at a folder |
+| `Sources/Perspace/Shelf.swift`, `ShelfView.swift` | The shelf: files collected to move or drag out together, and the pile and list that show it |
 | `Sources/Perspace/FileOperations.swift` | Background copy/move, conflicts, undo/redo, compression, tags |
 | `Sources/Perspace/Localization.swift` | `L()` and the UI language setting; translations live in `Resources/Localization/*.lproj` |
 | `scripts/make-app.sh` | Builds and packages `build/Perspace.app` |

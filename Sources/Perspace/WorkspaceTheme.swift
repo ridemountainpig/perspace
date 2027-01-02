@@ -78,6 +78,9 @@ struct WorkspaceTheme: Equatable {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [nsColor]))
     }
 
+    /// The color to put white text on
+    var fill: NSColor { nsColor.readableBehindWhite }
+
     /// Tint layer over the window's frosted-glass background (strength tuned separately for light and dark mode)
     var frameTint: NSColor {
         let base = nsColor
@@ -267,4 +270,15 @@ enum FolderSymbol {
         "airplane", "globe", "icloud", "star", "heart", "bolt",
         "leaf", "flag", "bookmark", "tag", "lightbulb", "sparkles",
     ]
+}
+
+extension NSColor {
+    /// Darkened as far as it takes to read white text on it (4.5 : 1)
+    var readableBehindWhite: NSColor {
+        guard var c = usingColorSpace(.sRGB) else { return self }
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        while 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent) > 1.05 / 4.5 - 0.05,
+              let darker = c.blended(withFraction: 0.05, of: .black)?.usingColorSpace(.sRGB) { c = darker }
+        return c
+    }
 }

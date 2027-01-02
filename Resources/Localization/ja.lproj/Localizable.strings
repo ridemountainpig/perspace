@@ -125,6 +125,7 @@
 "Canceling…" = "キャンセル中…";
 "“%@”: can't be moved into itself" = "「%@」：それ自体の中には入れられません";
 "“%@”: can't be replaced because it contains an item being moved" = "「%@」：移動する項目が含まれているため、置き換えられません";
+"“%@”: can't be replaced because it's being copied too" = "「%@」：この項目もコピーの対象のため、置き換えられません";
 "Some items couldn't be copied" = "一部の項目をコピーできませんでした";
 "Some items couldn't be moved" = "一部の項目を移動できませんでした";
 "Move" = "移動";
@@ -535,3 +536,15 @@
 "Type a path in the path bar (Tab to autocomplete)" = "パスバーにパスを入力（Tab で補完）";
 "Paste a copied path to go there (a file opens with it selected)" = "コピーしたパスをペーストして移動（ファイルなら選択した状態で開く）";
 "Path" = "パス";
+"Add to Shelf" = "シェルフに追加";
+"Remove from Shelf" = "シェルフから取り除く";
+"Shelf" = "シェルフ";
+"Move All Here" = "すべてここに移動";
+"Copy All Here" = "すべてここにコピー";
+"Clear Shelf" = "空にする";
+"Move Here" = "ここに移動";
+"Click to see what's on the shelf. Drag to take everything out." = "クリックでシェルフの中身を表示、ドラッグですべて取り出せます";
+"Moves these items to the current folder and takes them off the shelf" = "これらの項目を現在のフォルダに移動し、シェルフから取り除きます";
+"Copies these items to the current folder. They stay on the shelf." = "これらの項目を現在のフォルダにコピーします。シェルフには残ります。";
+"Takes everything off the shelf. The files aren't deleted." = "シェルフを空にします。ファイルは削除されません。";
+"The shelf is full (up to %ld items). Not added: %ld" = "シェルフがいっぱいです（最大%ld項目）。追加できなかった項目：%ld";

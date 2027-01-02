@@ -45,6 +45,8 @@ final class ChromeState: ObservableObject {
     var focusFiles: () -> Void = {}
     var airDrop: () -> Void = {}
     var share: (NSView) -> Void = { _ in }
+    /// Files are being dragged over a file area: called on every move
+    var fileDragOver: () -> Void = {}
     /// Set only in the Little Perspace window, which has no sidebar and belongs to no workspace
     var little: LittlePerspaceActions?
 
@@ -138,6 +140,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         chrome.focusFiles = { [weak self] in self?.content.focusFileView() }
         chrome.airDrop = { [weak self] in self?.content.airDropSelection() }
         chrome.share = { [weak self] in self?.content.shareSelection(from: $0) }
+        let shelfView = frameController.shelfView
+        shelfView.target = { [weak self] in self?.model }
+        shelfView.returnFocus = { [weak self] in self?.content.focusFileView() }
+        chrome.fileDragOver = { [weak shelfView] in shelfView?.fileDragOver() }
+        frameController.shelfPane = { [weak self] in self.map { $0.secondaryContent ?? $0.primaryContent } }
 
         cancellable = primaryModel.objectWillChange.sink { [weak self] _ in self?.scheduleChrome() }
         refreshSubtitle()
@@ -297,6 +304,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         primaryContent.setCardInsets(leading: FileContentViewController.cardInsetValue, trailing: FileContentViewController.splitGapInset)
         c.setCardInsets(leading: FileContentViewController.splitGapInset, trailing: FileContentViewController.cardInsetValue)
         c.setTransparency(chrome.theme.transparency)
+        frameController.dockShelf()
         widenForSplitIfNeeded()
         DispatchQueue.main.async { [weak self] in self?.applySplitRatio() }
     }
@@ -310,6 +318,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         secondaryCancellable = nil
         split.splitViewItems[1].minimumThickness = 380
         primaryContent.setCardInsets(leading: FileContentViewController.cardInsetValue, trailing: FileContentViewController.cardInsetValue)
+        frameController.dockShelf()
         focusedPane = .primary
         chrome.focusedModel = primaryModel
         if hadFocus { window?.makeFirstResponder(primaryContent.activeView) }
@@ -402,6 +411,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func focusPane(at event: NSEvent) {
         guard event.window === window, secondaryContent != nil else { return }
         let point = event.locationInWindow
+        // The shelf lies over the second pane but acts on the active one
+        if frameController.shelfView.covers(point) { return }
         func contains(_ c: FileContentViewController) -> Bool {
             c.view.bounds.contains(c.view.convert(point, from: nil))
         }
@@ -680,6 +691,7 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
         if appliedTint != theme {
             appliedTint = theme
             frameController.tintView.color = theme.frameTint
+            frameController.shelfView.tint = theme.fill
             applyTransparency(theme.transparency)
         }
     }
@@ -756,8 +768,11 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     @objc func sfCloseSplitPane(_ sender: Any?) { closePane(focusedPane) }
     @objc func sfOtherPane(_ sender: Any?) { focus(focusedPane == .primary ? .secondary : .primary, makeFirstResponder: true) }
     @objc func sfGoUtilities(_ sender: Any?) { model.navigate(to: URL(fileURLWithPath: "/Applications/Utilities")) }
-    @objc func sfTrash(_ sender: Any?) { content.trashSelection() }
+    @objc func sfTrash(_ sender: Any?) {
+        if window?.shelfHasKeyboard != true { content.trashSelection() }
+    }
     @objc func sfQuickLook(_ sender: Any?) { content.toggleQuickLook() }
+    @objc func sfAddToShelf(_ sender: Any?) { content.addSelectionToShelf() }
     @objc func sfAirDrop(_ sender: Any?) { content.airDropSelection() }
     @objc func sfShare(_ sender: Any?) { content.shareSelection() }
     @objc func sfCompress(_ sender: Any?) { content.compressSelection() }
@@ -838,13 +853,16 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
             default: break
             }
         }
+        // The shelf has the keyboard: files selected behind it (by a copy that just finished, say) aren't what ⌘⌫ is meant for
+        if item.action == #selector(sfTrash(_:)), window?.shelfHasKeyboard == true { return false }
         let hasSelection = !model.selection.isEmpty
         let hasFolder = model.currentURL != nil && model.missingPath == nil
         switch item.action {
         case #selector(sfGoBack(_:)): return model.canGoBack
         case #selector(sfGoForward(_:)): return model.canGoForward
         case #selector(sfGoUp(_:)): return model.canGoUp && hasFolder
-        case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)):
+        case #selector(sfOpenSelection(_:)), #selector(sfTrash(_:)), #selector(sfQuickLook(_:)), #selector(sfCopy(_:)),
+             #selector(sfAddToShelf(_:)):
             return hasSelection
         case #selector(sfRename(_:)): return model.selection.count == 1
         case #selector(sfAirDrop(_:)): return hasSelection && Sharing.airDropService != nil
@@ -941,10 +959,15 @@ final class WorkspaceWindow: NSWindow {
     }
 }
 
-/// Bottom layer: frosted glass + the workspace accent color, with the split view on top
+/// Bottom layer: frosted glass + the workspace accent color, with the split view on top and the shelf floating in its corner
 final class WorkspaceFrameViewController: NSViewController {
     let split: NSSplitViewController
     let tintView = TintView()
+    let shelfView = ShelfView()
+    /// The pane the shelf is in the corner of
+    var shelfPane: () -> FileContentViewController? = { nil }
+    private weak var dockedPane: FileContentViewController?
+    private var shelfTrailing: NSLayoutConstraint?
     private let effect = NSVisualEffectView()
 
     /// 0: the original frosted glass; higher values thin the glass so the desktop behind shows through more (the accent tint stays)
@@ -956,6 +979,7 @@ final class WorkspaceFrameViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        dockShelf()
         onLayout?()
     }
 
@@ -985,12 +1009,41 @@ final class WorkspaceFrameViewController: NSViewController {
         addChild(split)
         split.view.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(split.view)
+        shelfView.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(shelfView)
+        let inset = FileContentViewController.cardInsetValue
+        // Until there's a pane to go by (see dockShelf)
+        let edge = shelfView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
+        edge.priority = .defaultLow
         NSLayoutConstraint.activate([
             split.view.topAnchor.constraint(equalTo: root.topAnchor),
             split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             split.view.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            shelfView.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset - 2),
+            shelfView.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: inset + ContentHeader.height),
+            edge,
         ])
+        shelfView.onShapeChange = { [weak self] in self?.updateShelfClearance() }
+    }
+
+    /// Puts the shelf in the corner of the pane's files, beside the preview column
+    func dockShelf() {
+        guard let pane = shelfPane(), pane !== dockedPane || shelfTrailing?.isActive != true,
+              pane.fileArea.isDescendant(of: view) else { return }
+        shelfTrailing?.isActive = false
+        dockedPane?.shelfClearance = 0
+        dockedPane?.shelfListClearance = 0
+        let trailing = shelfView.trailingAnchor.constraint(equalTo: pane.fileArea.trailingAnchor, constant: -2)
+        trailing.isActive = true
+        shelfTrailing = trailing
+        dockedPane = pane
+        updateShelfClearance()
+    }
+
+    private func updateShelfClearance() {
+        dockedPane?.shelfClearance = shelfView.holdsItems ? ShelfLayout.pile.width + ShelfLayout.margin : 0
+        dockedPane?.shelfListClearance = shelfView.isOpen ? ShelfLayout.listWidth + ShelfLayout.margin : 0
     }
 }
 

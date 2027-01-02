@@ -3,7 +3,7 @@ import Combine
 import CoreServices
 import Foundation
 
-/// What Perspace remembers about a folder besides its path, so it can be found again after being renamed or moved elsewhere.
+/// What Perspace remembers about a folder (or a file on the shelf) besides its path, so it can be found again after being renamed or moved elsewhere.
 struct FolderBookmark: Codable, Equatable {
     /// A regular (not security-scoped) bookmark: macOS finds the folder by its identity on the volume, not only by its path
     var data: Data
@@ -15,7 +15,7 @@ struct FolderBookmark: Codable, Equatable {
     /// Reads the disk; call in the background. nil when the folder can't be read or its volume doesn't support bookmarks.
     init?(path: String) {
         guard let identity = Self.identity(of: path),
-              let data = try? URL(fileURLWithPath: path, isDirectory: true)
+              let data = try? URL(fileURLWithPath: path)
                 .bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else { return nil }
         self.data = data
         fileNumber = identity.fileNumber
@@ -29,12 +29,12 @@ struct FolderBookmark: Codable, Equatable {
     }
 
     /// Where the folder is now; nil when it's gone, in the Trash, or on a volume that isn't connected
-    func locate() -> String? {
+    func locate(foldersOnly: Bool = true) -> String? {
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         let path = url.standardizedFileURL.path
-        guard FolderPicker.exists(path), !Self.isInTrash(path),
+        guard foldersOnly ? FolderPicker.exists(path) : FileManager.default.fileExists(atPath: path), !Self.isInTrash(path),
               let identity = Self.identity(of: path), isSameDate(identity.created) else { return nil }
         return path
     }

@@ -32,6 +32,7 @@ https://github.com/user-attachments/assets/52e700d9-e19e-4962-825c-d83ab07ba9e3
 - **資料夾改名、搬家自動跟上。** 在 Finder 或其他地方把資料夾改名，或搬到同一顆磁碟的別處，所有工作區、常用資料夾和瀏覽記錄都會自動指向新位置。
 - **完整的檔案管理。** 在背景拷貝和搬移（可看進度、可取消）、名稱衝突處理（保留兩者／取代／略過）、每個檔案動作都能還原和重做、壓縮與解壓縮、Finder 標籤、AirDrop 與分享、打開方式、在子資料夾中用 Spotlight 搜尋、外接硬碟與 iCloud 雲碟。
 - **Little Perspace。** 在任何 App 按 <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>Space</kbd> 叫出浮動小視窗，看一眼資料夾、預覽或拖出檔案，按 <kbd>Esc</kbd> 就關掉。它不屬於任何工作區；想留下來的資料夾，按 <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>T</kbd> 就會在這個桌面的工作區打開。
+- **暫存區。** 按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> 或拖到視窗右下角，就能從不同資料夾和工作區收集檔案。檔案會疊成一疊：拖曳整疊可以全部拖出，點一下可以展開清單，再一起移到這裡。Little Perspace 看到的是同一份。移動之前，檔案都留在原本的位置。
 - **選單列一覽。** 看到所有工作區、各自綁定在哪個桌面、目前有沒有打開。
 - **多語言介面**：繁體中文、English、简体中文、日本語。
 
@@ -92,6 +93,7 @@ open /Applications/Perspace.app
 | 搜尋這個資料夾（包含子資料夾） | <kbd>⌘</kbd> <kbd>F</kbd> |
 | 顯示或隱藏側邊欄 | <kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | 還原／重做檔案動作 | <kbd>⌘</kbd> <kbd>Z</kbd> · <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>Z</kbd> |
+| 把選取的項目加入暫存區 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> |
 | 用 AirDrop 傳送選取的項目 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>R</kbd> |
 
 用紅色按鈕關掉工作區後，它在那個桌面會保持關閉到下次重新開機；按 <kbd>⌥</kbd> <kbd>Space</kbd> 可以再叫出來。
