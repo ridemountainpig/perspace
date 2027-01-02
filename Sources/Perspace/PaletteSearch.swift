@@ -295,7 +295,7 @@ final class PaletteFileSearch {
     deinit { stop() }
 
     /// Spotlight refuses to start a query with quotes in the name; backslashes are kept out too, being its escape character
-    private static let unsupported = CharacterSet(charactersIn: "\"'\\")
+    static let unsupported = CharacterSet(charactersIn: "\"'\\")
 
     /// One letter matches nearly everything; one Chinese or Japanese character is already a word
     static func isWorthSearching(_ text: String) -> Bool {
@@ -340,15 +340,19 @@ final class PaletteFileSearch {
         return false
     }
 
+    /// LIKE pattern for names containing the text, with anything in place of its quotes and backslashes; nil when nothing else is left
+    static func namePattern(for text: String) -> String? {
+        let parts = text.components(separatedBy: unsupported).filter { !$0.allSatisfy(\.isWhitespace) }.map {
+            $0.replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
+        }
+        return parts.isEmpty ? nil : "*\(parts.joined(separator: "*"))*"
+    }
+
     /// The name contains every typed word. Quotes and backslashes match anything here: the palette then lists only the names
     /// that really have them.
     static func predicate(for text: String) -> NSPredicate {
         let words = text.split(whereSeparator: \.isWhitespace).compactMap { word -> NSPredicate? in
-            let parts = word.components(separatedBy: unsupported).filter { !$0.isEmpty }.map {
-                $0.replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
-            }
-            guard !parts.isEmpty else { return nil }
-            return NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(parts.joined(separator: "*"))*")
+            namePattern(for: String(word)).map { NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, $0) }
         }
         // Spotlight doesn't take a compound predicate with a single part
         return words.count == 1 ? words[0] : NSCompoundPredicate(andPredicateWithSubpredicates: words)
