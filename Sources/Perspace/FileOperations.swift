@@ -118,6 +118,12 @@ final class FileOperationCenter: ObservableObject {
                 && existing.contains(dir.appendingPathComponent(src.lastPathComponent).path)
         }.count
         var conflictsLeft = conflicts
+        // What's in dir already and part of the batch, by itself or with something inside it: replacing it would trash that before its turn
+        let inDir = Set(urls.map { $0.standardizedFileURL.path }.filter { $0.hasPrefix(dir.path + "/") })
+        let holdsSource = Set(inDir.compactMap { path -> String? in
+            let parts = path.dropFirst(dir.path.count + 1).split(separator: "/")
+            return parts.count > 1 ? dir.appendingPathComponent(String(parts[0])).path : nil
+        })
 
         plan: for url in urls {
             let src = url.standardizedFileURL
@@ -146,8 +152,12 @@ final class FileOperationCenter: ObservableObject {
                 conflictsLeft -= 1
                 switch choice {
                 case .replace:
-                    if src.path.hasPrefix(dst.path + "/") {
+                    if holdsSource.contains(dst.path) {
                         failures.append(L("“%@”: can't be replaced because it contains an item being moved", src.lastPathComponent))
+                        continue plan
+                    }
+                    if copy, inDir.contains(dst.path) {
+                        failures.append(L("“%@”: can't be replaced because it's being copied too", src.lastPathComponent))
                         continue plan
                     }
                     replacing.append(dst)

@@ -165,6 +165,30 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: dst.appendingPathComponent("a.txt"), encoding: .utf8), "other")
     }
 
+    /// The shelf can hold files of the same name from different folders, one of them from the folder it's copied to
+    func testReplacingNeverTrashesAnotherItemOfTheBatch() throws {
+        FileOperationCenter.shared.conflictResolver = { _ in (.replace, true) }
+        let shelf = Shelf(store: makeStore())
+        let a = try file("a.txt", text: "A"), b = try file("a.txt", in: dst, text: "B")
+        shelf.add([a, b])
+        transferAll(shelf, into: dst, copy: true)
+        for url in try FileManager.default.contentsOfDirectory(at: dst, includingPropertiesForKeys: nil) {
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "B", url.lastPathComponent)
+        }
+        XCTAssertTrue(exists(b))
+
+        // A folder that would be replaced while one of its files is still waiting to be moved
+        for parent in [src!, dst!] {
+            try FileManager.default.createDirectory(at: parent.appendingPathComponent("folder"), withIntermediateDirectories: true)
+        }
+        let inside = try file("inside.txt", in: dst.appendingPathComponent("folder"))
+        shelf.clear()
+        shelf.add([src.appendingPathComponent("folder"), inside])
+        transferAll(shelf, into: dst, copy: false)
+        XCTAssertTrue(exists(dst.appendingPathComponent("inside.txt")))
+        XCTAssertEqual(shelf.items.map(\.path), [src.appendingPathComponent("folder").path])
+    }
+
     /// Moving the folder takes the file inside along
     func testItemsInsideAnotherItemAreNotMovedTwice() {
         let urls = ["/x/folder", "/x/folder/deep/a.txt", "/x/folder 2/b.txt"].map { URL(fileURLWithPath: $0) }

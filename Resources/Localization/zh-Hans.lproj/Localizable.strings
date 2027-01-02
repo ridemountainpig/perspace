@@ -125,6 +125,7 @@
 "Canceling…" = "正在取消…";
 "“%@”: can't be moved into itself" = "“%@”：不能放进它自身";
 "“%@”: can't be replaced because it contains an item being moved" = "“%@”：无法替换，因为它包含要移动的项目";
+"“%@”: can't be replaced because it's being copied too" = "“%@”：无法替换，因为它也在这次要拷贝的项目里";
 "Some items couldn't be copied" = "部分项目无法拷贝";
 "Some items couldn't be moved" = "部分项目无法移动";
 "Move" = "移动";

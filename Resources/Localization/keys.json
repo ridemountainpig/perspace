@@ -163,6 +163,7 @@
 "Canceling…",
 "“%@”: can't be moved into itself",
 "“%@”: can't be replaced because it contains an item being moved",
+"“%@”: can't be replaced because it's being copied too",
 "Some items couldn't be copied",
 "Some items couldn't be moved",
 "Move",

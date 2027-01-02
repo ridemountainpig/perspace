@@ -125,6 +125,7 @@
 "Canceling…" = "キャンセル中…";
 "“%@”: can't be moved into itself" = "「%@」：それ自体の中には入れられません";
 "“%@”: can't be replaced because it contains an item being moved" = "「%@」：移動する項目が含まれているため、置き換えられません";
+"“%@”: can't be replaced because it's being copied too" = "「%@」：この項目もコピーの対象のため、置き換えられません";
 "Some items couldn't be copied" = "一部の項目をコピーできませんでした";
 "Some items couldn't be moved" = "一部の項目を移動できませんでした";
 "Move" = "移動";

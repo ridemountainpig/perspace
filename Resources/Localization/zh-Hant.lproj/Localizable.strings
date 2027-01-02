@@ -126,6 +126,7 @@
 "Canceling…" = "正在取消…";
 "“%@”: can't be moved into itself" = "「%@」：不能放進它自己裡面";
 "“%@”: can't be replaced because it contains an item being moved" = "「%@」：無法取代，因為它包含要搬移的項目";
+"“%@”: can't be replaced because it's being copied too" = "「%@」：無法取代，因為它也在這次要拷貝的項目裡";
 "Some items couldn't be copied" = "有些項目無法拷貝";
 "Some items couldn't be moved" = "有些項目無法搬移";
 "Move" = "搬移";
