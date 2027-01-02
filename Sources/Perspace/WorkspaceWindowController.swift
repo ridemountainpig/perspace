@@ -1031,6 +1031,7 @@ final class WorkspaceFrameViewController: NSViewController {
               pane.fileArea.isDescendant(of: view) else { return }
         shelfTrailing?.isActive = false
         dockedPane?.shelfClearance = 0
+        dockedPane?.shelfListClearance = 0
         let trailing = shelfView.trailingAnchor.constraint(equalTo: pane.fileArea.trailingAnchor, constant: -2)
         trailing.isActive = true
         shelfTrailing = trailing
@@ -1040,6 +1041,7 @@ final class WorkspaceFrameViewController: NSViewController {
 
     private func updateShelfClearance() {
         dockedPane?.shelfClearance = shelfView.holdsItems ? ShelfLayout.pile.width + ShelfLayout.margin : 0
+        dockedPane?.shelfListClearance = shelfView.isOpen ? ShelfLayout.listWidth + ShelfLayout.margin : 0
     }
 }
 

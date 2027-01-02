@@ -15,6 +15,8 @@ final class FileContentViewController: NSViewController {
     private let cardView = CardView()
     /// Width available to the status bar (the file area width); when narrow, the status bar uses a shorter wording
     private let pillSpace = PillSpace()
+    private weak var pill: NSView?
+    private var pillCenter: NSLayoutConstraint?
     /// Preview column on the right (can be turned off in Settings; collapses automatically when the file area is too narrow)
     private lazy var previewHost = NSHostingView(rootView: PreviewPanelContainer(model: model))
     private lazy var previewWidth = previewHost.widthAnchor.constraint(equalToConstant: 0)
@@ -114,6 +116,9 @@ final class FileContentViewController: NSViewController {
         let preview = previewHost
         preview.sizingOptions = []
         pill.sizingOptions = [.intrinsicContentSize]
+        let pillCenter = pill.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor)
+        self.pill = pill
+        self.pillCenter = pillCenter
 
         shadow.translatesAutoresizingMaskIntoConstraints = false
         card.translatesAutoresizingMaskIntoConstraints = false
@@ -143,7 +148,7 @@ final class FileContentViewController: NSViewController {
             header.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: ContentHeader.height),
             // The status bar is centered within the file area (excluding the preview column)
-            pill.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor),
+            pillCenter,
             pill.widthAnchor.constraint(lessThanOrEqualTo: tableScroll.widthAnchor),
             preview.topAnchor.constraint(equalTo: header.bottomAnchor),
             preview.trailingAnchor.constraint(equalTo: card.trailingAnchor),
@@ -217,9 +222,12 @@ final class FileContentViewController: NSViewController {
         updatePillSpace()
     }
 
-    /// The capsule is centered, so what the shelf takes on the right is missing on the left too
+    /// The capsule is centered, so what the shelf's pile takes on the right is missing on the left too.
+    /// The open list takes more: the capsule moves to the middle of what's left, or away when that's too little.
     private func updatePillSpace() {
-        let width = tableScroll.frame.width - 2 * shelfClearance
+        let beside = tableScroll.frame.width - shelfListClearance
+        let width = shelfListClearance > 0 ? beside : tableScroll.frame.width - 2 * shelfClearance
+        pill?.isHidden = shelfListClearance > 0 && beside < 120
         if abs(pillSpace.width - width) >= 1 { pillSpace.width = width }
     }
 
@@ -227,6 +235,15 @@ final class FileContentViewController: NSViewController {
     var fileArea: NSView {
         _ = view
         return tableScroll
+    }
+
+    /// Width the shelf's open list covers; 0 when it's closed
+    var shelfListClearance: CGFloat = 0 {
+        didSet {
+            guard shelfListClearance != oldValue else { return }
+            pillCenter?.constant = -shelfListClearance / 2
+            updatePillSpace()
+        }
     }
 
     /// Width the shelf's pile covers in the bottom right corner; 0 when it isn't here

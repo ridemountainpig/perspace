@@ -626,7 +626,7 @@ private struct ShelfStack: View {
                 ShelfTile(image: shelf.image(for: item), isThumbnail: shelf.thumbnails[item.path] != nil, size: size)
                     .rotationEffect(.degrees(pose.angle * wider))
                     // Two are centered as a pair
-                    .offset(x: (pose.x * wider - (shown.count == 2 ? 0.08 : 0)) * size, y: pose.y * size)
+                    .offset(x: (shown.count == 2 ? (index == 0 ? 0.2 : -0.1) * wider : pose.x * wider) * size, y: pose.y * size)
                     .transition(.scale(scale: 1.3).combined(with: .opacity))
             }
         }
