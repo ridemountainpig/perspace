@@ -256,16 +256,17 @@ final class ShelfTests: XCTestCase {
         XCTAssertTrue(bar.isWanted)
     }
 
-    func testClicksBesideThePileGoToTheFilesBehind() throws {
+    func testClicksBesideTheCardGoToTheFilesBehind() throws {
         let shelf = Shelf(store: makeStore())
         shelf.add([try file("a.txt")])
         let bar = ShelfView(shelf: shelf)
-        bar.setOpen(true)
-        let size = ShelfLayout.size(.open, beside: false, items: 1)
+        let size = ShelfLayout.size(.open, items: 1)
         bar.frame = NSRect(origin: .zero, size: size)
-        XCTAssertNil(bar.hitTest(NSPoint(x: 20, y: 20))) // Left of the pile, below the list
+        XCTAssertNil(bar.hitTest(NSPoint(x: 40, y: 40))) // Closed: only the pile in the corner
         XCTAssertNotNil(bar.hitTest(NSPoint(x: size.width - 40, y: 40)))
+        bar.setOpen(true)
         XCTAssertNotNil(bar.hitTest(NSPoint(x: 40, y: size.height - 30)))
+        XCTAssertNil(bar.hitTest(NSPoint(x: 5, y: 40))) // The margin for the shadow
     }
 
     func testWhiteTextIsReadableOnEveryPresetColor() throws {
@@ -312,12 +313,10 @@ final class ShelfTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
     }
 
-    /// Little Perspace at its smallest, where no file would fit in a list above the pile
-    func testInALowWindowTheListGoesBesideThePile() {
-        let low = CGSize(width: 462, height: 218)
-        XCTAssertTrue(ShelfLayout.fitsBetterBeside(items: 3, in: low))
-        XCTAssertFalse(ShelfLayout.fitsBetterBeside(items: 3, in: CGSize(width: 300, height: 218))) // Not wide enough
-        XCTAssertFalse(ShelfLayout.fitsBetterBeside(items: 3, in: CGSize(width: 640, height: 540)))
-        XCTAssertGreaterThanOrEqual(low.height - 2 * ShelfLayout.margin - ShelfLayout.listChrome, 2 * ShelfLayout.rowHeight)
+    func testTheListFitsInLittlePerspaceAtItsSmallest() {
+        let card = ShelfLayout.cardFrame(.open, items: 20, in: CGRect(x: 0, y: 0, width: 462, height: 218))
+        XCTAssertGreaterThanOrEqual(card.minX, 0)
+        XCTAssertLessThanOrEqual(card.maxY, 218)
+        XCTAssertGreaterThanOrEqual(card.height - ShelfLayout.listChrome, 2 * ShelfLayout.rowHeight - 4)
     }
 }

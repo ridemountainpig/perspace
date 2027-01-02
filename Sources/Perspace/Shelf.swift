@@ -310,7 +310,7 @@ final class Shelf: ObservableObject {
     private func loadThumbnail(_ path: String, date: Date) {
         thumbnailDates[path] = date
         pendingThumbnails.insert(path)
-        let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 64, height: 64),
+        let request = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 96, height: 96),
                                                    scale: NSScreen.screens.map(\.backingScaleFactor).max() ?? 2, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { [weak self] thumbnail, _ in
             let image = thumbnail?.nsImage // Without one, the icon is shown

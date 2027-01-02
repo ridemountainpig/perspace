@@ -978,10 +978,6 @@ final class WorkspaceFrameViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         dockShelf()
-        if let dockedPane {
-            let inset = FileContentViewController.cardInsetValue
-            shelfView.room = CGSize(width: dockedPane.fileArea.frame.width - 2, height: view.bounds.height - 2 * inset - 2 - ContentHeader.height)
-        }
         onLayout?()
     }
 

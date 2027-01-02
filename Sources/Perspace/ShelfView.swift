@@ -11,15 +11,13 @@ final class ShelfViewState: ObservableObject {
     @Published var selected: String?
     /// Files are being dragged over it and would be added
     @Published var isTargeted = false
-    /// The list is beside the pile: above it, a low window has no room for the files
-    @Published fileprivate(set) var isBeside = false
     /// Fills the count and the main button; white text is readable on it
     @Published var tint: NSColor = .controlAccentColor
 
     init(shape: Shape) { self.shape = shape }
 }
 
-/// The shelf in the corner of a window's file area: a pile of what's on it, to drag out in one go. A click opens the list above the pile.
+/// The shelf in the corner of a window's file area: a pile of what's on it, to drag out in one go. A click turns it into the list.
 /// It's there only while the shelf holds something, or while files are being dragged over the file area, so there's somewhere to drop the first ones.
 final class ShelfView: NSView {
     /// The pane that "Move Here" goes to
@@ -28,10 +26,6 @@ final class ShelfView: NSView {
     var returnFocus: () -> Void = {}
     /// Little Perspace keeps the keyboard while previewing (see FileContentViewController.toggleQuickLook)
     var keepsKeyboard = false
-    /// The space for the pile and the list
-    var room = CGSize(width: CGFloat.infinity, height: .infinity) {
-        didSet { if room != oldValue { updateSide(items: shelf.items.count) } }
-    }
     /// It appeared, went away, or got its first item
     var onShapeChange: () -> Void = {}
 
@@ -49,6 +43,7 @@ final class ShelfView: NSView {
     private lazy var width = widthAnchor.constraint(equalToConstant: 0)
     private lazy var height = heightAnchor.constraint(equalToConstant: 0)
     private var settling: DispatchWorkItem?
+    private var openedAt: TimeInterval = 0
     private var dragWatch: Timer?
     private var dragSequence: Int?
     private var dragOperation: NSDragOperation = []
@@ -78,7 +73,7 @@ final class ShelfView: NSView {
         height.priority = NSLayoutConstraint.Priority(480)
         NSLayoutConstraint.activate([width, height])
         isHidden = !isWanted
-        setSize(ShelfLayout.size(state.shape, beside: false, items: shelf.items.count))
+        setSize(ShelfLayout.size(state.shape, items: shelf.items.count))
         registerForDraggedTypes([.fileURL])
         shelf.$items.dropFirst().sink { [weak self] in self?.itemsChanged($0) }.store(in: &subscriptions)
         shelf.$missing.dropFirst().sink { [weak self] _ in self?.refreshPreviewSoon() }.store(in: &subscriptions)
@@ -92,10 +87,12 @@ final class ShelfView: NSView {
 
     deinit { dragWatch?.invalidate() }
 
-    /// Clicks beside the pile and the list go to the files behind
+    /// Clicks beside the card go to the files behind
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        guard ShelfLayout.parts(state.shape, beside: state.isBeside, in: bounds).contains(where: { $0.contains(local) }) else { return nil }
+        guard ShelfLayout.cardFrame(state.shape, items: shelf.items.count, in: bounds).contains(local) else { return nil }
+        // The list opens under the pointer: the second click of a double-click mustn't press one of its buttons
+        if isOpen, ProcessInfo.processInfo.systemUptime - openedAt < NSEvent.doubleClickInterval { return self }
         return super.hitTest(point)
     }
 
@@ -104,30 +101,23 @@ final class ShelfView: NSView {
     func setOpen(_ open: Bool) {
         guard holdsItems, open != isOpen else { return }
         if !open, window?.firstResponder === self { returnFocus() }
+        if open { openedAt = ProcessInfo.processInfo.systemUptime }
         update(open ? .open : .pile, items: shelf.items.count)
         if open { shelf.check() } // A file that was overwritten in place gets a new thumbnail
     }
 
-    private func updateSide(items: Int) {
-        let beside = ShelfLayout.fitsBetterBeside(items: items, in: room)
-        guard beside != state.isBeside else { return }
-        state.isBeside = beside
-        if isOpen, settling == nil { setSize(ShelfLayout.size(.open, beside: beside, items: items)) }
-    }
-
     private func update(_ shape: ShelfViewState.Shape, items: Int) {
-        updateSide(items: items)
         let changed = shape != state.shape
         settling?.cancel()
         let settle: () -> Void = { [weak self] in
             guard let self else { return }
             self.settling = nil
-            self.setSize(ShelfLayout.size(shape, beside: self.state.isBeside, items: items))
+            self.setSize(ShelfLayout.size(shape, items: items))
             self.isHidden = !self.isWanted
         }
         if shape != .hidden { isHidden = false }
         if window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let size = ShelfLayout.size(shape, beside: state.isBeside, items: items)
+            let size = ShelfLayout.size(shape, items: items)
             // Room for both while one turns into the other
             setSize(NSSize(width: max(size.width, width.constant), height: max(size.height, height.constant)))
             let work = DispatchWorkItem(block: settle)
@@ -422,53 +412,44 @@ extension NSWindow {
 
 // MARK: - What it shows
 
-/// Sizes of the parts, shared by the view (which has to know where clicks belong) and its SwiftUI content
+/// Sizes of the card in each shape, shared by the view (which has to know where clicks belong) and its SwiftUI content
 enum ShelfLayout {
-    /// Room for the shadows
-    static let margin: CGFloat = 12
-    static let pile = CGSize(width: 92, height: 84)
+    /// Room for the shadow
+    static let margin: CGFloat = 14
+    static let pile = CGSize(width: 88, height: 78)
     static let drop = CGSize(width: 150, height: 100)
-    static let listWidth: CGFloat = 292
-    static let gap: CGFloat = 8
+    static let listWidth: CGFloat = 300
+    static let padding: CGFloat = 8
+    static let headerHeight: CGFloat = 52
     static let rowHeight: CGFloat = 40
-    static let visibleRows = 8
-    /// Everything in the list but the rows: padding, title and buttons
-    static let listChrome: CGFloat = 10 + 26 + 10 + 32 + 10
+    static let buttonHeight: CGFloat = 34
+    /// Everything in the list but the rows
+    static let listChrome: CGFloat = padding + headerHeight + padding + buttonHeight + padding
 
-    /// The list goes beside the pile when that shows more of it and there's enough width
-    static func fitsBetterBeside(items: Int, in room: CGSize) -> Bool {
-        let above = room.height - 2 * margin - pile.height - gap - listChrome
-        return above < CGFloat(min(items, 3)) * rowHeight && room.width >= size(.open, beside: true, items: items).width
-    }
+    /// A long list ends in the middle of a row, so it can be seen to go on
+    static func rowsHeight(_ items: Int) -> CGFloat { (items <= 7 ? CGFloat(items) : 6.5) * rowHeight }
 
-    static func size(_ shape: ShelfViewState.Shape, beside: Bool, items: Int) -> CGSize {
+    /// The card, without the margin
+    static func card(_ shape: ShelfViewState.Shape, items: Int) -> CGSize {
         switch shape {
         case .hidden: return .zero
-        case .drop: return CGSize(width: drop.width + 2 * margin, height: drop.height + 2 * margin)
-        case .pile: return CGSize(width: pile.width + 2 * margin, height: pile.height + 2 * margin)
-        case .open:
-            let list = listChrome + CGFloat(min(items, visibleRows)) * rowHeight
-            return beside
-                ? CGSize(width: listWidth + gap + pile.width + 2 * margin, height: max(list, pile.height) + 2 * margin)
-                : CGSize(width: listWidth + 2 * margin, height: list + gap + pile.height + 2 * margin)
+        case .drop: return drop
+        case .pile: return pile
+        case .open: return CGSize(width: listWidth, height: listChrome + rowsHeight(items))
         }
     }
 
-    /// Where the parts are in the view: always in its bottom right corner (y points up)
-    static func parts(_ shape: ShelfViewState.Shape, beside: Bool, in bounds: CGRect) -> [CGRect] {
-        func corner(_ size: CGSize) -> CGRect {
-            CGRect(x: bounds.maxX - margin - size.width, y: bounds.minY + margin, width: size.width, height: size.height)
-        }
-        switch shape {
-        case .hidden: return []
-        case .drop: return [corner(drop)]
-        case .pile: return [corner(pile)]
-        case .open:
-            let bottom = bounds.minY + margin + (beside ? 0 : pile.height + gap)
-            let right = bounds.maxX - margin - (beside ? pile.width + gap : 0)
-            return [corner(pile), CGRect(x: right - listWidth, y: bottom, width: listWidth,
-                                         height: max(0, bounds.maxY - margin - bottom))]
-        }
+    static func size(_ shape: ShelfViewState.Shape, items: Int) -> CGSize {
+        let card = card(shape, items: items)
+        return shape == .hidden ? .zero : CGSize(width: card.width + 2 * margin, height: card.height + 2 * margin)
+    }
+
+    /// Where the card is in the view: always in its bottom right corner (y points up)
+    static func cardFrame(_ shape: ShelfViewState.Shape, items: Int, in bounds: CGRect) -> CGRect {
+        let card = card(shape, items: items)
+        // In a low window the list is shorter
+        let height = min(card.height, max(0, bounds.height - 2 * margin))
+        return CGRect(x: bounds.maxX - margin - card.width, y: bounds.minY + margin, width: card.width, height: height)
     }
 }
 
@@ -488,19 +469,24 @@ struct ShelfContent: View {
     @ObservedObject var state: ShelfViewState
     let actions: Actions
 
+    /// One card that changes its size: the pile grows into the list and shrinks back
     var body: some View {
-        let layout = state.isBeside ? AnyLayout(HStackLayout(alignment: .bottom, spacing: ShelfLayout.gap))
-                                    : AnyLayout(VStackLayout(alignment: .trailing, spacing: ShelfLayout.gap))
-        layout {
-            if state.shape == .open {
-                list.transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
-            }
-            switch state.shape {
-            case .hidden: EmptyView()
-            case .drop: dropZone.transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity))
-            case .pile, .open:
-                ShelfPile(shelf: shelf, state: state, actions: actions)
-                    .transition(.scale(scale: 0.8, anchor: .bottomTrailing).combined(with: .opacity))
+        ZStack(alignment: .bottomTrailing) {
+            if state.shape != .hidden {
+                let size = ShelfLayout.card(state.shape, items: shelf.items.count)
+                ZStack(alignment: .bottomTrailing) {
+                    switch state.shape {
+                    case .hidden: EmptyView()
+                    case .drop: dropZone.transition(.opacity)
+                    case .pile: ShelfPile(shelf: shelf, state: state, actions: actions).transition(.opacity)
+                    case .open: list.transition(.opacity)
+                    }
+                }
+                .frame(width: size.width, alignment: .bottomTrailing)
+                .frame(maxHeight: size.height, alignment: .bottomTrailing)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shelfSurface(radius: 20, highlight: state.isTargeted ? tint : nil)
+                .transition(.scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
         .padding(ShelfLayout.margin)
@@ -510,13 +496,19 @@ struct ShelfContent: View {
     private var tint: Color { Color(nsColor: state.tint) }
 
     private var dropZone: some View {
-        VStack(spacing: 7) {
-            Image(systemName: "tray.and.arrow.down").font(.system(size: 24, weight: .regular))
+        VStack(spacing: 6) {
+            Image(systemName: "tray.and.arrow.down").font(.system(size: 22, weight: .regular))
             Text(L("Add to Shelf")).font(.system(size: 12, weight: .semibold))
         }
         .foregroundStyle(state.isTargeted ? tint : Color.secondary)
         .frame(width: ShelfLayout.drop.width, height: ShelfLayout.drop.height)
-        .shelfSurface(radius: 18, highlight: state.isTargeted ? tint : nil)
+        .overlay {
+            if !state.isTargeted {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .padding(6)
+            }
+        }
     }
 
     // MARK: The list
@@ -534,54 +526,78 @@ struct ShelfContent: View {
                         }
                     }
                 }
-                .frame(maxHeight: CGFloat(min(shelf.items.count, ShelfLayout.visibleRows)) * ShelfLayout.rowHeight)
+                .scrollIndicators(.hidden) // A permanent scroll bar would take a good part of the width
+                .frame(maxHeight: ShelfLayout.rowsHeight(shelf.items.count))
                 // The arrow keys can select an item that's scrolled out of view
                 .onChange(of: state.selected) { selected in
                     if let selected { withAnimation { scroller.scrollTo(selected) } }
                 }
             }
             HStack(spacing: 8) {
-                button(L("Move Here"), symbol: "folder", filled: true,
+                button(L("Move Here"), filled: true,
                        help: L("Moves these items to the current folder and takes them off the shelf")) { actions.transfer(false) }
-                button(L("Copy"), symbol: "doc.on.doc", filled: false,
+                button(L("Copy"), filled: false,
                        help: L("Copies these items to the current folder. They stay on the shelf.")) { actions.transfer(true) }
             }
-            .padding(.top, 10)
+            .padding(.top, ShelfLayout.padding)
         }
-        .padding(10)
+        .padding(ShelfLayout.padding)
         .frame(width: ShelfLayout.listWidth)
-        .shelfSurface(radius: 16)
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            if let notice = shelf.notice {
-                Text(notice).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2).minimumScaleFactor(0.8).help(notice)
-            } else {
-                Text(L("Shelf")).font(.system(size: 13, weight: .bold))
+        HStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ShelfStack(shelf: shelf, size: 30)
+                    .frame(width: 46)
+                if let notice = shelf.notice {
+                    Text(notice).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(3).minimumScaleFactor(0.8)
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(L("Shelf")).font(.system(size: 13, weight: .semibold))
+                        Text(L("%ld items", shelf.items.count)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 8)
-            Button(L("Clear Shelf"), action: actions.clear)
-                .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .help(L("Takes everything off the shelf. The files aren't deleted."))
+            .frame(maxHeight: .infinity)
+            .overlay(ShelfDragHandle(shelf: shelf, actions: actions))
+            if shelf.notice == nil {
+                Button(L("Clear Shelf"), action: actions.clear)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .help(L("Takes everything off the shelf. The files aren't deleted."))
+            }
+            Button(action: actions.toggle) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(Color.primary.opacity(0.07)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(L("Close"))
+            .accessibilityLabel(L("Close"))
         }
         .padding(.horizontal, 8)
-        .frame(height: 26, alignment: .top)
+        .padding(.bottom, 4)
+        .frame(height: ShelfLayout.headerHeight)
     }
 
-    private func button(_ title: String, symbol: String, filled: Bool, help: String, action: @escaping () -> Void) -> some View {
+    private func button(_ title: String, filled: Bool, help: String, action: @escaping () -> Void) -> some View {
         let enabled = !shelf.available.isEmpty
         return Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 12, weight: .semibold))
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
                 .lineLimit(1)
                 .foregroundStyle(filled ? Color.white : Color.primary)
                 .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(filled ? tint : Color.primary.opacity(0.08)))
+                .frame(height: ShelfLayout.buttonHeight)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(filled ? tint : Color.primary.opacity(0.07)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -591,16 +607,14 @@ struct ShelfContent: View {
     }
 }
 
-/// The last few items on top of each other, with the number of all of them. Dragging it takes everything along.
-private struct ShelfPile: View {
+/// The last few items on top of each other, all cut to the same square so that the stack is tidy whatever is in it
+private struct ShelfStack: View {
     @ObservedObject var shelf: Shelf
-    @ObservedObject var state: ShelfViewState
-    let actions: ShelfContent.Actions
-    @State private var hovering = false
+    let size: CGFloat
+    var spread = false
 
-    private static let size: CGFloat = 54
-    /// From the top item down
-    private static let poses: [(angle: Double, x: CGFloat, y: CGFloat)] = [(-3, 0, 1), (10, 12, -1), (-13, -13, 1)]
+    /// From the top item down; x and y as a share of the size
+    private static let poses: [(angle: Double, x: CGFloat, y: CGFloat)] = [(0, 0, -0.03), (10, 0.17, 0.03), (-10, -0.17, 0.03)]
 
     var body: some View {
         let items = shelf.items.filter { !shelf.isMissing($0) }
@@ -608,41 +622,65 @@ private struct ShelfPile: View {
         ZStack {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
                 let pose = Self.poses[shown.count - 1 - index]
-                ShelfThumbnail(image: shelf.image(for: item), isThumbnail: shelf.thumbnails[item.path] != nil, size: Self.size, framed: true)
-                    .shadow(color: .black.opacity(0.22), radius: 2.5, y: 1.5)
-                    .rotationEffect(.degrees(shown.count == 1 ? 0 : pose.angle))
-                    .offset(x: shown.count == 1 ? 0 : pose.x, y: pose.y + 3)
+                let wider: CGFloat = spread ? 1.4 : 1
+                ShelfTile(image: shelf.image(for: item), isThumbnail: shelf.thumbnails[item.path] != nil, size: size)
+                    .rotationEffect(.degrees(pose.angle * wider))
+                    // Two are centered as a pair
+                    .offset(x: (pose.x * wider - (shown.count == 2 ? 0.08 : 0)) * size, y: pose.y * size)
                     .transition(.scale(scale: 1.3).combined(with: .opacity))
             }
         }
+        .frame(height: size)
         .saturation(items.isEmpty ? 0 : 1)
         .opacity(items.isEmpty ? 0.45 : 1)
-        .frame(width: ShelfLayout.pile.width, height: ShelfLayout.pile.height)
-        .background {
-            if state.shape == .open || state.isTargeted || hovering {
-                Color.clear.shelfSurface(radius: 18, highlight: state.isTargeted ? Color(nsColor: state.tint) : nil)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            Text("\(shelf.items.count)")
-                .font(.system(size: 12, weight: .bold).monospacedDigit())
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .frame(minWidth: 22, minHeight: 22)
-                .background(Capsule().fill(Color(nsColor: state.tint)))
-                .overlay(Capsule().inset(by: -1).stroke(Color(nsColor: .textBackgroundColor), lineWidth: 2))
-                .padding(.top, 10)
-                .padding(.trailing, 6)
-        }
-        .overlay(ShelfDragHandle(
-            items: { [shelf] in shelf.available.map { (url: $0, icon: shelf.icons[$0.path]) } },
-            onClick: actions.toggle,
-            menu: actions.pileMenu,
-            toolTip: L("Click to see what's on the shelf. Drag to take everything out."),
-            label: L("Shelf") + ", " + L("%ld items", shelf.items.count)))
-        .onHover { hovering = $0 }
         .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75),
                    value: shelf.items.map(\.path))
+    }
+}
+
+/// The shelf when it's closed: the stack with the number of all items. Dragging it takes everything along.
+private struct ShelfPile: View {
+    @ObservedObject var shelf: Shelf
+    @ObservedObject var state: ShelfViewState
+    let actions: ShelfContent.Actions
+    @State private var hovering = false
+
+    var body: some View {
+        ShelfStack(shelf: shelf, size: 46, spread: hovering || state.isTargeted)
+            .offset(y: 2)
+            .frame(width: ShelfLayout.pile.width, height: ShelfLayout.pile.height)
+            .overlay(alignment: .topTrailing) {
+                Text("\(shelf.items.count)")
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 20, minHeight: 20)
+                    .background(Capsule().fill(Color(nsColor: state.tint)))
+                    .overlay(Capsule().inset(by: -1).stroke(Color.shelfCard, lineWidth: 2))
+                    .padding(.top, 7)
+                    .padding(.trailing, 9)
+            }
+            .overlay(ShelfDragHandle(shelf: shelf, actions: actions))
+            .onHover { hovering = $0 }
+            .animation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.7),
+                       value: hovering)
+    }
+}
+
+/// A square in the stack: the picture fills it, an icon lies on it
+private struct ShelfTile: View {
+    let image: NSImage?
+    let isThumbnail: Bool
+    let size: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+        let edge = size > 40 ? 2.0 : 1.5
+        ShelfThumbnail(image: image, isThumbnail: isThumbnail, size: size - 2 * edge, inset: size * 0.1, radius: size * 0.22 - edge)
+            .padding(edge)
+            .background(shape.fill(Color.shelfTile)
+                .shadow(color: .black.opacity(0.16), radius: size * 0.08, y: size * 0.05))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
     }
 }
 
@@ -662,7 +700,7 @@ private struct ShelfRow: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 10) {
-                ShelfThumbnail(image: image, isThumbnail: isThumbnail, size: 28, framed: false)
+                ShelfThumbnail(image: image, isThumbnail: isThumbnail, size: 28, radius: 6.5)
                     .saturation(missing ? 0 : 1)
                 Text(item.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -695,7 +733,7 @@ private struct ShelfRow: View {
                 .accessibilityLabel(L("Remove from Shelf"))
             }
         }
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
             .fill(selected ? tint.opacity(0.25) : hovering ? Color.primary.opacity(0.06) : Color.clear))
         .onHover { hovering = $0 }
     }
@@ -705,38 +743,63 @@ private struct ShelfRow: View {
 
 private struct ShelfThumbnail: View {
     let image: NSImage?
-    /// A picture of the contents, which gets its corners rounded; icons have their own shape
+    /// A picture of the contents, which fills the square; icons have their own shape
     let isThumbnail: Bool
     let size: CGFloat
-    /// A white edge, so pictures on top of each other stay apart
-    let framed: Bool
+    /// Space around an icon
+    var inset: CGFloat = 0
+    let radius: CGFloat
 
     var body: some View {
-        Group {
-            if let image, isThumbnail {
-                let shape = RoundedRectangle(cornerRadius: size / 14, style: .continuous)
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                    .clipShape(shape)
-                    .padding(framed ? 2 : 0)
-                    .background { if framed { shape.fill(.white) } }
-                    .overlay(shape.strokeBorder(Color.black.opacity(0.2), lineWidth: 0.5))
-            } else if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-            } else {
-                Image(systemName: "doc").font(.system(size: size * 0.6)).foregroundStyle(.secondary)
+        if let image, isThumbnail {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            // From the top: that's where a page has its title
+            Color.white
+                .overlay(alignment: .top) { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+                .frame(width: size, height: size)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+        } else {
+            Group {
+                if let image {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                } else {
+                    Image(systemName: "doc").font(.system(size: size * 0.5)).foregroundStyle(.secondary)
+                }
             }
+            .padding(inset)
+            .frame(width: size, height: size)
         }
-        .frame(width: size, height: size)
     }
+}
+
+private extension Color {
+    static func dynamic(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+    }
+    /// A little lighter than the files behind it in dark mode, where the shadow hardly shows
+    static let shelfCard = dynamic(light: .white, dark: NSColor(white: 0.17, alpha: 1))
+    static let shelfTile = dynamic(light: .white, dark: NSColor(white: 0.3, alpha: 1))
 }
 
 private extension View {
     /// A floating card. Opaque, and only the card casts the shadow: through a see-through one, the shadow of everything on it would turn it gray.
     func shelfSurface(radius: CGFloat, highlight: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(shape.fill(highlight?.opacity(0.14) ?? Color.primary.opacity(0.03)))
-            .background(shape.fill(Color(nsColor: .textBackgroundColor)).shadow(color: .black.opacity(0.2), radius: 7, y: 3))
+        return background(shape.fill(highlight?.opacity(0.14) ?? .clear))
+            .background(shape.fill(Color.shelfCard).shadow(color: .black.opacity(0.18), radius: 8, y: 3))
             .overlay(shape.strokeBorder(highlight ?? Color.primary.opacity(0.1), lineWidth: highlight == nil ? 0.5 : 2))
+    }
+}
+
+private extension ShelfDragHandle {
+    /// Everything on the shelf; a click opens or closes the list
+    init(shelf: Shelf, actions: ShelfContent.Actions) {
+        self.init(items: { shelf.available.map { (url: $0, icon: shelf.icons[$0.path]) } },
+                  onClick: actions.toggle,
+                  menu: actions.pileMenu,
+                  toolTip: L("Click to see what's on the shelf. Drag to take everything out."),
+                  label: L("Shelf") + ", " + L("%ld items", shelf.items.count))
     }
 }
 
