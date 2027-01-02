@@ -526,7 +526,7 @@ struct ShelfContent: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden) // A permanent scroll bar would take a good part of the width
+                .scrollIndicators(.never) // A permanent scroll bar would take a good part of the width
                 .frame(maxHeight: ShelfLayout.rowsHeight(shelf.items.count))
                 // The arrow keys can select an item that's scrolled out of view
                 .onChange(of: state.selected) { selected in

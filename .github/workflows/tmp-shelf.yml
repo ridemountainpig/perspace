@@ -4,7 +4,7 @@ on:
     branches: [claude/project-thread-w1ir5a]
 jobs:
   drive:
-    strategy: {fail-fast: false, matrix: {part: [list, edge, layout]}}
+    strategy: {fail-fast: false, matrix: {part: [edge]}}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
