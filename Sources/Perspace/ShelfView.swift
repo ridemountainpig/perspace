@@ -87,6 +87,11 @@ final class ShelfView: NSView {
 
     deinit { dragWatch?.invalidate() }
 
+    /// Whether a click at this point of the window is for the shelf
+    func covers(_ point: NSPoint) -> Bool {
+        !isHidden && ShelfLayout.cardFrame(state.shape, items: shelf.items.count, in: bounds).contains(convert(point, from: nil))
+    }
+
     /// Clicks beside the card go to the files behind
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)

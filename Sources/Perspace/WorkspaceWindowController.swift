@@ -411,6 +411,8 @@ final class WorkspaceWindowController: NSWindowController, NSMenuItemValidation 
     private func focusPane(at event: NSEvent) {
         guard event.window === window, secondaryContent != nil else { return }
         let point = event.locationInWindow
+        // The shelf lies over the second pane but acts on the active one
+        if frameController.shelfView.covers(point) { return }
         func contains(_ c: FileContentViewController) -> Bool {
             c.view.bounds.contains(c.view.convert(point, from: nil))
         }
