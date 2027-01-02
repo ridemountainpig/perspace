@@ -198,6 +198,45 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(Set(model.items.map(\.name)), ["a.txt", "c.txt"])
     }
 
+    private func waitForTags(_ tags: [String], in model: BrowserModel) {
+        let shown = expectation(for: NSPredicate { _, _ in model.fileTags.values.first ?? [] == tags }, evaluatedWith: nil)
+        wait(for: [shown], timeout: 15)
+    }
+
+    /// As Finder does it: no notification from the app, and the file's size and date stay the same
+    func testTagsChangedByAnotherAppShowUp() {
+        let model = loadedModel()
+        waitForTags([], in: model)
+        let file = root.appendingPathComponent("a.txt")
+        pause(1)
+        FileOperationCenter.setTags(["Work"], on: file)
+        waitForTags(["Work"], in: model)
+        FileOperationCenter.setTags([], on: file)
+        waitForTags([], in: model)
+    }
+
+    func testTagsChangedWhileOffScreenShowUpAgain() {
+        let model = loadedModel()
+        model.setSuspended(true)
+        FileOperationCenter.setTags(["Work"], on: root.appendingPathComponent("a.txt"))
+        pause(1.5)
+        XCTAssertTrue(model.fileTags.isEmpty)
+        model.setSuspended(false)
+        waitForTags(["Work"], in: model)
+    }
+
+    /// Writing to a listed file rereads just that one
+    func testSizeOfAGrowingFileIsFollowed() throws {
+        let model = loadedModel()
+        pause(1)
+        let handle = try FileHandle(forWritingTo: root.appendingPathComponent("a.txt"))
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(count: 50))
+        try handle.close()
+        let grown = expectation(for: NSPredicate { _, _ in model.items.first?.size == 60 }, evaluatedWith: nil)
+        wait(for: [grown], timeout: 15)
+    }
+
     /// Every open pane hears about a tag change; one that doesn't list the file has nothing to read
     func testTagChangeElsewhereIsIgnored() {
         let model = loadedModel()

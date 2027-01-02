@@ -988,7 +988,10 @@ final class FileOperationCenter: ObservableObject {
     static let tagsDidChange = Notification.Name("Perspace.tagsDidChange")
 
     static func tags(of url: URL) -> [String] {
-        (try? url.resourceValues(forKeys: [.tagNamesKey]))?.tagNames ?? []
+        // A URL remembers values it has read: without this, tags changed meanwhile in another app wouldn't be seen
+        var url = url
+        url.removeAllCachedResourceValues()
+        return (try? url.resourceValues(forKeys: [.tagNamesKey]))?.tagNames ?? []
     }
 
     static func setTags(_ tags: [String], on url: URL) {

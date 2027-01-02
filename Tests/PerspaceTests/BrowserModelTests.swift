@@ -149,6 +149,67 @@ final class BrowserNavigationTests: XCTestCase {
         XCTAssertEqual(tab.rootPath, root.path, "The tab's root doesn't change")
     }
 
+    private func waitForLoad(_ model: BrowserModel) {
+        let loaded = expectation(description: "loaded")
+        model.reload { loaded.fulfill() }
+        wait(for: [loaded], timeout: 10)
+    }
+
+    /// The selection of the folder being left used to be applied to the other one, selecting a file that only shared the name
+    func testBackAndForwardDoNotSelectAFileWithTheSameName() throws {
+        let one = root.appendingPathComponent("one")
+        for folder in [root!, one] { try Data(count: 1).write(to: folder.appendingPathComponent("README.md")) }
+        let model = makeModel()
+        model.navigate(to: one)
+        waitForLoad(model)
+        model.selection = Set(model.items.filter { $0.name == "README.md" }.map(\.url))
+        XCTAssertEqual(model.selection.count, 1)
+
+        model.goBack()
+        waitForLoad(model)
+        XCTAssertEqual(model.selection.map(\.lastPathComponent), ["one"], "Back selects the folder we were in")
+
+        model.selection = Set(model.items.filter { $0.name == "README.md" }.map(\.url))
+        model.goForward()
+        waitForLoad(model)
+        XCTAssertEqual(model.displayedPath, one.path)
+        XCTAssertTrue(model.selection.isEmpty)
+    }
+
+    func testSelectionOnReturningToAFolder() {
+        XCTAssertEqual(BrowserModel.selection(in: "/a", comingFrom: "/a/b/c"), ["b"])
+        XCTAssertEqual(BrowserModel.selection(in: "/", comingFrom: "/a"), ["a"])
+        XCTAssertEqual(BrowserModel.selection(in: "/a", comingFrom: "/ab/c"), [])
+        XCTAssertEqual(BrowserModel.selection(in: "/a/b", comingFrom: "/a"), [])
+    }
+
+    func testDeepSearchPredicateTakesQuotes() throws {
+        for text in ["it's", "say \"", "a\\b", "a*b?", "my file"] {
+            let query = NSMetadataQuery()
+            query.searchScopes = [root!]
+            query.predicate = try XCTUnwrap(BrowserModel.deepSearchPredicate(for: text))
+            XCTAssertTrue(query.start(), text)
+            query.stop()
+        }
+        XCTAssertNil(BrowserModel.deepSearchPredicate(for: "\" '"))
+        XCTAssertTrue(BrowserModel.deepSearchMatches("It's here.txt", "it's"))
+        XCTAssertFalse(BrowserModel.deepSearchMatches("Items.txt", "it's"))
+    }
+
+    func testDeepSearchForOnlyQuotesFinishes() {
+        let savedScope = UserDefaults.standard.object(forKey: "searchScope")
+        defer { UserDefaults.standard.set(savedScope, forKey: "searchScope") }
+        let model = makeModel()
+        waitForLoad(model)
+        model.searchScope = .subfolders
+        model.filter = "\""
+        let passed = expectation(description: "search started")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { passed.fulfill() }
+        wait(for: [passed], timeout: 10)
+        XCTAssertFalse(model.isSearching)
+        XCTAssertTrue(model.displayItems.isEmpty)
+    }
+
     func testNavigatingToTheSameFolderAddsNoHistory() {
         let model = makeModel()
         model.navigate(to: root)

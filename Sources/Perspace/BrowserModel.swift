@@ -300,9 +300,8 @@ final class BrowserModel: ObservableObject {
             var found: [URL: [String]] = [:]
             for (i, item) in targets.enumerated() {
                 if !merge, i % 256 == 0, live.get() != generation { return }
-                if let tags = (try? item.url.resourceValues(forKeys: [.tagNamesKey]))?.tagNames, !tags.isEmpty {
-                    found[item.url] = tags
-                }
+                let tags = FileOperationCenter.tags(of: item.url)
+                if !tags.isEmpty { found[item.url] = tags }
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -335,14 +334,15 @@ final class BrowserModel: ObservableObject {
     /// Tags were changed on these files (possibly from another window): reread the ones this pane shows.
     /// Every open pane gets the notification, so files it doesn't list are skipped, and a large batch (tagging thousands of
     /// selected files) is read in the background: reading extended attributes file by file on the main thread froze every pane in turn.
-    private func rereadTags(of urls: [URL]) {
+    /// inBackground: always there, however few (changes made by other apps, where nobody is waiting for the result).
+    private func rereadTags(of urls: [URL], inBackground: Bool = false) {
         var shown = Set(items.map(\.url))
         shown.formUnion(deepItems.map(\.url))
         let mine = urls.filter { shown.contains($0) }
         guard !mine.isEmpty else { return }
         // The background pass may have read them before the tags changed, so applying it must not overwrite these
         tagsEditedDuringPass.formUnion(mine)
-        guard mine.count > Self.tagRereadInlineLimit else {
+        guard inBackground || mine.count > Self.tagRereadInlineLimit else {
             applyReadTags(mine.map { ($0, FileOperationCenter.tags(of: $0)) })
             return
         }
@@ -590,17 +590,20 @@ final class BrowserModel: ObservableObject {
                 guard let self, generation == self.loadGeneration else { return }
                 if fellBackToRoot, self.activeTab?.id == tabID, self.activeTab?.currentPath == requestedPath {
                     // The subfolder we were in is gone: fall back to this tab's root folder
-                    self.mutateActiveTab { $0.currentPath = path; $0.backStack = []; $0.forwardStack = [] }
+                    self.mutateActiveTab { $0.currentPath = path; $0.backStack = []; $0.forwardStack = []; $0.selection = [] }
                 }
                 self.completedGeneration = generation
                 if self.slowLoadPath != nil { self.slowLoadPath = nil }
                 if self.missingPath != nil { self.missingPath = nil }
                 if self.accessDenied != denied { self.accessDenied = denied }
+                let rereadTags = self.allTagsMayHaveChanged
+                self.allTagsMayHaveChanged = false
                 if unchanged && self.loadedPath == path {
+                    if rereadTags { self.loadTags(listed) }
                     self.ensureWatcher(path) // If an empty folder was deleted and recreated, the contents are unchanged but the watcher is no longer valid
                     self.requestSizes()
                 } else {
-                    self.apply(listed, path: path, freeSpace: free)
+                    self.apply(listed, path: path, freeSpace: free, rereadTags: rereadTags)
                 }
                 self.runPendingCompletions()
             }
@@ -638,7 +641,8 @@ final class BrowserModel: ObservableObject {
             pendingFullReload = false
         } else {
             // Whatever changed meanwhile: one listing, compared in the background (the view only updates if something differs),
-            // which also reopens the watcher and sizes folders that changed
+            // which also reopens the watcher and sizes folders that changed. Tags aren't part of the listing, so they're read again too
+            allTagsMayHaveChanged = true
             reload()
         }
     }
@@ -654,6 +658,8 @@ final class BrowserModel: ObservableObject {
     private var pendingModifiedNames = Set<String>()
     /// Something was added, removed or renamed (or events were lost): the whole folder must be read again
     private var pendingFullReload = false
+    /// Tags may have changed without being noticed: the next load reads them all again, even if the listing is the same
+    private var allTagsMayHaveChanged = false
     private var pendingSelectionSave: DispatchWorkItem?
 
     /// The "Kind" (localizedTypeDescription) requires a LaunchServices query per file, which is slow;
@@ -764,17 +770,24 @@ final class BrowserModel: ObservableObject {
             let full = self.pendingFullReload
             self.pendingModifiedNames = []
             self.pendingFullReload = false
+            // Tags changed in another app (Finder) arrive as a change to the file too, but leave its size and date alone,
+            // so comparing the items wouldn't notice them
+            if names.count > 200 {
+                self.allTagsMayHaveChanged = true
+            } else if !names.isEmpty {
+                self.rereadTags(of: self.items.filter { names.contains($0.name) }.map(\.url), inBackground: true)
+            }
             if full || names.count > 200 { self.reload() } else { self.refreshItems(named: names) }
         }
         pendingWatchReload = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
-    private func apply(_ listed: [FileItem], path: String, freeSpace free: Int64?) {
+    private func apply(_ listed: [FileItem], path: String, freeSpace free: Int64?, rereadTags: Bool = false) {
         guard let tab = activeTab else { return }
         let previous = loadedPath == path ? items : nil
         items = listed
-        loadTags(listed, changedFrom: previous)
+        loadTags(listed, changedFrom: rereadTags ? nil : previous)
         if loadedPath != path {
             loadedPath = path
             watcher = nil
@@ -840,7 +853,11 @@ final class BrowserModel: ObservableObject {
         guard targets.count == names.count else { reload(); return }
         let generation = loadGeneration
         Self.listingQueue.async { [weak self] in
-            let fresh = Self.makeItems(targets.map(\.url))
+            let fresh = Self.makeItems(targets.map { item in
+                var url = item.url
+                url.removeAllCachedResourceValues() // Otherwise it may still answer with the size and date from the listing
+                return url
+            })
             let updated = zip(targets, fresh).map { old, new in
                 FileItem(url: old.url, name: old.name, isDirectory: new.isDirectory, isPackage: new.isPackage,
                          modified: new.modified, size: new.size, kind: new.kind, isHidden: new.isHidden,
@@ -899,13 +916,12 @@ final class BrowserModel: ObservableObject {
         // Don't apply results the previous query is still processing in the background
         deepGeneration += 1
         guard let root = currentURL else { isSearching = false; return } // Otherwise the status bar keeps showing 「搜尋中…」 ("Searching…")
+        // Nothing but quotes: there's no name to ask Spotlight for
+        guard let predicate = Self.deepSearchPredicate(for: text) else { endDeepSearchWithoutResults(); return }
         queryText = text
         let q = NSMetadataQuery()
         q.searchScopes = [root]
-        // Name contains the typed text (case-insensitive, width-insensitive)
-        let escaped = text.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "*", with: "\\*").replacingOccurrences(of: "?", with: "\\?")
-        q.predicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(escaped)*")
+        q.predicate = predicate
         q.notificationBatchingInterval = 0.3
         let center = NotificationCenter.default
         for name in [NSNotification.Name.NSMetadataQueryDidFinishGathering, .NSMetadataQueryDidUpdate,
@@ -916,7 +932,23 @@ final class BrowserModel: ObservableObject {
         }
         query = q
         isSearching = true
-        q.start()
+        if !q.start() { endDeepSearchWithoutResults() } // Otherwise the status bar would say "Searching…" forever
+    }
+
+    private func endDeepSearchWithoutResults() {
+        stopDeepSearch()
+        setDisplayItems([])
+    }
+
+    /// The name contains the typed text (case-insensitive, width-insensitive); nil when there's nothing to search for.
+    /// Spotlight refuses quotes and backslashes, so they match anything here; collectResults keeps only the names that really have them.
+    static func deepSearchPredicate(for text: String) -> NSPredicate? {
+        PaletteFileSearch.namePattern(for: text).map { NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, $0) }
+    }
+
+    /// Whether a found name has the typed text, quotes and backslashes included
+    static func deepSearchMatches(_ name: String, _ text: String) -> Bool {
+        name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]) != nil
     }
 
     private func stopDeepSearch(keepResults: Bool = false) {
@@ -950,6 +982,9 @@ final class BrowserModel: ObservableObject {
             }
         }
         q.enableUpdates()
+        if queryText.rangeOfCharacter(from: PaletteFileSearch.unsupported) != nil {
+            urls = urls.filter { Self.deepSearchMatches($0.lastPathComponent, queryText) }
+        }
         let showHidden = self.showHidden
         if !showHidden {
             urls = urls.filter { !$0.path.dropFirst(root.count).split(separator: "/").contains { $0.hasPrefix(".") } }
@@ -1136,11 +1171,20 @@ final class BrowserModel: ObservableObject {
         reload(then: completion)
     }
 
+    /// What to select on returning to a folder: like Finder, the folder inside it that we were just in (or in a subfolder of).
+    /// The names selected in the folder being left mustn't carry over: a file with the same name would be selected here.
+    static func selection(in folder: String, comingFrom left: String) -> [String] {
+        let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+        guard left.hasPrefix(prefix), let child = left.dropFirst(prefix.count).split(separator: "/").first else { return [] }
+        return [String(child)]
+    }
+
     func goBack() {
         flushSelectionSave()
         mutateActiveTab { t in
             guard let previous = t.backStack.popLast() else { return }
             t.forwardStack.append(t.currentPath)
+            t.selection = Self.selection(in: previous, comingFrom: t.currentPath)
             t.currentPath = previous
         }
         filter = ""
@@ -1152,6 +1196,7 @@ final class BrowserModel: ObservableObject {
         mutateActiveTab { t in
             guard let next = t.forwardStack.popLast() else { return }
             t.backStack.append(t.currentPath)
+            t.selection = Self.selection(in: next, comingFrom: t.currentPath)
             t.currentPath = next
         }
         filter = ""
